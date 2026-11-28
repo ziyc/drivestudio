@@ -241,3 +241,49 @@ def test_backfill_validates_before_copy_and_supports_force(
         "300000",
     ]
     assert not (scene_dir / ".timestamps.txt.tmp").exists()
+
+
+def test_backfill_upgrades_output_version_1_to_2_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    workdir = Workdir(tmp_path / "work")
+    scene_dir = workdir.scene_dir("nuscenes_scene-0061")
+    make_processed_scene(scene_dir, frames=3)
+    (scene_dir / "timestamps.txt").unlink()
+    manifest = manifest_for(scene_dir)
+    manifest_v1 = manifest.model_copy(
+        update={"source": manifest.source.model_copy(update={"output_version": None})}
+    )
+    files.dump(manifest_v1, scene_dir / "manifest.yaml")
+    before_dict = files.load(scene_dir / "manifest.yaml", Manifest).model_dump(mode="json")
+    raw = make_raw_nuscenes(tmp_path / "raw")
+
+    def fake_run(command: list[str], log_path: Path, cwd: Path) -> None:
+        log_path.write_text("ok\n", encoding="utf-8")
+        target = command[command.index("--target_dir") + 1]
+        out = cwd / target / "mini" / "000"
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "timestamps.txt").write_text("100000\n200000\n300000\n", encoding="utf-8")
+
+    monkeypatch.setattr(drivestudio, "run_logged", fake_run)
+    result = drivestudio.backfill_timestamps(scene_dir, workdir, raw_dir=raw)
+    assert result["status"] == "written"
+    assert result["errors"] == 0
+
+    after = files.load(scene_dir / "manifest.yaml", Manifest)
+    assert after.source.output_version == 2
+    after_dict = after.model_dump(mode="json")
+    before_dict["source"]["output_version"] = 2
+    assert after_dict == before_dict
+
+    report = files.load(scene_dir / "reports" / "validation.json", ValidationReport)
+    assert not any(c.check_id == "converter.outdated" for c in report.checks)
+    assert not any(c.check_id.startswith("timestamps.") for c in report.checks)
+
+    # Cảnh có output_version != 1 (ví dụ 3) thì không đổi phiên bản khi ghi bù lại.
+    manifest_v3 = after.model_copy(
+        update={"source": after.source.model_copy(update={"output_version": 3})}
+    )
+    files.dump(manifest_v3, scene_dir / "manifest.yaml")
+    drivestudio.backfill_timestamps(scene_dir, workdir, raw_dir=raw, force=True)
+    assert files.load(scene_dir / "manifest.yaml", Manifest).source.output_version == 3

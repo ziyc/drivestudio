@@ -53,6 +53,18 @@ _TARGET = "out"  # đường dẫn đích tương đối, không chứa chữ "p
 # ghi tên cảm biến gốc, manifest ghi một LiDAR tên chung thay vì đoán tên.
 GENERIC_LIDAR = ("LIDAR",)
 
+# Chỉ nâng ``source.output_version`` khi hai phiên bản đầu ra chỉ khác nhau ở ``timestamps.txt``
+# (1 -> 2 cho 6 converter gốc DriveStudio, CONTRACTS mục 2.1, 2.2). Lần tăng phiên bản sau (vd.
+# 2 -> 3) sẽ không nằm trong bảng này để tránh nâng nhầm khi có thay đổi dữ liệu khác.
+TIMESTAMPS_ONLY_UPGRADE: dict[tuple[str, int], int] = {
+    ("drivestudio.nuscenes", 1): 2,
+    ("drivestudio.waymo", 1): 2,
+    ("drivestudio.argoverse", 1): 2,
+    ("drivestudio.pandaset", 1): 2,
+    ("drivestudio.nuplan", 1): 2,
+    ("drivestudio.kitti", 1): 2,
+}
+
 
 class IngestError(RuntimeError):
     """Lỗi khi ingest.
@@ -451,6 +463,23 @@ def _timestamps_param_hint(dataset: str) -> str:
     return "kiểm tra lại --version và tham số khung cho khớp lúc ingest"
 
 
+def _upgrade_output_version_for_timestamps(scene_dir: Path, manifest: Manifest) -> Manifest:
+    """Nâng ``source.output_version`` (1 → 2) khi khác biệt duy nhất giữa hai bản là timestamps.
+
+    Chỉ thay duy nhất trường ``source.output_version`` và ghi lại ``manifest.yaml`` qua
+    ``files.dump``; mọi trường khác giữ nguyên (CONTRACTS mục 2.1, 2.2).
+    """
+    recorded = manifest.source.output_version or 1
+    upgraded = TIMESTAMPS_ONLY_UPGRADE.get((manifest.source.converter, recorded))
+    if upgraded is None:
+        return manifest
+    updated = manifest.model_copy(
+        update={"source": manifest.source.model_copy(update={"output_version": upgraded})}
+    )
+    files.dump(updated, scene_dir / "manifest.yaml")
+    return updated
+
+
 def backfill_timestamps(
     scene_dir: Path,
     workdir: Workdir,
@@ -464,9 +493,11 @@ def backfill_timestamps(
 ) -> dict[str, object]:
     """Ghi bù ``timestamps.txt`` cho cảnh đã ingest trước khi converter ghi mốc thời gian.
 
-    Chỉ chạy bước ``--process_keys timestamps`` trong thư mục tạm, kiểm tra file vừa sinh (đủ số
-    dòng bằng ``timeline.num_frames``, toàn số nguyên, tăng ngặt) rồi mới chép nguyên tử vào thư
-    mục cảnh và chạy lại ``validate_scene`` (CONTRACTS mục 2.1, 10.4).
+    Chỉ chạy bước ``--process_keys timestamps`` trong thư mục tạm, kiểm tra file vừa sinh (đủ
+    số dòng bằng ``timeline.num_frames``, toàn số nguyên, tăng ngặt), chép nguyên tử
+    ``timestamps.txt`` vào cảnh, nâng ``source.output_version`` (1 → 2 theo
+    ``TIMESTAMPS_ONLY_UPGRADE``) rồi chạy lại ``validate_scene``. Chỉ ghi ``timestamps.txt`` và
+    trường ``source.output_version`` của manifest (CONTRACTS mục 2.1, 2.2, 10.4).
 
     Args:
         scene_dir: Thư mục cảnh ``data/<scene_id>/``.
@@ -601,6 +632,7 @@ def backfill_timestamps(
         raise
     shutil.rmtree(temp_dir, ignore_errors=True)
 
+    manifest = _upgrade_output_version_for_timestamps(scene_dir, manifest)
     validation = validate_scene(scene_dir, manifest)
     (scene_dir / "reports").mkdir(exist_ok=True)
     files.dump(validation, scene_dir / "reports" / "validation.json")
