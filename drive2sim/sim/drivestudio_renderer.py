@@ -132,8 +132,16 @@ class DriveStudioRenderer:
             self.trainer, self.dataset, self.num_frames, self.device = frame_server.load(
                 str(ckpt), str(cfg_path)
             )
-            if device and str(self.device) != device and device == "cpu":
-                self.device = torch.device("cpu")
+
+        if (
+            device
+            and torch.device(device).type == "cpu"
+            and torch.device(self.device).type == "cuda"
+        ):
+            raise ValueError(
+                "DriveStudioRenderer (L2) cần GPU CUDA; model đang nạp trên CUDA, "
+                "không chạy được với device='cpu'"
+            )
 
         self.trainer.set_eval()
         self.render_mode: str = str(self.trainer.render_cfg.get("render_mode", "default"))

@@ -147,3 +147,46 @@ def test_drivestudio_renderer_rolling_shutter_and_missing_depth(tmp_path: Path) 
     assert float(
         trainer_ut.last_call["camera_infos"]["camera_to_world_end"][0, 3]
     ) == pytest.approx(2.0)
+
+
+def test_drivestudio_renderer_rejects_cpu_device_when_model_on_cuda(tmp_path: Path) -> None:
+    from drive2sim.core.schema import Manifest
+    from drive2sim.engine.workdir import Workdir
+    from drive2sim.sim.drivestudio_renderer import DriveStudioRenderer
+    from tests.drive2sim.samples import MANIFEST
+
+    workdir = Workdir(tmp_path)
+    scene_dir = workdir.scene_dir("nuscenes_scene-0061")
+    scene_dir.mkdir(parents=True)
+    trainer = _FakeTrainer()
+    dataset = SimpleNamespace(pixel_source=SimpleNamespace(camera_data={}, camera_list=[0]))
+    manifest = Manifest.model_validate(copy.deepcopy(MANIFEST))
+    with pytest.raises(ValueError, match="CUDA"):
+        DriveStudioRenderer(
+            tmp_path / "run",
+            workdir,
+            device="cpu",
+            _loaded=(trainer, dataset, 5, torch.device("cuda"), manifest, 0),
+        )
+
+
+def test_process_camera_allows_rolling_shutter_with_campose_on_novel_view() -> None:
+    from drive2sim.recon.trainers.base import BasicTrainer
+
+    trainer = BasicTrainer.__new__(BasicTrainer)
+    trainer.models = {"CamPose": lambda c2w, ids: c2w}
+    cam_infos = {
+        "camera_to_world": torch.eye(4, dtype=torch.float32),
+        "camera_to_world_end": torch.eye(4, dtype=torch.float32),
+        "intrinsics": torch.eye(3, dtype=torch.float32),
+        "height": torch.tensor(24),
+        "width": torch.tensor(32),
+        "shutter_type": "ROLLING_TOP_TO_BOTTOM",
+    }
+    image_ids = torch.tensor(0)
+
+    with pytest.raises(ValueError, match="rolling-shutter"):
+        trainer.process_camera(cam_infos, image_ids, novel_view=False)
+
+    cam_dict = trainer.process_camera(cam_infos, image_ids, novel_view=True)
+    assert cam_dict.shutter_type == "ROLLING_TOP_TO_BOTTOM"

@@ -405,8 +405,11 @@ class BasicTrainer(nn.Module):
             camtoworlds = self.models["CamPose"](camtoworlds, image_ids)
         
         # collect camera information
-        if camera_infos.get("shutter_type", "GLOBAL") != "GLOBAL" and any(
-            key in self.models for key in ("CamPose", "CamPosePerturb")
+        # drive2sim: với novel_view không áp CamPose nên không xung đột rolling shutter
+        if (
+            not novel_view
+            and camera_infos.get("shutter_type", "GLOBAL") != "GLOBAL"
+            and any(key in self.models for key in ("CamPose", "CamPosePerturb"))
         ):
             raise ValueError(
                 "Pose optimization for rolling-shutter cameras is unsupported; disable CamPose/CamPosePerturb"
