@@ -161,3 +161,36 @@ def test_post_entry_rejects_unknown_runs_and_bad_bodies(tmp_path: Path) -> None:
     assert no_cell.status_code == 400
     assert bad_name.status_code == 400
     assert not (work.benchmarks_dir / "mine.yaml").exists()
+
+
+def test_post_study_writes_and_get_returns_it(tmp_path: Path) -> None:
+    client, work = demo_client(tmp_path)
+    with client:
+        first = client.get("/api/benchmarks/demo").json()["groups"][0]
+        runs = [row["run_id"] for row in first["rows"]][:2]
+        body = {
+            "name": "iters", "kind": "sensitivity", "variable": "train_iters",
+            "points": [{"run": runs[0], "value": 30000}, {"run": runs[1], "value": 7000}],
+        }  # fmt: skip
+        saved = client.post("/api/benchmarks/demo/studies", json=body)
+        bad = client.post(
+            "/api/benchmarks/demo/studies",
+            json={
+                **body,
+                "points": [
+                    {"run": runs[0], "value": 1},
+                    {"run": "20261101-000000-omnire-ffff", "value": 2},
+                ],
+            },
+        )
+        result = client.get("/api/benchmarks/demo").json()
+    assert saved.status_code == 200
+    assert saved.json() == {
+        "name": "demo",
+        "path": "benchmarks/demo.yaml",
+        "replaced": False,
+        "studies": 1,
+    }
+    assert bad.status_code == 400 and "20261101-000000-omnire-ffff" in bad.text
+    assert [p["value"] for p in result["studies"][0]["points"]] == [7000, 30000]
+    assert result["schema_version"] == "d2s-benchresult/0.5"

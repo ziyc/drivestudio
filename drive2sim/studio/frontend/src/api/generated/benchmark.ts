@@ -7,10 +7,6 @@ export type SplitId = string;
  * @minItems 2
  */
 export type Runs = [string, string, ...string[]];
-/**
- * @minItems 1
- */
-export type Entries = [BenchmarkEntry, ...BenchmarkEntry[]];
 export type BenchTrack = "A" | "B" | "C";
 export type Cell = ("A-LB" | "A-L" | "A-0") | null;
 export type SceneId1 = string;
@@ -19,6 +15,18 @@ export type SplitId1 = string;
  * @minItems 1
  */
 export type Runs1 = [string, ...string[]];
+export type Entries = BenchmarkEntry[];
+export type Name = string;
+export type Kind = "scalability" | "sensitivity";
+export type Variable = string;
+export type Unit = string | null;
+/**
+ * @minItems 2
+ */
+export type Points = [StudyPoint, StudyPoint, ...StudyPoint[]];
+export type Run = string;
+export type Value = number | null;
+export type Studies = BenchmarkStudy[];
 
 /**
  * Schema của file định nghĩa benchmark ``benchmarks/<tên>.yaml``.
@@ -27,11 +35,14 @@ export type Runs1 = [string, ...string[]];
  *     calibration: Các run lặp theo seed để hiệu chỉnh ngưỡng hoà (thêm từ
  *         ``d2s-benchmark/0.2``); thiếu thì dùng ngưỡng mặc định.
  *     entries: Các nhóm run được xếp hạng riêng.
+ *     studies: Các study scalability, sensitivity (thêm từ ``d2s-benchmark/0.3``). File phải có
+ *         ít nhất một nhóm hoặc một study.
  */
 export interface BenchmarkFile {
   schema_version: SchemaVersion;
   calibration?: BenchmarkCalibration | null;
-  entries: Entries;
+  entries?: Entries;
+  studies?: Studies;
 }
 /**
  * Một cấu hình train lặp lại với nhiều seed để đo độ dao động của PSNR (yêu cầu R8).
@@ -69,4 +80,37 @@ export interface BenchmarkEntry {
   scene_id: SceneId1;
   split_id: SplitId1;
   runs: Runs1;
+}
+/**
+ * Một study (từ ``d2s-benchmark/0.3``): chuỗi run chỉ khác nhau đúng một yếu tố.
+ *
+ * Không xếp hạng, không chọn người thắng: kết quả là bảng và đường cong metric theo biến.
+ * ``scalability`` xét chi phí khi cảnh lớn dần (thường là quãng đường); ``sensitivity`` xét
+ * chất lượng nhạy với một yếu tố đầu vào (số camera, độ phân giải, sai số calibration...).
+ *
+ * Attributes:
+ *     name: Tên study trong file, chữ thường, số, ``_ . -``.
+ *     kind: ``scalability`` hoặc ``sensitivity``.
+ *     variable: Tên biến đang xét, ví dụ ``distance_m``, ``num_cameras``, ``calib_rot_deg``.
+ *     unit: Đơn vị hiện cạnh biến, ví dụ ``m``, ``°``.
+ *     points: Các điểm, ít nhất hai, mỗi run một lần.
+ */
+export interface BenchmarkStudy {
+  name: Name;
+  kind: Kind;
+  variable: Variable;
+  unit?: Unit;
+  points: Points;
+}
+/**
+ * Một điểm của study: một run và giá trị của biến đang xét ở run đó.
+ *
+ * Attributes:
+ *     run: ``run_id``.
+ *     value: Giá trị của biến; bỏ trống thì engine đọc từ run khi ``variable`` thuộc
+ *         ``STUDY_AUTO_VARIABLES``.
+ */
+export interface StudyPoint {
+  run: Run;
+  value?: Value;
 }

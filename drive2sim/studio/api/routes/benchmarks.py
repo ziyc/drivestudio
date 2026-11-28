@@ -8,6 +8,8 @@ File này chứa:
 - ``POST /api/benchmarks/{name}/entries``: ghi một nhóm run vào file định nghĩa (tạo file nếu
   chưa có; nhóm cùng track, ô, cảnh, split thì thay), cho nút "Lưu thành benchmark" của trang So
   sánh (``drive2sim.engine.benchmark.save_entry``).
+- ``POST /api/benchmarks/{name}/studies``: ghi một study scalability, sensitivity vào file định
+  nghĩa (study cùng tên thì thay), cho nút "Lưu thành study" (``save_study``).
 
 Không chạy GPU: chỉ đọc file kết quả của các run, và ghi file định nghĩa khi lưu một nhóm. Kết
 quả tính lại mỗi lần gọi, nên run mới xong hiện ngay trong lần mở sau.
@@ -18,8 +20,8 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException, Request
 
 from drive2sim.core import files
-from drive2sim.core.schema import BenchmarkEntry, BenchmarkFile
-from drive2sim.engine.benchmark import BENCHMARK_NAME_RE, run_benchmark, save_entry
+from drive2sim.core.schema import BenchmarkEntry, BenchmarkFile, BenchmarkStudy
+from drive2sim.engine.benchmark import BENCHMARK_NAME_RE, run_benchmark, save_entry, save_study
 from drive2sim.studio.api.state import state_of
 
 router = APIRouter(prefix="/api/benchmarks", tags=["benchmarks"])
@@ -96,3 +98,31 @@ def post_entry(name: str, entry: BenchmarkEntry, request: Request) -> dict:
     except (OSError, ValueError) as error:
         raise HTTPException(status_code=400, detail=str(error)) from None
     return {"name": name, "path": workdir.relative(path), "replaced": replaced, "entries": total}
+
+
+@router.post("/{name}/studies")
+def post_study(name: str, study: BenchmarkStudy, request: Request) -> dict:
+    """Ghi một study vào ``benchmarks/<name>.yaml``.
+
+    Args:
+        name: Tên file không có đuôi ``.yaml``; chưa có thì tạo.
+        study: Study cần lưu (cùng schema với một mục ``studies`` của file định nghĩa).
+        request: Request đang xử lý.
+
+    Returns:
+        ``{"name", "path", "replaced", "studies"}``: ``replaced`` là ``True`` khi đã thay study
+        cùng tên; ``studies`` là số study của file sau khi ghi.
+
+    Raises:
+        HTTPException: ``400`` nếu tên có ký tự lạ, file đang có sai schema, hoặc study không dựng
+            được (run không có, biến không đọc được từ run mà điểm thiếu ``value``).
+    """
+    if not NAME_RE.match(name):
+        raise HTTPException(status_code=400, detail=f"tên benchmark không hợp lệ: {name!r}")
+    workdir = state_of(request).workdir
+    try:
+        path, replaced = save_study(workdir, name, study)
+        total = len(files.load(path, BenchmarkFile).studies)
+    except (OSError, ValueError) as error:
+        raise HTTPException(status_code=400, detail=str(error)) from None
+    return {"name": name, "path": workdir.relative(path), "replaced": replaced, "studies": total}

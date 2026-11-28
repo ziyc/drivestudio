@@ -129,8 +129,8 @@ SCHEMA_VERSIONS: dict[str, str] = {
     "trajectory": "d2s-trajectory/0.1",
     "job": "d2s-job/0.1",
     "result": "d2s-result/0.1",
-    "benchmark": "d2s-benchmark/0.2",
-    "benchresult": "d2s-benchresult/0.4",
+    "benchmark": "d2s-benchmark/0.3",
+    "benchresult": "d2s-benchresult/0.5",
 }
 
 OPTION_REFERENCE_RE = re.compile(r"^\$\{options\.([a-z][a-z0-9_]*)\}$")
@@ -1600,6 +1600,67 @@ class BenchmarkCalibration(StrictModel):
     runs: list[str] = Field(min_length=2)
 
 
+StudyKind = Literal["scalability", "sensitivity"]
+# Biến mà engine tự đọc được giá trị từ run khi điểm không ghi ``value`` (CONTRACTS mục 6.5):
+# quãng đường các khung test, số camera đã train của split, độ lệch calibration của train.
+STUDY_AUTO_VARIABLES = ("distance_m", "num_cameras", "calib_rot_deg", "calib_trans_m")
+STUDY_NAME_RE = r"^[a-z0-9][a-z0-9_.-]*$"
+
+
+class StudyPoint(StrictModel):
+    """Một điểm của study: một run và giá trị của biến đang xét ở run đó.
+
+    Attributes:
+        run: ``run_id``.
+        value: Giá trị của biến; bỏ trống thì engine đọc từ run khi ``variable`` thuộc
+            ``STUDY_AUTO_VARIABLES``.
+    """
+
+    run: str
+    value: Optional[float] = None
+
+
+class BenchmarkStudy(StrictModel):
+    """Một study (từ ``d2s-benchmark/0.3``): chuỗi run chỉ khác nhau đúng một yếu tố.
+
+    Không xếp hạng, không chọn người thắng: kết quả là bảng và đường cong metric theo biến.
+    ``scalability`` xét chi phí khi cảnh lớn dần (thường là quãng đường); ``sensitivity`` xét
+    chất lượng nhạy với một yếu tố đầu vào (số camera, độ phân giải, sai số calibration...).
+
+    Attributes:
+        name: Tên study trong file, chữ thường, số, ``_ . -``.
+        kind: ``scalability`` hoặc ``sensitivity``.
+        variable: Tên biến đang xét, ví dụ ``distance_m``, ``num_cameras``, ``calib_rot_deg``.
+        unit: Đơn vị hiện cạnh biến, ví dụ ``m``, ``°``.
+        points: Các điểm, ít nhất hai, mỗi run một lần.
+    """
+
+    name: str = Field(pattern=STUDY_NAME_RE)
+    kind: StudyKind
+    variable: str = Field(pattern=r"^[a-z][a-z0-9_]*$")
+    unit: Optional[str] = None
+    points: list[StudyPoint] = Field(min_length=2)
+
+    @model_validator(mode="after")
+    def _check_points(self) -> "BenchmarkStudy":
+        """Mỗi run một điểm; điểm không có ``value`` chỉ được khi biến tự đọc được.
+
+        Raises:
+            ValueError: Nếu không thoả.
+        """
+        runs = [point.run for point in self.points]
+        if len(set(runs)) != len(runs):
+            raise ValueError(f"study {self.name}: một run xuất hiện ở nhiều điểm")
+        if self.variable not in STUDY_AUTO_VARIABLES and any(
+            point.value is None for point in self.points
+        ):
+            raise ValueError(
+                f"study {self.name}: biến {self.variable!r} không tự đọc được từ run, mọi điểm "
+                f"cần value (tự đọc được: {', '.join(STUDY_AUTO_VARIABLES)})"
+            )
+        return self
+
+
 class BenchmarkFile(VersionedFile):
     """Schema của file định nghĩa benchmark ``benchmarks/<tên>.yaml``.
 
@@ -1607,11 +1668,28 @@ class BenchmarkFile(VersionedFile):
         calibration: Các run lặp theo seed để hiệu chỉnh ngưỡng hoà (thêm từ
             ``d2s-benchmark/0.2``); thiếu thì dùng ngưỡng mặc định.
         entries: Các nhóm run được xếp hạng riêng.
+        studies: Các study scalability, sensitivity (thêm từ ``d2s-benchmark/0.3``). File phải có
+            ít nhất một nhóm hoặc một study.
     """
 
     FILE_KIND: ClassVar[str] = "benchmark"
     calibration: Optional[BenchmarkCalibration] = None
-    entries: list[BenchmarkEntry] = Field(min_length=1)
+    entries: list[BenchmarkEntry] = []
+    studies: list[BenchmarkStudy] = []
+
+    @model_validator(mode="after")
+    def _check_not_empty(self) -> "BenchmarkFile":
+        """Có ít nhất một nhóm hoặc một study; tên study không trùng.
+
+        Raises:
+            ValueError: Nếu không thoả.
+        """
+        if not self.entries and not self.studies:
+            raise ValueError("file benchmark cần ít nhất một mục entries hoặc studies")
+        names = [study.name for study in self.studies]
+        if len(set(names)) != len(names):
+            raise ValueError("tên study bị trùng trong file")
+        return self
 
 
 class BadSegment(StrictModel):
@@ -1755,6 +1833,42 @@ class BenchmarkGroup(StrictModel):
     warnings: list[str] = []
 
 
+class StudyPointResult(StrictModel):
+    """Một điểm của study trong kết quả: giá trị của biến và dòng kết quả của run.
+
+    Attributes:
+        value: Giá trị của biến (ghi trong file hoặc đọc từ run).
+        value_source: ``file`` khi lấy từ file định nghĩa, ``run`` khi engine đọc từ run.
+        row: Dòng kết quả của run, cùng trường với một dòng của nhóm (``rank`` là thứ tự theo
+            ``value``, ``tied_with_best`` luôn ``False``).
+    """
+
+    value: float
+    value_source: Literal["file", "run"]
+    row: BenchmarkRunRow
+
+
+class StudyResult(StrictModel):
+    """Kết quả của một study (từ ``d2s-benchresult/0.5``).
+
+    Attributes:
+        name: Tên study.
+        kind: ``scalability`` hoặc ``sensitivity``.
+        variable: Biến đang xét.
+        unit: Đơn vị của biến, nếu có.
+        points: Các điểm, theo ``value`` tăng dần.
+        warnings: Cảnh báo khi các điểm khác nhau ở thứ khác ngoài biến (approach, GPU, số
+            iteration, cỡ ảnh, protocol, cảnh), hoặc điểm chưa có kết quả, hai điểm cùng giá trị.
+    """
+
+    name: str
+    kind: StudyKind
+    variable: str
+    unit: Optional[str] = None
+    points: list[StudyPointResult]
+    warnings: list[str] = []
+
+
 class BenchmarkResult(VersionedFile):
     """Schema của file kết quả benchmark, do ``d2s benchmark --out`` ghi.
 
@@ -1764,6 +1878,7 @@ class BenchmarkResult(VersionedFile):
             nghĩa, ``default`` khi dùng ngưỡng mặc định 0,3 dB (thêm từ ``d2s-benchresult/0.2``).
         warnings: Cảnh báo chung của cả benchmark, ví dụ không hiệu chỉnh được ngưỡng.
         groups: Kết quả từng nhóm, theo thứ tự trong file định nghĩa.
+        studies: Kết quả từng study, theo thứ tự trong file (thêm từ ``d2s-benchresult/0.5``).
     """
 
     FILE_KIND: ClassVar[str] = "benchresult"
@@ -1771,6 +1886,7 @@ class BenchmarkResult(VersionedFile):
     tie_threshold_source: Literal["default", "calibration"] = "default"
     warnings: list[str] = []
     groups: list[BenchmarkGroup]
+    studies: list[StudyResult] = []
 
 
 # ---------------------------------------------------------------- quỹ đạo L2 (CONTRACTS 8.1)

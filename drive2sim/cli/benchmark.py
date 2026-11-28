@@ -1,4 +1,4 @@
-"""Lệnh ``d2s benchmark``: bảng benchmark và method thắng trong từng nhóm run.
+"""Lệnh ``d2s benchmark``: bảng benchmark và method thắng trong từng nhóm run, bảng của từng study.
 
 Đọc file định nghĩa ``benchmarks/<tên>.yaml`` (nhóm run theo track, ô, cảnh, split), gom kết quả
 của các run bằng ``drive2sim.engine.benchmark`` và in bảng xếp hạng. ``--out`` ghi thêm
@@ -92,6 +92,35 @@ def benchmark(args: argparse.Namespace) -> int:
             "† = .ply chưa phải nền tĩnh, R3 không phân xử)"
         )
         lines.extend(f"cảnh báo: {w}" for w in group.warnings)
+        blocks.append("\n".join(lines))
+    for study in result.studies:
+        unit = f" ({study.unit})" if study.unit else ""
+        headers = [
+            f"{study.variable}{unit}", "run_id", "approach", "PSNR", "SSIM", "LPIPS", "phút",
+            "VRAM", "Gaussian .ply", ".ply MB", "m",
+        ]  # fmt: skip
+        table = [
+            [
+                f"{p.value:g}" + ("" if p.value_source == "file" else "*"),
+                p.row.run_id,
+                p.row.approach_id,
+                _value(p.row.psnr),
+                _value(p.row.ssim, 3),
+                _value(p.row.lpips, 3),
+                _value(p.row.train_time_s / 60 if p.row.train_time_s is not None else None, 1),
+                p.row.peak_vram_mb or "–",
+                p.row.ply_gaussians or "–",
+                _value(p.row.ply_size_mb, 1),
+                _value(p.row.distance_m, 0),
+            ]
+            for p in study.points
+        ]
+        lines = [
+            f"study {study.name} ({study.kind}, theo {study.variable})",
+            format_table(headers, table),
+            "* = giá trị đọc từ run",
+        ]
+        lines.extend(f"cảnh báo: {w}" for w in study.warnings)
         blocks.append("\n".join(lines))
     emit(args, result.model_dump(mode="json"), "\n\n".join(blocks))
     return 0

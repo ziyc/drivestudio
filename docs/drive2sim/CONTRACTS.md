@@ -593,7 +593,7 @@ Các giá trị trong ví dụ chỉ minh hoạ định dạng. Trường nào k
 Benchmark so các run đã có kết quả (thiết kế ở báo cáo tuần 03 mục 4.2, yêu cầu R1–R8). File định nghĩa nằm trong thư mục làm việc, do người viết tay hoặc do nút "Lưu thành benchmark" của trang So sánh ghi (`POST /api/benchmarks/{name}/entries`, mục 11.1; `engine/benchmark.py`, `save_entry`): nhóm mới cùng `bench_track`, `cell`, `scene_id`, `split_id` với một nhóm đã có thì thay nhóm đó ở đúng vị trí, không thì thêm vào cuối; `calibration` và các nhóm khác giữ nguyên. File được ghi lại từ schema nên **chú thích viết tay bị mất**. Mỗi mục là một nhóm run được xếp hạng với nhau. `bench_track` là track của benchmark (`A` dựng từng cảnh, `B` quãng đường dài, `C` feed-forward), **không phải** loại camera pinhole hay fisheye. Track `A` bắt buộc có `cell`: `A-LB` (có LiDAR và box), `A-L` (chỉ LiDAR), `A-0` (không cả hai); track khác không có `cell`. Mọi run trong một mục phải cùng cảnh và split.
 
 ```yaml
-schema_version: d2s-benchmark/0.2
+schema_version: d2s-benchmark/0.3
 calibration:                      # tuỳ chọn: một cấu hình train lặp theo seed, đo σ của PSNR
   scene_id: kitti360_drive-0003
   split_id: every10_front2
@@ -604,13 +604,27 @@ entries:
     scene_id: kitti360_drive-0003
     split_id: every10_front2
     runs: [20261124-101500-pvg-a1b2, 20261124-103000-deformablegs-c3d4]
+studies:                          # tuỳ chọn, từ 0.3: chuỗi run chỉ khác nhau một yếu tố
+  - name: do-dai-duong-omnire
+    kind: scalability             # scalability | sensitivity
+    variable: distance_m          # distance_m, num_cameras, calib_rot_deg, calib_trans_m tự đọc từ run
+    unit: m
+    points:
+      - {run: 20261201-090000-omnire-aaaa}
+      - {run: 20261201-100000-omnire-bbbb}
+  - name: so-iteration
+    kind: sensitivity
+    variable: train_iters         # biến khác: mọi điểm phải ghi value
+    points:
+      - {run: 20261201-110000-omnire-cccc, value: 7000}
+      - {run: 20261201-120000-omnire-dddd, value: 30000}
 ```
 
 `d2s benchmark <file> [--out <kết quả.json>]` đọc các file kết quả đã có của run (không chạy GPU) và ghi `d2s-benchresult`:
 
 ```json
 {
-  "schema_version": "d2s-benchresult/0.4",
+  "schema_version": "d2s-benchresult/0.5",
   "tie_threshold_db": 0.3,
   "tie_threshold_source": "default",
   "warnings": [],
@@ -640,6 +654,25 @@ entries:
       ],
       "warnings": []
     }
+  ],
+  "studies": [
+    {
+      "name": "do-dai-duong-omnire",
+      "kind": "scalability",
+      "variable": "distance_m",
+      "unit": "m",
+      "points": [
+        {"value": 120.0, "value_source": "run",
+         "row": {"run_id": "20261201-090000-omnire-aaaa", "approach_id": "omnire", "rank": 1,
+                 "tied_with_best": false, "psnr": 26.1, "train_time_s": 1500, "peak_vram_mb": 5200,
+                 "distance_m": 120.0, "train_s_per_100m": 1250.0}},
+        {"value": 480.0, "value_source": "run",
+         "row": {"run_id": "20261201-100000-omnire-bbbb", "approach_id": "omnire", "rank": 2,
+                 "tied_with_best": false, "psnr": 24.9, "train_time_s": 5400, "peak_vram_mb": 13800,
+                 "distance_m": 480.0, "train_s_per_100m": 1125.0}}
+      ],
+      "warnings": []
+    }
   ]
 }
 ```
@@ -656,6 +689,8 @@ Các con số trong ví dụ chỉ minh hoạ định dạng. Quy tắc:
 - **R8**: `train_time_s`, `recon_time_s` (tổng thời gian dựng cảnh tới khi xuất xong `scene.ply`), `peak_vram_mb`, `render_fps`, `gpu`. Chỉ so được giữa run cùng loại GPU; khác GPU thì bước phân xử thời gian train không chạy.
 - Trường để trống nghĩa là **chưa đo**. Chưa đo: KID khi lệch làn (R2, hoãn), PSNR quanh chỗ nối chunk (R6). Chủ ý **không đo**: `ghost_ratio` (chưa có định nghĩa, chỉ có nghĩa với method tách lớp nền và vật động), `static_psnr` như tiêu chí xếp hạng (R3 dùng PSNR nền tĩnh nhưng chỉ để tính export gap), ATE tự tính (chỉ method tự ước lượng pose có; ghi số do method báo), "kết quả xác định" (thay bằng một lần đo dao động theo seed để đặt ngưỡng hoà). Lý do ở ARCHITECTURE mục 2.17.
 - `warnings` nêu khi nhóm không so được trực tiếp: run chưa có kết quả, GPU khác nhau (thời gian, VRAM, FPS), protocol không so được, các run ngang nhau mà không phân xử được.
+- **Study** (từ `d2s-benchmark/0.3`, `d2s-benchresult/0.5`; ARCHITECTURE mục 2.17): một chuỗi run chỉ khác nhau đúng một yếu tố, để xem metric thay đổi theo yếu tố đó; không xếp hạng, không có người thắng. `kind: scalability` xét chi phí khi cảnh lớn dần (thường `distance_m`; dòng có thêm `train_s_per_100m`, `ply_mb_per_100m` như track B); `kind: sensitivity` xét chất lượng nhạy với một yếu tố đầu vào. Các run của study có thể thuộc split khác nhau (scalability dùng các split cùng cảnh, đoạn khung dài dần), mỗi run một điểm, ít nhất hai điểm. `variable` là tên biến chữ thường; bốn biến engine tự đọc từ run khi điểm không ghi `value` (`value_source: run`): `distance_m` (quãng đường qua các khung test của camera đã train, cần `frames.jsonl`), `num_cameras` (số camera đã train của split, bỏ camera chỉ test), `calib_rot_deg`, `calib_trans_m` (tham số `calib_perturb` của `train.drivestudio`, run không đặt là 0). Biến khác thì mọi điểm phải ghi `value` (`value_source: file`). Điểm trong kết quả xếp theo `value` tăng dần, `row` cùng trường với một dòng của nhóm (`rank` là thứ tự theo `value`, `tied_with_best` luôn `false`). `warnings` của study nêu khi các điểm khác nhau ở **thứ khác ngoài biến** (approach, cấu hình, GPU, số iteration, cỡ ảnh lúc train trừ khi biến là `resolution`, cảnh), có run chạy thử nhanh, run chưa có kết quả, hay hai điểm cùng giá trị: khi đó chênh lệch không chắc là do biến. Lỗi (không dựng được kết quả): run không có, hoặc biến tự đọc chưa đọc được ở một run (ví dụ chưa có `frames.jsonl`) mà điểm không ghi `value`.
+- File định nghĩa cần ít nhất một mục `entries` hoặc `studies`; tên study không trùng trong file. Trang So sánh ghi study bằng nút "Lưu thành study" (`POST /api/benchmarks/{name}/studies`, mục 11.1; `save_study`): study cùng tên thì thay ở đúng vị trí; nhóm, `calibration` và study khác giữ nguyên.
 
 ## 7. Gói xem trước
 
@@ -1119,6 +1154,7 @@ Route đã có (`drive2sim/studio/api/routes/`):
 | `GET /api/report` | Bảng so sánh (lọc `scene_id`, `split_id`, `run_id` lặp lại được); mỗi dòng có `train_params` (như `GET /api/runs`), `preset` (tên preset của run, hoặc `null`), metric của `summary.json`, `avg_error` (chỉ số gộp của Mip-NeRF: trung bình nhân của `10^(−PSNR/10)`, `√(1 − SSIM)`, LPIPS; thấp là tốt), cờ `quick`, `num_iters`, `train_resolution` (cỡ ảnh lúc train và đánh giá, `render_resolution` của `summary.json`, ví dụ `800x450`), `source_resolution` (cỡ ảnh gốc của camera trong split theo manifest, ví dụ `1600x900`; nhiều cỡ nối bằng ` / `), `train_images`, `test_images` (số ảnh, tức cặp khung–camera, của phần train và test trong split), `test_every` (N của split `every_nth_frame:N`, `null` với split khác), `train_time_s` (train thực), `recon_time_s` (tổng thời gian các stage từ đầu tới khi xuất xong `scene.ply`, stage dùng lại cache tính thời gian gốc), `render_fps`, `num_gaussians` (cả model), `ply_gaussians` và `ply_size_mb` (của `scene.ply`), `preview_gaussians` và `preview_size_mb` (tổng mọi file của gói xem trước), `occupied_psnr`, `gpu`, `software` (phiên bản PyTorch và gsplat từ `env.json`, ví dụ `PyTorch 2.4.1+cu121, gsplat 1.5.3`), và `stage_times` (`stage_id` → `{"seconds", "reused"}`, stage dùng lại cache tính thời gian gốc; không có trong CSV); `?format=csv` để xuất | `report` |
 | `GET /api/benchmarks`, `GET /api/benchmarks/{name}` | Liệt kê file định nghĩa `benchmarks/<tên>.yaml` trong thư mục làm việc (`{items: [{name}], total}`, rỗng khi chưa có thư mục); xem một benchmark: trả `d2s-benchresult` (mục 6.5) do `run_benchmark` dựng, giống `d2s benchmark` nhưng không ghi file. Chỉ đọc file kết quả, không chạy GPU, tính lại mỗi lần gọi. `name` không có đuôi `.yaml`, chỉ gồm chữ, số, `_`, `-`, `.` và không bắt đầu bằng `.` (sai thì `400`); không có file thì `404`; file sai schema hoặc run không hợp lệ thì `400` kèm thông báo | `benchmarks` |
 | `POST /api/benchmarks/{name}/entries` | Thân là một mục `entries` (`{bench_track, cell?, scene_id, split_id, runs}`, mục 6.5); ghi vào `benchmarks/<name>.yaml` (tạo nếu chưa có; nhóm cùng track, ô, cảnh, split thì thay). Trả `{name, path, replaced, entries}`. Tên sai, thân sai schema (thiếu `cell` ở track A), run không có hoặc không thuộc cảnh, split: `400`, không ghi gì | viết tay file định nghĩa |
+| `POST /api/benchmarks/{name}/studies` | Thân là một mục `studies` (`{name, kind, variable, unit?, points: [{run, value?}]}`, mục 6.5); ghi vào `benchmarks/<name>.yaml` (tạo nếu chưa có; study cùng tên thì thay). Trả `{name, path, replaced, studies}`. Tên sai, thân sai schema, run không có, biến không đọc được từ run mà điểm thiếu `value`: `400`, không ghi gì | viết tay file định nghĩa |
 | `POST /api/sources/inspect` | Thân `{"path", "calib"?}` (`calib`: thư mục calib PHENIKAA khi không nằm cạnh các chuỗi); kết quả nhận dạng như `source inspect --json`, gồm `errors` làm ingest hỏng và `suggested_args`; `404` nếu không có thư mục | `source inspect` |
 | `POST /api/sources/ingest` | Thân `path`, `source_type`, `version`, `sequence`, `scene_id`, `interpolate_n`, và như tuỳ chọn cùng tên của `scene ingest`: `calib` (PHENIKAA), `cameras` (danh sách, KITTI-360 và PHENIKAA), `start_frame`, `num_frames` (KITTI-360); Studio hiện các ô này theo dataset nhận ra và khoá nút Nạp khi calib đã sửa mà chưa kiểm tra lại hoặc kết quả nhận dạng còn `errors` (trừ nuScenes thiếu `sweeps/` khi tắt nội suy); Studio cho nhập tên ngắn, chuẩn hoá ký tự như tên mặc định và thêm tiền tố dataset nếu thiếu, hiển thị tên đầy đủ rồi gửi `scene_id`; chọn chuỗi và kiểm tra `scene_id` ngay (`400` nếu yêu cầu sai, `409` nếu tên cảnh đã tồn tại hoặc đang được nạp), rồi ingest nền; trả `202` kèm việc. Lỗi kiểm tra không tạo job; có thể sửa tên và gửi lại | `scene ingest` |
 | `GET /api/jobs`, `GET /api/jobs/{job_id}` | Việc nền (ingest, đẩy và tải Kaggle, Colab): `job_id`, `kind` (`ingest`, `kaggle_push`, `kaggle_pull`, `colab_push`, `colab_pull`, `colab_update`, `colab_session`, `drive_pull`), `label`, `status` (`queued`, `running`, `succeeded`, `failed`), `result` (`scene_id` hoặc `run_id`; `drive_pull` là thư mục đã tải), `error`, `progress` (`null` hoặc `{"done", "total", "detail", "at", "first"}` với việc biết tiến độ, hiện là `drive_pull` tính theo byte; `first` là phần đã có lúc bắt đầu, giao diện tính tốc độ và thời gian còn lại từ `started_at`, `at` và phần làm thêm), `created_at`, `started_at`, `finished_at`; giữ trong bộ nhớ tới khi tắt Studio. Tắt Studio (Ctrl+C) thoát ngay: lệnh `kaggle`, `colab` đang chạy bị dừng (việc thành `failed`, lỗi "dừng vì tắt Studio"; tải dở không ghép gì vào run), run đang chạy trên máy bị huỷ như nút huỷ (chạy tiếp được), ingest đang chạy vẫn chờ xong | |
