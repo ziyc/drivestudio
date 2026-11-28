@@ -5,7 +5,8 @@
 // - Cột "chưa đo" là dấu –; R3 "n/a" khi method không xuất được .ply (khác chưa đo); R3 kèm † khi
 //   .ply chưa phải nền tĩnh (PVG, DeformableGS), lúc đó R3 không phân xử. Export gap ở tooltip.
 // - Cột chi phí mỗi 100 m, ATE chỉ hiện ở track B; PSNR pinhole và fisheye chỉ hiện khi có số.
-import { AlertTriangle, Trophy } from "lucide-react";
+// - Mỗi nhóm có link mở trang So sánh với đúng cảnh, split và các run của nhóm (biểu đồ, video).
+import { AlertTriangle, BarChart3, Trophy } from "lucide-react";
 import type { ReactNode } from "react";
 import { useApi } from "../api/client";
 import type { BenchmarkGroup, BenchmarkResult, BenchmarkRunRow } from "../api/generated/benchresult";
@@ -87,6 +88,15 @@ function GroupTable({ group }: { group: BenchmarkGroup }) {
           ) : (
             <span className="faint">{t("benchmark.group.no_winner")}</span>
           )}
+          <span className="grow" />
+          <a
+            className="btn sm"
+            href={href({ page: "compare", sceneId: group.scene_id, splitId: group.split_id, runIds: rows.map((r) => r.run_id) })}
+            title={t("benchmark.group.compare_help")}
+          >
+            <BarChart3 size={15} />
+            {t("benchmark.group.compare")}
+          </a>
         </div>
         {(group.warnings ?? []).length > 0 && (
           <div className="alert warn" role="status">

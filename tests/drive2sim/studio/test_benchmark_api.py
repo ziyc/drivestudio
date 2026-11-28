@@ -113,3 +113,51 @@ def test_demo_workdir_has_a_working_benchmark(tmp_path: Path) -> None:
     first = body["groups"][0]
     assert first["winner_run_id"] and first["rows"][0]["rank"] == 1
     assert {row["approach_id"] for row in first["rows"]} >= {"omnire", "streetgs"}
+
+
+def demo_client(tmp_path: Path) -> tuple[TestClient, Workdir]:
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(make_demo, "write_video", lambda path, seconds=3: False)
+        assert make_demo.main([str(tmp_path / "demo")]) == 0
+    work = Workdir(tmp_path / "demo")
+    app = studio_app.create_app(work, frontend_dir=None)
+    return TestClient(app, base_url="http://127.0.0.1"), work
+
+
+def test_post_entry_writes_the_definition(tmp_path: Path) -> None:
+    client, work = demo_client(tmp_path)
+    with client:
+        first = client.get("/api/benchmarks/demo").json()["groups"][0]
+        entry = {
+            "bench_track": "C",
+            "scene_id": first["scene_id"],
+            "split_id": first["split_id"],
+            "runs": [row["run_id"] for row in first["rows"]],
+        }
+        response = client.post("/api/benchmarks/mine/entries", json=entry)
+        again = client.post(
+            "/api/benchmarks/mine/entries", json={**entry, "runs": entry["runs"][:1]}
+        )
+        listed = [item["name"] for item in client.get("/api/benchmarks").json()["items"]]
+    assert response.status_code == 200
+    assert response.json() == {
+        "name": "mine", "path": "benchmarks/mine.yaml", "replaced": False, "entries": 1,
+    }  # fmt: skip
+    assert again.json()["replaced"] is True and again.json()["entries"] == 1
+    assert "mine" in listed and (work.benchmarks_dir / "mine.yaml").is_file()
+
+
+def test_post_entry_rejects_unknown_runs_and_bad_bodies(tmp_path: Path) -> None:
+    client, work = demo_client(tmp_path)
+    entry = {
+        "bench_track": "C", "scene_id": "s_1", "split_id": "every8_x",
+        "runs": ["20261101-000000-omnire-aaaa"],
+    }  # fmt: skip
+    with client:
+        unknown = client.post("/api/benchmarks/mine/entries", json=entry)
+        no_cell = client.post("/api/benchmarks/mine/entries", json={**entry, "bench_track": "A"})
+        bad_name = client.post("/api/benchmarks/.x/entries", json=entry)
+    assert unknown.status_code == 400 and "20261101-000000-omnire-aaaa" in unknown.text
+    assert no_cell.status_code == 400
+    assert bad_name.status_code == 400
+    assert not (work.benchmarks_dir / "mine.yaml").exists()

@@ -8,14 +8,17 @@
 // - Biểu đồ: chất lượng theo thời gian train, VRAM, tốc độ render, số Gaussian (nối các run trên
 //   đường Pareto); PSNR theo vùng; phân rã thời gian dựng cảnh; đường cong train.
 // - Video của hai run đặt cạnh nhau, phát đồng bộ.
-import { ArrowDownWideNarrow, ArrowUpNarrowWide, ChevronDown, ChevronsUpDown, ChevronUp, Download, Film, Pause, Play } from "lucide-react";
+// - "Lưu thành benchmark": ghi các run đang xem thành một nhóm của benchmarks/<tên>.yaml. Trang
+//   Benchmark mở lại trang này với đúng các run của một nhóm (tham số runs), có nút bỏ lọc.
+import { ArrowDownWideNarrow, ArrowUpNarrowWide, ChevronDown, ChevronsUpDown, ChevronUp, Download, Film, Pause, Play, Trophy } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ApiError, api, asApiError, playableUrl, post, preferredVideo, seg, useApi } from "../api/client";
 import type { List, Manifest, ReportRow, SceneDetail, Video } from "../api/types";
 import { GroupedBarChart, Legend, MultiLineChart, ScatterChart, seriesColor, StackedBarChart, type Point } from "../components/charts";
 import { Exportable } from "../components/figureExport";
-import { count, duration, Empty, ErrorBox, InfoTip, Loading, PageHead, Panel, Segmented, Tabs } from "../components/ui";
+import { count, duration, Empty, ErrorBox, InfoTip, Loading, Note, PageHead, Panel, Segmented, Tabs } from "../components/ui";
 import { ConfigText } from "../components/ConfigText";
+import { SaveBenchmarkDialog } from "../components/SaveBenchmark";
 import { useI18n } from "../i18n";
 import { BetterArrow, isComparable, size, SUMMARY_GROUP, visibleGroups, type MetricDef, type MetricKey } from "../metrics";
 import { go, href } from "../router";
@@ -65,7 +68,7 @@ const TIME_PARTS = ["prep", "train", "eval", "export"] as const;
 // Giá trị của ô chọn cảnh (và tham số scene của URL) cho "Tất cả cảnh".
 const ALL_SCENES = "*";
 
-export function ComparePage({ sceneId = "", splitId = "" }: { sceneId?: string; splitId?: string }) {
+export function ComparePage({ sceneId = "", splitId = "", runIds }: { sceneId?: string; splitId?: string; runIds?: string[] }) {
   const { t } = useI18n();
   const scenes = useApi<List<Manifest>>("/api/scenes");
   // Luôn so trên một cảnh: chưa chọn thì mở cảnh của run so được mới nhất (run_id bắt đầu bằng
@@ -82,7 +85,11 @@ export function ComparePage({ sceneId = "", splitId = "" }: { sceneId?: string; 
   const query = new URLSearchParams();
   if (currentScene) query.set("scene_id", currentScene);
   if (currentSplit) query.set("split_id", currentSplit);
-  const inView = (r: ReportRow) => (allScenes || r.scene_id === currentScene) && (!currentSplit || r.split_id === currentSplit);
+  // runIds (từ link của một nhóm benchmark): chỉ hiện đúng các run đó.
+  const onlyRuns = runIds && runIds.length ? new Set(runIds) : null;
+  const inView = (r: ReportRow) =>
+    (allScenes || r.scene_id === currentScene) && (!currentSplit || r.split_id === currentSplit) && (!onlyRuns || onlyRuns.has(r.run_id));
+  const [saving, setSaving] = useState(false);
   // Một bảng, chọn nhóm metric bằng tab (nhớ trong trình duyệt). Mỗi nhóm có cột sắp xếp mặc định;
   // chiều mặc định là "tốt nhất trước" (theo hướng tốt hơn của cột).
   const [groupId, setGroupId] = useState<string>(() => readPref(TAB_KEY, "summary"));
@@ -93,7 +100,7 @@ export function ComparePage({ sceneId = "", splitId = "" }: { sceneId?: string; 
 
   // Chỉ run đã xong và train đầy đủ: run đang chạy, lỗi, huỷ hay chạy thử nhanh không có metric
   // so được với các run còn lại.
-  const comparable = useMemo(() => (report.data?.items ?? []).filter((r) => inView(r) && isComparable(r)), [report.data, currentScene, currentSplit, allScenes]);
+  const comparable = useMemo(() => (report.data?.items ?? []).filter((r) => inView(r) && isComparable(r)), [report.data, currentScene, currentSplit, allScenes, runIds?.join(",")]);
   const groups = comparable.length ? [SUMMARY_GROUP, ...visibleGroups(comparable)] : [];
   const group = groups.find((g) => g.id === groupId) ?? groups[0];
   const sortable = group ? group.metrics.filter((m) => !m.text) : [];
@@ -180,10 +187,16 @@ export function ComparePage({ sceneId = "", splitId = "" }: { sceneId?: string; 
         title={t("compare.page.title")}
         info={t("compare.page.lede")}
         actions={
-          <a className="btn" href={`/api/report?${query}${query.toString() ? "&" : ""}format=csv`} download="d2s_report.csv">
-            <Download size={17} />
-            {t("compare.export")}
-          </a>
+          <>
+            <button className="btn" disabled={allScenes || comparable.length === 0} title={allScenes ? t("compare.save.one_scene") : t("compare.save.help")} onClick={() => setSaving(true)}>
+              <Trophy size={17} />
+              {t("compare.save.button")}
+            </button>
+            <a className="btn" href={`/api/report?${query}${query.toString() ? "&" : ""}format=csv`} download="d2s_report.csv">
+              <Download size={17} />
+              {t("compare.export")}
+            </a>
+          </>
         }
       />
       <div className="row wrap">
@@ -207,6 +220,13 @@ export function ComparePage({ sceneId = "", splitId = "" }: { sceneId?: string; 
         </label>
       </div>
 
+      {onlyRuns && (
+        <Note>
+          {t("compare.only_runs", { count: onlyRuns.size })}{" "}
+          <a href={href({ page: "compare", sceneId: currentScene, splitId: currentSplit || undefined })}>{t("compare.only_runs.clear")}</a>
+        </Note>
+      )}
+      {saving && <SaveBenchmarkDialog sceneId={currentScene} splitId={currentSplit} rows={comparable} onClose={() => setSaving(false)} />}
       <ErrorBox error={report.error} />
       {(!scenes.data || !report.data) && !report.error && !scenes.error && <Loading rows={4} />}
       {((scenes.data && !currentScene && !allScenes) || (report.data && rows.length === 0)) && (

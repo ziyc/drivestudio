@@ -5,23 +5,26 @@ File này chứa:
   làm việc.
 - ``GET /api/benchmarks/{name}``: đọc file định nghĩa đó và trả ``d2s-benchresult`` do
   ``drive2sim.engine.benchmark.run_benchmark`` dựng, giống ``d2s benchmark`` nhưng không ghi file.
+- ``POST /api/benchmarks/{name}/entries``: ghi một nhóm run vào file định nghĩa (tạo file nếu
+  chưa có; nhóm cùng track, ô, cảnh, split thì thay), cho nút "Lưu thành benchmark" của trang So
+  sánh (``drive2sim.engine.benchmark.save_entry``).
 
-Chỉ đọc file kết quả của các run, không chạy GPU. Kết quả tính lại mỗi lần gọi, nên run mới xong
-hiện ngay trong lần mở sau.
+Không chạy GPU: chỉ đọc file kết quả của các run, và ghi file định nghĩa khi lưu một nhóm. Kết
+quả tính lại mỗi lần gọi, nên run mới xong hiện ngay trong lần mở sau.
 """
 
-import re
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request
 
-from drive2sim.engine.benchmark import run_benchmark
+from drive2sim.core import files
+from drive2sim.core.schema import BenchmarkEntry, BenchmarkFile
+from drive2sim.engine.benchmark import BENCHMARK_NAME_RE, run_benchmark, save_entry
 from drive2sim.studio.api.state import state_of
 
 router = APIRouter(prefix="/api/benchmarks", tags=["benchmarks"])
 
-# Tên file không có đường dẫn: chữ, số, gạch dưới, gạch ngang, chấm giữa; không bắt đầu bằng chấm.
-NAME_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]*$")
+NAME_RE = BENCHMARK_NAME_RE
 
 
 @router.get("")
@@ -65,3 +68,31 @@ def get_benchmark(name: str, request: Request) -> dict:
     except (OSError, ValueError) as error:
         raise HTTPException(status_code=400, detail=str(error)) from None
     return result.model_dump(mode="json")
+
+
+@router.post("/{name}/entries")
+def post_entry(name: str, entry: BenchmarkEntry, request: Request) -> dict:
+    """Ghi một nhóm run vào ``benchmarks/<name>.yaml``.
+
+    Args:
+        name: Tên file không có đuôi ``.yaml``; chưa có thì tạo.
+        entry: Nhóm cần lưu (cùng schema với một mục ``entries`` của file định nghĩa).
+        request: Request đang xử lý.
+
+    Returns:
+        ``{"name", "path", "replaced", "entries"}``: ``replaced`` là ``True`` khi đã thay nhóm cùng
+        track, ô, cảnh, split; ``entries`` là số nhóm của file sau khi ghi.
+
+    Raises:
+        HTTPException: ``400`` nếu tên có ký tự lạ, file đang có sai schema hoặc một run không
+            thuộc cảnh, split của nhóm.
+    """
+    if not NAME_RE.match(name):
+        raise HTTPException(status_code=400, detail=f"tên benchmark không hợp lệ: {name!r}")
+    workdir = state_of(request).workdir
+    try:
+        path, replaced = save_entry(workdir, name, entry)
+        total = len(files.load(path, BenchmarkFile).entries)
+    except (OSError, ValueError) as error:
+        raise HTTPException(status_code=400, detail=str(error)) from None
+    return {"name": name, "path": workdir.relative(path), "replaced": replaced, "entries": total}

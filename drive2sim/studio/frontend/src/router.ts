@@ -18,7 +18,8 @@ export type Route =
     }
   | { page: "runs"; sceneId?: string; status?: string }
   | { page: "run"; runId: string }
-  | { page: "compare"; sceneId?: string; splitId?: string }
+  // runIds: chỉ hiện các run này (link "Xem trên trang So sánh" của một nhóm benchmark)
+  | { page: "compare"; sceneId?: string; splitId?: string; runIds?: string[] }
   | { page: "benchmark"; name?: string }
   | { page: "viewer"; runId?: string }
   | { page: "drive"; runId?: string }
@@ -48,7 +49,7 @@ export function parseRoute(hash: string): Route {
     case "runs":
       return parts[1] ? { page: "run", runId: parts[1] } : { page: "runs", sceneId: get("scene"), status: get("status") };
     case "compare":
-      return { page: "compare", sceneId: get("scene"), splitId: get("split") };
+      return { page: "compare", sceneId: get("scene"), splitId: get("split"), runIds: get("runs")?.split(",").filter(Boolean) };
     case "benchmark":
       return { page: "benchmark", name: parts[1] };
     case "viewer":
@@ -92,7 +93,7 @@ export function href(route: Route): string {
     case "run":
       return `#/runs/${enc(route.runId)}`;
     case "compare":
-      return withQuery("compare", { scene: route.sceneId, split: route.splitId });
+      return withQuery("compare", { scene: route.sceneId, split: route.splitId, runs: route.runIds?.length ? route.runIds.join(",") : undefined });
     case "benchmark":
       return route.name ? `#/benchmark/${enc(route.name)}` : "#/benchmark";
     case "viewer":

@@ -8,6 +8,8 @@ File này chứa:
 - ``build_row``: dựng một dòng kết quả (``BenchmarkRunRow``) từ ``summary.json``, ``frames.jsonl``
   và các file kết quả khác của run.
 - ``run_benchmark``: đọc file định nghĩa benchmark và trả ``BenchmarkResult`` cho mọi nhóm.
+- ``benchmark_path``, ``save_entry``: ghi một nhóm run vào ``benchmarks/<tên>.yaml`` (trang So
+  sánh của Studio, nút "Lưu thành benchmark"); nhóm cùng track, ô, cảnh, split được thay thế.
 
 ``drive2sim/cli/benchmark.py`` (``d2s benchmark``) gọi ``run_benchmark``. Chỉ đọc file kết quả đã
 có của các run, không chạy GPU; run chưa có metric nào thì ghi "chưa đo" bằng trường trống. Xem
@@ -16,6 +18,7 @@ CONTRACTS mục 6.5 và báo cáo tuần 03 mục 4.2 (Thiết kế benchmark).
 
 import json
 import math
+import re
 import statistics
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
@@ -39,6 +42,9 @@ from drive2sim.engine.report import ReportRow, report_rows
 from drive2sim.engine.run import D2S_DIR, RUN_FILE, load_summary, summary_path
 from drive2sim.engine.workdir import Workdir
 
+# Tên file định nghĩa benchmark (không đuôi): chữ, số, gạch dưới, gạch ngang, chấm giữa; không bắt
+# đầu bằng chấm, không có đường dẫn.
+BENCHMARK_NAME_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]*$")
 # Hai method chênh PSNR dưới ngưỡng này được coi là ngang nhau (báo cáo tuần 03 mục 4.2): các run
 # cũ cho thấy hai cấu hình gần giống nhau đã lệch 0,05 tới 0,2 dB.
 TIE_THRESHOLD_DB = 0.3
@@ -563,6 +569,23 @@ def _group_warnings(rows: Sequence[ReportRow]) -> list[str]:
     return warnings
 
 
+def _entry_rows(workdir: Workdir, entry: BenchmarkEntry) -> list[ReportRow]:
+    """Dòng ``report_rows`` của các run trong một nhóm; lỗi nếu có run không thuộc nhóm.
+
+    Raises:
+        ValueError: Nếu một run không tồn tại hoặc không thuộc cảnh, split của nhóm.
+    """
+    rows = report_rows(workdir, entry.scene_id, entry.split_id, list(entry.runs))
+    found = {r.run_id for r in rows}
+    missing = [run_id for run_id in entry.runs if run_id not in found]
+    if missing:
+        raise ValueError(
+            f"run không có hoặc không thuộc cảnh {entry.scene_id}, split {entry.split_id}: "
+            + ", ".join(missing)
+        )
+    return rows
+
+
 def run_group(
     workdir: Workdir, entry: BenchmarkEntry, threshold_db: float = TIE_THRESHOLD_DB
 ) -> BenchmarkGroup:
@@ -579,14 +602,7 @@ def run_group(
     Raises:
         ValueError: Nếu một run không tồn tại hoặc không thuộc cảnh, split của nhóm.
     """
-    rows = report_rows(workdir, entry.scene_id, entry.split_id, list(entry.runs))
-    found = {r.run_id for r in rows}
-    missing = [run_id for run_id in entry.runs if run_id not in found]
-    if missing:
-        raise ValueError(
-            f"run không có hoặc không thuộc cảnh {entry.scene_id}, split {entry.split_id}: "
-            + ", ".join(missing)
-        )
+    rows = _entry_rows(workdir, entry)
     scene = workdir.load_scene(entry.scene_id)
     split = workdir.load_split(entry.scene_id, entry.split_id)
     cameras = scene.manifest.cameras
@@ -718,3 +734,71 @@ def run_benchmark(workdir: Workdir, definition: Path) -> BenchmarkResult:
         warnings=warnings,
         groups=[run_group(workdir, entry, threshold) for entry in parsed.entries],
     )
+
+
+def benchmark_path(workdir: Workdir, name: str) -> Path:
+    """Đường dẫn file định nghĩa ``benchmarks/<name>.yaml``.
+
+    Args:
+        workdir: Thư mục làm việc.
+        name: Tên file không có đuôi ``.yaml``.
+
+    Returns:
+        Đường dẫn file (có thể chưa tồn tại).
+
+    Raises:
+        ValueError: Nếu tên có ký tự lạ hoặc chứa đường dẫn.
+    """
+    if not BENCHMARK_NAME_RE.match(name):
+        raise ValueError(f"tên benchmark không hợp lệ: {name!r}")
+    return workdir.benchmarks_dir / f"{name}.yaml"
+
+
+def _same_group(a: BenchmarkEntry, b: BenchmarkEntry) -> bool:
+    """Hai nhóm cùng track, ô, cảnh, split (nhóm mới thay nhóm cũ khi lưu)."""
+    return (a.bench_track, a.cell, a.scene_id, a.split_id) == (
+        b.bench_track,
+        b.cell,
+        b.scene_id,
+        b.split_id,
+    )
+
+
+def save_entry(workdir: Workdir, name: str, entry: BenchmarkEntry) -> tuple[Path, bool]:
+    """Ghi một nhóm run vào ``benchmarks/<name>.yaml``, tạo file nếu chưa có.
+
+    Nhóm cùng track, ô, cảnh và split với một nhóm đã có thì thay nhóm đó (giữ vị trí); không thì
+    thêm vào cuối. Khối ``calibration`` và các nhóm khác giữ nguyên. File được ghi lại từ schema
+    nên **chú thích viết tay trong file bị mất** (CONTRACTS mục 6.5).
+
+    Args:
+        workdir: Thư mục làm việc.
+        name: Tên file không có đuôi.
+        entry: Nhóm cần lưu.
+
+    Returns:
+        ``(đường dẫn file, True nếu đã thay một nhóm cũ)``.
+
+    Raises:
+        ValueError: Nếu tên không hợp lệ, file đang có sai schema, hoặc một run không thuộc
+            cảnh, split của nhóm.
+    """
+    path = benchmark_path(workdir, name)
+    _entry_rows(workdir, entry)
+    existing = files.load(path, BenchmarkFile) if path.is_file() else None
+    entries = list(existing.entries) if existing is not None else []
+    replaced = False
+    for index, old in enumerate(entries):
+        if _same_group(old, entry):
+            entries[index] = entry
+            replaced = True
+            break
+    if not replaced:
+        entries.append(entry)
+    updated = BenchmarkFile(
+        schema_version=SCHEMA_VERSIONS["benchmark"],
+        calibration=existing.calibration if existing is not None else None,
+        entries=entries,
+    )
+    files.dump(updated, path)
+    return path, replaced
