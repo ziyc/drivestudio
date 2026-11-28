@@ -21,15 +21,104 @@ from typing import ClassVar, Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field
 
 from drive2sim.core import files, identifiers
-from drive2sim.core.schema import NovelRender
+from drive2sim.core.schema import NovelRender, RunRecord
 from drive2sim.engine.registry import register_stage
 from drive2sim.engine.stage import Stage, StageContext
+from drive2sim.sim.renderer import RendererUnavailableError, require_l2
 from drive2sim.stages.commands import LOG_FILE, run_logged
+from drive2sim.stages.train.drivestudio import FINAL_CHECKPOINT
 
+STAGE_ID = "render.novel"
 VIDEO_FILE = "novel.mp4"
 TRAJECTORY_FILE = "trajectory.json"
 META_FILE = "novel.json"
 PARAMS_FILE = "params.json"
+
+
+def has_local_checkpoint(run_dir: Path, record: RunRecord) -> bool:
+    """Kiểm tra run đã có checkpoint huấn luyện trên máy chưa.
+
+    Cho phép render cục bộ cả các run train trên Kaggle/Colab đã được ``pull`` về máy.
+    """
+    stages_dir = run_dir / "d2s" / "stages"
+    for stage in record.stages:
+        if stage.stage_id.startswith("train."):
+            if (stages_dir / stage.stage_id / FINAL_CHECKPOINT).is_file():
+                return True
+    return False
+
+
+def require_renderable_run(
+    run_dir: Path, record: RunRecord, approaches_dir: Optional[Path] = None
+) -> None:
+    """Kiểm tra run đủ điều kiện chạy ``render.novel`` trên máy (approach ≥ L2 và có checkpoint).
+
+    Args:
+        run_dir: Thư mục run.
+        record: Bản ghi ``run.json`` của run.
+        approaches_dir: Thư mục file approach (tuỳ chọn, dùng trong test).
+
+    Raises:
+        RendererUnavailableError: Nếu approach dưới L2 hoặc chưa có checkpoint trên máy.
+    """
+    require_l2(record.approach.approach_id, approaches_dir=approaches_dir)
+    if not has_local_checkpoint(run_dir, record):
+        if record.executor in ("kaggle", "colab"):
+            cmd = f"d2s {record.executor} pull {record.run_id}"
+            raise RendererUnavailableError(
+                f"run {record.run_id} chưa có checkpoint trên máy; hãy tải về bằng `{cmd}` trước"
+            )
+        raise RendererUnavailableError(
+            f"run {record.run_id} chưa có {FINAL_CHECKPOINT}; cần hoàn tất stage train trước"
+        )
+
+
+def list_renders(run_dir: Path) -> list[NovelRender]:
+    """Đọc mọi ``render.novel/*/novel.json`` của run, sắp xếp mới nhất trước.
+
+    Args:
+        run_dir: Thư mục run.
+
+    Returns:
+        Danh sách ``NovelRender`` hợp lệ, sắp theo ``created_utc`` giảm dần.
+    """
+    stage_dir = run_dir / "d2s" / "stages" / STAGE_ID
+    if not stage_dir.is_dir():
+        return []
+    items: list[NovelRender] = []
+    for child in stage_dir.iterdir():
+        meta_path = child / META_FILE
+        if not (child.is_dir() and meta_path.is_file()):
+            continue
+        try:
+            items.append(files.load(meta_path, NovelRender))
+        except (OSError, ValueError):
+            continue
+    items.sort(key=lambda item: (item.created_utc, item.render_id), reverse=True)
+    return items
+
+
+def delete_render(run_dir: Path, render_id: str) -> Path:
+    """Xoá thư mục ``render.novel/<render_id>/`` của một lần render.
+
+    Args:
+        run_dir: Thư mục run.
+        render_id: Định danh lần render dạng ``YYYYMMDD-HHMMSS-<4 hex>``.
+
+    Returns:
+        Đường dẫn thư mục vừa xoá.
+
+    Raises:
+        ValueError: Nếu ``render_id`` sai định dạng.
+        FileNotFoundError: Nếu không có thư mục của ``render_id`` trong run.
+    """
+    identifiers.check_render_id(render_id)
+    stage_dir = (run_dir / "d2s" / "stages" / STAGE_ID).resolve()
+    target = (stage_dir / render_id).resolve()
+    if target.parent != stage_dir or not target.is_dir():
+        raise FileNotFoundError(f"run {run_dir.name} không có lần render {render_id}")
+    shutil.rmtree(target)
+    return target
 
 
 class NovelParams(BaseModel):
