@@ -720,10 +720,16 @@ class _Runner:
         for index, stage_record in enumerate(self.record.stages):
             stage_id = stage_record.stage_id
             if (self.run_dir / D2S_DIR / CANCEL_FILE).exists():
-                stage_cls = self.registry.get(stage_id) if stage_id in self.registry else None
-                if stage_cls is not None and not stage_cls.affects_run_status:
-                    stage_record.status = "cancelled"
-                    return self.cancel(stage_record)
+                not_done = [stage for stage in self.record.stages if stage.status != "succeeded"]
+                if not_done and all(
+                    stage.stage_id in self.registry
+                    and not self.registry.get(stage.stage_id).affects_run_status
+                    for stage in not_done
+                ):
+                    for aux_stage in not_done:
+                        aux_stage.status = "cancelled"
+                        self.emit_status(aux_stage.stage_id, "cancelled")
+                    return self.cancel(not_done[-1])
                 return self.cancel(None)
             # Kiểm tra lại tham số: code của stage có thể đã đổi từ lúc tạo run. Lỗi ở đây (stage
             # không còn, tham số không hợp lệ) phải kết thúc run ở "failed": nếu để lỗi bay ra
@@ -823,7 +829,15 @@ class _Runner:
         """
         if stage_record is not None and stage_record.stage_id in self.registry:
             if not self.registry.get(stage_record.stage_id).affects_run_status:
-                others = [stage for stage in self.record.stages if stage is not stage_record]
+                others = [
+                    stage
+                    for stage in self.record.stages
+                    if stage is not stage_record
+                    and (
+                        stage.stage_id not in self.registry
+                        or self.registry.get(stage.stage_id).affects_run_status
+                    )
+                ]
                 if others and all(stage.status == "succeeded" for stage in others):
                     return "succeeded"
         return fallback

@@ -528,14 +528,24 @@ def backfill_timestamps(
                 f"cảnh {manifest.scene_id} đã có {workdir.relative(target_path)} nhưng file "
                 f"không hợp lệ ({invalid_existing.message}); chạy lại với --force để ghi đè"
             )
+        upgraded_manifest = _upgrade_output_version_for_timestamps(scene_dir, manifest)
+        upgraded = upgraded_manifest.source.output_version != manifest.source.output_version
+        errors, warnings_count = 0, 0
+        if upgraded:
+            validation = validate_scene(scene_dir, upgraded_manifest)
+            (scene_dir / "reports").mkdir(exist_ok=True)
+            files.dump(validation, scene_dir / "reports" / "validation.json")
+            errors = validation.summary.errors
+            warnings_count = validation.summary.warnings
         lines = [ln for ln in target_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
         return {
             "status": "exists",
+            "upgraded": upgraded,
             "scene_id": manifest.scene_id,
             "path": workdir.relative(target_path),
             "num_frames": len(lines),
-            "errors": 0,
-            "warnings": 0,
+            "errors": errors,
+            "warnings": warnings_count,
         }
 
     dataset = manifest.source.dataset
@@ -632,13 +642,15 @@ def backfill_timestamps(
         raise
     shutil.rmtree(temp_dir, ignore_errors=True)
 
-    manifest = _upgrade_output_version_for_timestamps(scene_dir, manifest)
-    validation = validate_scene(scene_dir, manifest)
+    upgraded_manifest = _upgrade_output_version_for_timestamps(scene_dir, manifest)
+    upgraded = upgraded_manifest.source.output_version != manifest.source.output_version
+    validation = validate_scene(scene_dir, upgraded_manifest)
     (scene_dir / "reports").mkdir(exist_ok=True)
     files.dump(validation, scene_dir / "reports" / "validation.json")
     lines = [ln for ln in target_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
     return {
         "status": "written",
+        "upgraded": upgraded,
         "scene_id": manifest.scene_id,
         "path": workdir.relative(target_path),
         "num_frames": len(lines),

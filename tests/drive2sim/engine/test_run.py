@@ -756,6 +756,17 @@ def test_auxiliary_stage_failure_or_cancel_keeps_run_succeeded(workdir: Workdir)
     done_cancel = [e for e in events_cancel if e["event"] == "done"]
     assert done_cancel and done_cancel[-1]["status"] == "succeeded"
 
+    # 2b. Huỷ khi stage phụ còn đang pending (trước khi duyệt tới nó): run vẫn succeeded.
+    events_queued: list[dict] = []
+    reset_stage(run_dir, "render.aux", registry, params={"mode": "fail"})
+    (run_dir / "d2s" / "cancel").write_text("cancel\n", encoding="utf-8")
+    rec_queued = execute_run(run_dir, workdir, registry, sink=events_queued.append)
+    assert rec_queued.status == "succeeded"
+    assert rec_queued.stages[-1].status == "cancelled"
+    assert not (run_dir / "d2s" / "cancel").exists()
+    done_queued = [e for e in events_queued if e["event"] == "done"]
+    assert done_queued and done_queued[-1]["status"] == "succeeded"
+
     # 3. Stage thường (affects_run_status = True) lỗi vẫn chuyển cả run sang failed.
     BEHAVIOUR["fail"] = True
     bad_run = new_run(workdir, registry)

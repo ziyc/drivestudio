@@ -287,3 +287,28 @@ def test_backfill_upgrades_output_version_1_to_2_only(
     files.dump(manifest_v3, scene_dir / "manifest.yaml")
     drivestudio.backfill_timestamps(scene_dir, workdir, raw_dir=raw, force=True)
     assert files.load(scene_dir / "manifest.yaml", Manifest).source.output_version == 3
+
+
+def test_backfill_existing_valid_file_still_upgrades_output_version(tmp_path: Path) -> None:
+    workdir = Workdir(tmp_path / "work")
+    scene_dir = workdir.scene_dir("nuscenes_scene-0061")
+    make_processed_scene(scene_dir, frames=3)
+    (scene_dir / "timestamps.txt").write_text("100000\n200000\n300000\n", encoding="utf-8")
+    manifest = manifest_for(scene_dir)
+    manifest_v1 = manifest.model_copy(
+        update={"source": manifest.source.model_copy(update={"output_version": 1})}
+    )
+    files.dump(manifest_v1, scene_dir / "manifest.yaml")
+
+    # Không truyền --force hay --source: vẫn nâng 1 -> 2 và chạy lại validate_scene.
+    res = drivestudio.backfill_timestamps(scene_dir, workdir)
+    assert res["status"] == "exists"
+    assert res["upgraded"] is True
+    assert files.load(scene_dir / "manifest.yaml", Manifest).source.output_version == 2
+    report = files.load(scene_dir / "reports" / "validation.json", ValidationReport)
+    assert not any(c.check_id == "converter.outdated" for c in report.checks)
+
+    # Gọi lại lần hai: đã ở bản 2 nên upgraded = False.
+    res2 = drivestudio.backfill_timestamps(scene_dir, workdir)
+    assert res2["status"] == "exists"
+    assert res2["upgraded"] is False
