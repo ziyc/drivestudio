@@ -182,3 +182,62 @@ def test_cli_scene_timestamps_backfill_and_already_exists(
     capsys.readouterr()
     assert main(["scene", "timestamps", "kitti360_0003"]) == 0
     assert "đã có" in capsys.readouterr().out
+
+
+def test_backfill_validates_before_copy_and_supports_force(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
+) -> None:
+    workdir = Workdir(tmp_path / "work")
+    scene_dir = workdir.scene_dir("nuscenes_scene-0061")
+    make_processed_scene(scene_dir, frames=3)
+    (scene_dir / "timestamps.txt").unlink()
+    manifest = manifest_for(scene_dir)
+    files.dump(manifest, scene_dir / "manifest.yaml")
+    raw = make_raw_nuscenes(tmp_path / "raw")
+
+    payload = {"content": "100000\n200000\n"}  # sai số dòng (2 thay vì 3)
+    calls: list[list[str]] = []
+
+    def fake_run(command: list[str], log_path: Path, cwd: Path) -> None:
+        calls.append(command)
+        log_path.write_text("script log\n", encoding="utf-8")
+        target = command[command.index("--target_dir") + 1]
+        out = cwd / target / "mini" / "000"
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "timestamps.txt").write_text(payload["content"], encoding="utf-8")
+
+    monkeypatch.setattr(drivestudio, "run_logged", fake_run)
+    monkeypatch.setenv("D2S_WORKDIR", str(workdir.root))
+
+    # 1. Script sinh sai số dòng: không chép vào cảnh, báo lỗi kèm gợi ý, giữ log tạm.
+    code_bad = main(["scene", "timestamps", "nuscenes_scene-0061", "--source", str(raw)])
+    assert code_bad == 1
+    err_bad = capsys.readouterr().err
+    assert "2 dòng" in err_bad and "3" in err_bad and "--interpolate-n" in err_bad
+    assert not (scene_dir / "timestamps.txt").exists()
+    assert (
+        workdir.data_dir / ".ingest" / "nuscenes_scene-0061-timestamps" / "timestamps_log.txt"
+    ).is_file()
+
+    # 2. File cũ đang có bị hỏng mà không có --force: báo lỗi kèm gợi ý --force, không gọi script.
+    (scene_dir / "timestamps.txt").write_text("100\n100\n200\n", encoding="utf-8")
+    before_calls = len(calls)
+    code_corrupt = main(["scene", "timestamps", "nuscenes_scene-0061", "--source", str(raw)])
+    assert code_corrupt == 1
+    err_corrupt = capsys.readouterr().err
+    assert "--force" in err_corrupt
+    assert len(calls) == before_calls
+
+    # 3. Với --force và script sinh đúng 3 dòng: ghi đè được file cũ hỏng.
+    payload["content"] = "100000\n200000\n300000\n"
+    code_force = main(
+        ["scene", "timestamps", "nuscenes_scene-0061", "--source", str(raw), "--force"]
+    )
+    assert code_force == 0
+    capsys.readouterr()
+    assert (scene_dir / "timestamps.txt").read_text(encoding="utf-8").splitlines() == [
+        "100000",
+        "200000",
+        "300000",
+    ]
+    assert not (scene_dir / ".timestamps.txt.tmp").exists()

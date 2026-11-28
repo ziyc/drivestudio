@@ -30,6 +30,7 @@ Chưa chạy thật với dữ liệu nào: cần dữ liệu gốc và devkit c
 """
 
 import json
+import os
 import re
 import shlex
 import shutil
@@ -43,7 +44,7 @@ from drive2sim.core import files, identifiers
 from drive2sim.core.schema import Manifest
 from drive2sim.engine.workdir import Workdir
 from drive2sim.ingest.manifest import build_manifest
-from drive2sim.ingest.validate import validate_scene
+from drive2sim.ingest.validate import check_timestamps_file, validate_scene
 from drive2sim.paths import SCENE_LISTS_DIR
 from drive2sim.stages.commands import run_logged
 
@@ -441,6 +442,15 @@ def _find_timestamps_file(output_root: Path) -> Path:
     return found[0]
 
 
+def _timestamps_param_hint(dataset: str) -> str:
+    """Gợi ý tham số dễ lệch khi số dòng ``timestamps.txt`` không khớp số khung của cảnh."""
+    if dataset == "nuscenes":
+        return "kiểm tra lại --interpolate-n cho khớp lúc ingest"
+    if dataset == "nuplan":
+        return "kiểm tra lại --start-frame-idx và --max-frame-limit cho khớp lúc ingest"
+    return "kiểm tra lại --version và tham số khung cho khớp lúc ingest"
+
+
 def backfill_timestamps(
     scene_dir: Path,
     workdir: Workdir,
@@ -450,12 +460,13 @@ def backfill_timestamps(
     start_frame_idx: Optional[int] = None,
     max_frame_limit: Optional[int] = None,
     workers: int = 1,
+    force: bool = False,
 ) -> dict[str, object]:
     """Ghi bù ``timestamps.txt`` cho cảnh đã ingest trước khi converter ghi mốc thời gian.
 
-    Chỉ chạy bước ``--process_keys timestamps`` trong thư mục tạm rồi chép duy nhất
-    ``timestamps.txt`` sang thư mục cảnh và chạy lại ``validate_scene``; không sửa ảnh, pose,
-    LiDAR hay manifest (CONTRACTS mục 2.1, 10.4). Cảnh đã có ``timestamps.txt`` thì giữ nguyên.
+    Chỉ chạy bước ``--process_keys timestamps`` trong thư mục tạm, kiểm tra file vừa sinh (đủ số
+    dòng bằng ``timeline.num_frames``, toàn số nguyên, tăng ngặt) rồi mới chép nguyên tử vào thư
+    mục cảnh và chạy lại ``validate_scene`` (CONTRACTS mục 2.1, 10.4).
 
     Args:
         scene_dir: Thư mục cảnh ``data/<scene_id>/``.
@@ -467,17 +478,25 @@ def backfill_timestamps(
         start_frame_idx: nuPlan: khung đầu; bỏ trống thì lấy từ ``ingest_log.txt`` nếu có.
         max_frame_limit: nuPlan: số khung tối đa; bỏ trống thì lấy từ ``ingest_log.txt`` nếu có.
         workers: Số tiến trình của script (mặc định 1).
+        force: ``True`` để ghi đè ``timestamps.txt`` đã có (kể cả khi file cũ hỏng).
 
     Returns:
         Dict mô tả kết quả: ``{"status": "exists" | "written", "scene_id", "path", "num_frames",
         "errors", "warnings"}``.
 
     Raises:
-        IngestError: Nếu thiếu nguồn, dataset không hỗ trợ ghi bù, hoặc script lỗi.
+        IngestError: Nếu file hiện có hỏng mà không có ``force``, thiếu nguồn, dataset không hỗ
+            trợ ghi bù, script lỗi, hoặc file sinh ra không hợp lệ.
     """
     manifest = files.load(scene_dir / "manifest.yaml", Manifest)
     target_path = scene_dir / "timestamps.txt"
-    if target_path.is_file():
+    if target_path.is_file() and not force:
+        invalid_existing = check_timestamps_file(target_path, manifest.timeline.num_frames)
+        if invalid_existing is not None:
+            raise IngestError(
+                f"cảnh {manifest.scene_id} đã có {workdir.relative(target_path)} nhưng file "
+                f"không hợp lệ ({invalid_existing.message}); chạy lại với --force để ghi đè"
+            )
         lines = [ln for ln in target_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
         return {
             "status": "exists",
@@ -565,7 +584,21 @@ def backfill_timestamps(
             f"script ghi mốc thời gian lỗi; log giữ ở {workdir.relative(log_path)}. {error}"
         ) from None
     produced = _find_timestamps_file(temp_dir / _TARGET)
-    shutil.copy2(str(produced), str(target_path))
+    invalid = check_timestamps_file(produced, manifest.timeline.num_frames)
+    if invalid is not None:
+        hint = _timestamps_param_hint(dataset)
+        raise IngestError(
+            f"mốc thời gian sinh ra không hợp lệ ({invalid.message}); {hint}; "
+            f"không ghi vào cảnh; log giữ ở {workdir.relative(log_path)}"
+        )
+
+    tmp_target = target_path.with_name(f".{target_path.name}.tmp")
+    try:
+        shutil.copy2(str(produced), str(tmp_target))
+        os.replace(tmp_target, target_path)
+    except BaseException:
+        tmp_target.unlink(missing_ok=True)
+        raise
     shutil.rmtree(temp_dir, ignore_errors=True)
 
     validation = validate_scene(scene_dir, manifest)

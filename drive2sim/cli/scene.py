@@ -105,6 +105,11 @@ def register(
         help="nuPlan: số khung tối đa lúc ingest",
     )
     ts.add_argument("--workers", type=int, default=1, help="số tiến trình của script")
+    ts.add_argument(
+        "--force",
+        action="store_true",
+        help="ghi đè timestamps.txt đã có (kể cả khi file hiện có hỏng)",
+    )
     ts.set_defaults(handler=timestamps_scene)
 
 
@@ -479,6 +484,7 @@ def timestamps_scene(args: argparse.Namespace) -> int:
             start_frame_idx=args.start_frame_idx,
             max_frame_limit=args.max_frame_limit,
             workers=args.workers,
+            force=args.force,
         )
     except IngestError as error:
         raise CommandError(str(error)) from None
