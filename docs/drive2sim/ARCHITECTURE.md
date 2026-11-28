@@ -585,6 +585,11 @@ BezierGS thiếu box 3D thì bị khoá ngay lúc chọn approach (`requires.cub
 - Pose càng xa quỹ đạo đã quay thì ảnh càng xấu; đó là giới hạn của model, Studio ghi rõ để người xem không hiểu nhầm là lỗi renderer.
 - Nạp trainer cần dữ liệu cảnh trên máy (pose, calib, mask, SMPL trong cache) như viewer GPU; run Kaggle cần `d2s kaggle scene-files` trước.
 
+**Số đo nghiệm thu (28/11/2026, Quadro T2000 4 GB, env `drive2sim`):**
+- OmniRe 3DGS (`runs/nuscenes_scene-0061/omnire/20261114-123210-omnire-f8a6`, split `front3`, 800×450): khớp đường eval trên 3 khung test × 3 camera với PSNR 97,33–inf dB (lệch tối đa 1/255), khớp đường video novel cũ với PSNR inf dB (lệch 0); nạp 4,72 s, render trung bình 125,8 ms/khung, VRAM đỉnh 1043,0 MiB; từ chối `opencv_fisheye` bằng `ValueError`; `synthetic_timeline = False` (`dt0 = 99,98 ms`).
+- StreetGS 3DGS (`runs/nuscenes_scene-0061/streetgs/20261116-043455-streetgs-ccec`, split `front3`, 800×450): khớp đường eval trên 3 khung test × 3 camera với PSNR 94,32–108,47 dB (lệch tối đa 1/255), khớp video novel cũ với PSNR inf dB (lệch 0); nạp 1,30 s, render trung bình 75,4 ms/khung, VRAM đỉnh 712,8 MiB; từ chối `opencv_fisheye`.
+- OmniRe 3DGUT (`runs/kitti360_drive0003_v3/omnire/20261121-030815-omnire-82bc`, split `every10_fisheye2`, 700×700, cảnh Kaggle không có `images/`): nạp 3,56 s, render được cả camera `image_02` gốc và camera ảo `opencv_fisheye` 640×640 `fov=150°` ở 155,2 ms/khung, VRAM đỉnh 672,9 MiB (`synthetic_timeline = False`, `dt0 = 100,00 ms`).
+
 ## 3. Cấu trúc repo đích
 
 ```
