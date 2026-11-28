@@ -154,6 +154,10 @@ class Stage(ABC):
         cacheable: ``True`` với nhóm ``prep`` và ``init`` (kết quả vào ``cache/``, dùng chung
             giữa các approach), ``False`` với các nhóm còn lại (kết quả vào thư mục run).
             Xem CONTRACTS mục 5.2.
+        keep_outputs: ``True`` với stage giữ lại các kết quả đã tạo qua những lần chạy lại bằng
+            ``reset_stage`` (ví dụ ``render.novel`` giữ mọi thư mục ``<render_id>/``); không dùng
+            cùng ``cacheable = True``. Khi ``insert_stage`` đổi model phía trước, thư mục stage vẫn
+            bị xoá. Xem CONTRACTS mục 5.1, ARCHITECTURE mục 2.20.
         uses_lidar: ``True`` nếu stage cần LiDAR. Engine khoá stage này khi cảnh không có
             LiDAR, và ghi tên stage vào ``lidar_usage`` của ``run.json``.
         inputs: Tên đầu vào → loại artifact (bảng CONTRACTS mục 5.4), hoặc ``"scene"`` /
@@ -170,6 +174,7 @@ class Stage(ABC):
     stage_id: ClassVar[str] = ""
     version: ClassVar[str] = ""
     cacheable: ClassVar[bool] = False
+    keep_outputs: ClassVar[bool] = False
     uses_lidar: ClassVar[bool] = False
     inputs: ClassVar[dict[str, str]] = {}
     optional_inputs: ClassVar[frozenset[str]] = frozenset()

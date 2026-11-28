@@ -1218,10 +1218,17 @@ def reset_stage(
         if params:
             stage.params = validate_params(stage_id, {**stage.params, **params}, registry)
         if not cls.cacheable:
-            shutil.rmtree(run_dir / D2S_DIR / "stages" / stage_id, ignore_errors=True)
-            # Kết quả cũ bị xoá và chạy lại từ đầu: đo lại thời gian và VRAM. Không đặt lại thì
-            # finish_stage cộng thời gian mới vào thời gian cũ (cộng dồn chỉ dành cho stage bị
-            # ngắt rồi chạy tiếp, CONTRACTS mục 6.2), và mỗi lần xuất lại "Dựng cảnh" tăng lên.
+            stage_dir = run_dir / D2S_DIR / "stages" / stage_id
+            if cls.keep_outputs:
+                # Stage giữ lại các lần chạy trước (ví dụ render.novel/<render_id>/): chỉ xoá dấu
+                # hoàn thành để engine chạy lại với tham số mới.
+                (stage_dir / DONE_FILE).unlink(missing_ok=True)
+                (stage_dir / ARTIFACT_FILE).unlink(missing_ok=True)
+            else:
+                shutil.rmtree(stage_dir, ignore_errors=True)
+            # Kết quả cũ bị xoá (hoặc chạy lần render mới): đo lại thời gian và VRAM. Không đặt
+            # lại thì finish_stage cộng thời gian mới vào thời gian cũ (cộng dồn chỉ dành cho stage
+            # bị ngắt rồi chạy tiếp, CONTRACTS mục 6.2), và mỗi lần xuất lại "Dựng cảnh" tăng lên.
             stage.duration_s = 0
             stage.peak_vram_mb = 0
     else:

@@ -607,3 +607,94 @@ def test_remote_bundle_carries_masks_even_when_scene_dataset_is_old(
     assert record.status == "succeeded"
     view = remote.root / ".runtime" / record.run_id / "scene_view" / "000"
     assert mask_digest(view, scene.manifest) == record.scene_mask_digest
+
+
+def test_registry_rejects_cacheable_with_keep_outputs() -> None:
+    registry = StageRegistry()
+
+    class PrepBadStage(Stage):
+        version = "0.1.0"
+        cacheable = True
+        keep_outputs = True
+        inputs = {"scene": "scene"}
+        outputs = {"masks": "masks"}
+
+        def run(
+            self, ctx: StageContext, inputs: dict[str, Path], params: BaseModel
+        ) -> dict[str, Path]:
+            return {"masks": ctx.output_dir}
+
+    with pytest.raises(ValueError, match="keep_outputs"):
+        registry.register("prep.bad")(PrepBadStage)
+
+
+def test_keep_outputs_preserves_subdirs_and_insert_clears_them(workdir: Workdir) -> None:
+    class KeepParams(BaseModel):
+        render_id: str = "r1"
+
+    def keep_run(
+        self: Stage, ctx: StageContext, inputs: dict[str, Path], params: BaseModel
+    ) -> dict[str, Path]:
+        assert isinstance(params, KeepParams)
+        sub = ctx.output_dir / params.render_id
+        sub.mkdir(parents=True, exist_ok=True)
+        (sub / "novel.mp4").write_text(params.render_id)
+        return {"videos": ctx.output_dir}
+
+    def refine_run(
+        self: Stage, ctx: StageContext, inputs: dict[str, Path], params: BaseModel
+    ) -> dict[str, Path]:
+        (ctx.output_dir / "model.txt").write_text("refined")
+        return {"model": ctx.output_dir}
+
+    registry = make_registry()
+    registry.register("render.keep")(
+        type(
+            "RenderKeepStage",
+            (Stage,),
+            {
+                "version": "0.1.0",
+                "keep_outputs": True,
+                "inputs": {"model": "model"},
+                "outputs": {"videos": "videos"},
+                "Params": KeepParams,
+                "run": keep_run,
+            },
+        )
+    )
+    registry.register("train.refine")(
+        type(
+            "TrainRefineStage",
+            (Stage,),
+            {
+                "version": "0.1.0",
+                "inputs": {"model": "model"},
+                "outputs": {"model": "model"},
+                "run": refine_run,
+            },
+        )
+    )
+
+    run_dir = new_run(workdir, registry)
+    execute_run(run_dir, workdir, registry)
+
+    # Hai lần reset_stage trên stage keep_outputs: cả hai thư mục con đều còn nguyên.
+    reset_stage(run_dir, "render.keep", registry, params={"render_id": "first"})
+    assert execute_run(run_dir, workdir, registry).status == "succeeded"
+    reset_stage(run_dir, "render.keep", registry, params={"render_id": "second"})
+    assert execute_run(run_dir, workdir, registry).status == "succeeded"
+    stage_dir = run_dir / "d2s" / "stages" / "render.keep"
+    assert (stage_dir / "first" / "novel.mp4").read_text() == "first"
+    assert (stage_dir / "second" / "novel.mp4").read_text() == "second"
+
+    # Stage thường (keep_outputs = False) vẫn bị xoá khi reset_stage.
+    marker = run_dir / "d2s" / "stages" / "train.toy" / "old.txt"
+    marker.write_text("old")
+    reset_stage(run_dir, "train.toy", registry)
+    assert not marker.exists()
+    assert execute_run(run_dir, workdir, registry).status == "succeeded"
+
+    # Chèn stage đổi model phía trước -> insert_stage xoá toàn bộ thư mục render.keep.
+    insert_stage(run_dir, "train.refine", "train.toy", registry)
+    assert not (stage_dir / "first").exists()
+    assert not (stage_dir / "second").exists()
