@@ -761,7 +761,7 @@ Bảng gồm cả stage đã có và stage theo thiết kế đích; cột Trạ
 | `eval.ncore` | Đã có | Chấm PLY trên khung test của split: xuất view từ clip NCore, vẽ bằng gsplat, PSNR, SSIM, LPIPS → `summary.json` | không | `tools/ncore_eval_export.py`, `ncore_eval_render.py` |
 | `export.nurec_ply` | Đã có | PLY của NuRec đổi từ hệ world của clip NCore sang hệ world của DriveStudio | không | `drive2sim/external/nurec/ply.py` |
 | `render.nurec_video` | Đã có | Video đi dọc cả đoạn từ PLY của NuRec: mọi khung của clip NCore, các camera của split, hàng ảnh thật trên hàng ảnh dựng, mặc định đúng tốc độ gốc theo mốc thời gian của khung (tham số `speed`) (`external/nurec/tools/ncore_render_video.py`, như `render_flythrough.py` của Fisheye Fusion Lab); video của `eval.ncore` chỉ có khung test của một camera. Run cũ thêm bằng `d2s export video` hoặc nút trên Studio | không | `drive2sim/stages/render/nurec_video.py` |
-| `render.novel` | Chưa có (L2, mục 2.20) | Video theo quỹ đạo camera mới (dời, xoay quanh quỹ đạo camera gốc hoặc `trajectory.json`) qua `Renderer`; mỗi lần render một thư mục `<render_id>/` (`novel.mp4`, `trajectory.json`, `novel.json`), giữ các lần trước; thêm vào run đã train bằng `d2s render novel` hay hộp "Render quỹ đạo mới"; chỉ cho approach từ L2 | không | `drive2sim/sim/renderer.py`, `drive2sim/sim/trajectory.py` |
+| `render.novel` | Đã có (L2, mục 2.20) | Video theo quỹ đạo camera mới (dời, xoay quanh quỹ đạo camera gốc hoặc `trajectory.json`) qua `Renderer`; mỗi lần render một thư mục `<render_id>/` (`novel.mp4`, `trajectory.json`, `novel.json`), giữ các lần trước (`keep_outputs = True`); thêm vào run đã train bằng `d2s render novel` hay hộp "Render quỹ đạo mới"; chỉ cho approach từ L2 | không | `drive2sim/stages/render/novel.py`, `drive2sim/sim/render_video.py`, `drive2sim/sim/renderer.py`, `drive2sim/sim/trajectory.py` |
 | `train.external` | Chưa có (NuRec dùng `train.nurec`) | Worker chung cho codebase ngoài | không | Chưa có |
 | `eval.xsim` | Đã nối; chưa nghiệm thu GPU | Worker XSIM render ảnh test và video; chấm ở môi trường chính bằng ảnh thật, mask đánh giá của gói và scorer của `eval.standard` | có (render) | `external/xsim/evaluation.py`, `scoring.py` |
 | `prep.observations` | Đã có, chưa chạy trên cảnh thật | Xuất ảnh, mask, pose, LiDAR, box, SMPL từ `DrivingDataset` dựng như `train.drivestudio`, cho approach ở môi trường khác | không | `drive2sim/recon/tools/export_observations.py` |
@@ -826,7 +826,7 @@ Xem các stage `export.*` ở mục 4.3.
 
 ### 4.8 sim
 
-- `renderer.py` (L2, mục 2.20): `CameraSpec`, `ActorState`, `Renderer` (CONTRACTS mục 8), bảng renderer theo `codebase` và `load_renderer(run_dir, workdir)`. `DriveStudioRenderer` nạp trainer như viewer GPU (cảnh ảo và config do `prepare` của `studio/api/gpu_viewer.py` dựng, hàm nạp `load` của `recon/tools/frame_server.py`), dựng `camera_infos`, `image_infos` cho camera ảo rồi gọi `trainer.forward(novel_view=True)`. Hàm dựng quỹ đạo mới (dịch ngang, đổi độ cao, đổi góc) nằm ở `sim/trajectory.py`, Python thuần + numpy. `NuRecRenderer` (bọc `Scene.render` của `server/sensorsim.py`) làm sau.
+- `renderer.py` (L2, mục 2.20): `CameraSpec`, `ActorState`, `Renderer` (CONTRACTS mục 8), bảng renderer theo `codebase` và `load_renderer(run_dir, workdir)`. `DriveStudioRenderer` (`sim/drivestudio_renderer.py`) nạp trainer như viewer GPU (cảnh ảo và config do `sim/model_files.py: prepare` dựng, hàm nạp `load` của `recon/tools/frame_server.py`), dựng `camera_infos`, `image_infos` cho camera ảo qua `PixelSource.prepare_virtual_camera` + `novel_view_frame` rồi gọi `trainer.forward(novel_view=True)`. Hàm dựng quỹ đạo mới (dịch ngang, đổi độ cao, đổi góc) nằm ở `sim/trajectory.py` (Python thuần + numpy, dùng `core/pose.py`); tiến trình con render video ở `sim/render_video.py`. `NuRecRenderer` (bọc `Scene.render` của `server/sensorsim.py`) làm sau.
 - `actors.py` (L3): liệt kê, ẩn, xoá xe và sửa quỹ đạo bằng cách thay `instances_trans`, `instances_quats`, `instances_fv` của RigidNodes. Tìm hiểu Asset Harvester (NVIDIA) để hoàn thiện mặt xe chưa thấy khi đổi quỹ đạo: `docs/methods/asset_harvester.md`.
 - `server/` (L4): cài `SensorsimService` theo proto của NuRec (giữ nguyên ghi chú license), ánh xạ `render_camera` và `batch_render_camera` sang `renderer.py`, `dynamic_objects` sang `actors.py`; hàm chưa hỗ trợ trả `UNIMPLEMENTED`.
 
@@ -848,13 +848,14 @@ Lệnh dạng `d2s <nhóm> <hành động>`. Danh sách đầy đủ, tuỳ ch�
 
 | Nhóm | Hành động |
 |---|---|
-| `scene` | `ingest`, `validate`, `list`, `show`, `delete` |
+| `scene` | `ingest`, `validate`, `timestamps`, `rig`, `lidar-check`, `list`, `show`, `delete` |
 | `split` | `create`, `list`, `show`, `delete` |
 | `approach` | `list`, `show`, `check` |
 | `run` | `start`, `resume`, `status`, `list`, `cancel`, `delete` |
 | `kaggle` | `push`, `status`, `pull` |
 | `colab` | `push`, `status`, `logs`, `pull`, `stop` |
-| `export` | `ply`, `preview` |
+| `export` | `ply`, `preview`, `video`, `carla` |
+| `render` | `novel`, `list`, `delete` |
 | `cache` | `list`, `gc` |
 | `report`, `benchmark`, `pack`, `studio`, `serve` | (lệnh đơn) |
 
@@ -888,9 +889,11 @@ nguồn ──d2s scene ingest──► data/<scene_id>/ (thư mục DriveStudio
 
 ### 7.1 Tiến độ
 
-Số test ghi trong từng dòng là số lúc hoàn thành việc đó. Hiện tại (17/11/2026): `make check` ở
-`.venv` nhẹ 441 test đạt, 15 bỏ qua (cần PyTorch hoặc numpy); `make test-gpu` ở conda env GPU
-chạy cả các test đó, 496 test đạt, không bỏ qua test nào.
+Số test ghi trong từng dòng là số lúc hoàn thành việc đó. Hiện tại (28/11/2026): `make check` ở
+`.venv` nhẹ 834 test đạt, 61 bỏ qua (cần PyTorch hoặc numpy); `make test-gpu` ở conda env GPU
+`drive2sim` (Quadro T2000 4 GB) chạy cả các test đó và nghiệm thu GPU L2: 1096 test đạt, 1 bỏ qua,
+và 3 lỗi có sẵn của `tests/drive2sim/recon/models/test_bezier_nodes.py` (test CPU gọi
+`gsplat.spherical_harmonics` đòi tensor CUDA).
 
 KITTI-360 và PHENIKAA đã dùng chung `StandardPixelSource`; có ánh xạ tên lớp cũ và test hồi quy đường dựng nguồn ảnh. Các loader dataset khác giữ phạm vi hiện có (mục 2.4). Chưa chạy train GPU cho đợt gộp này.
 
@@ -962,7 +965,8 @@ KITTI-360 và PHENIKAA đã dùng chung `StandardPixelSource`; có ánh xạ tê
 | Benchmark lõi (mục 2.17): protocol `0.5` (`frames.jsonl` có `psnr_cc`, `lpips_cc`, `psnr_static`, `depth` so với LiDAR; `d2s-summary/0.8` có `shifted`, `coverage`), split có camera chỉ test (`d2s-split/0.2`), stage `eval.ply`, `engine/benchmark.py` (chuỗi phân xử R2, R3, thời gian train cùng GPU, hiệu chỉnh ngưỡng theo seed), `d2s benchmark`, `d2s-benchmark/0.2`, `d2s-benchresult/0.4`; `d2s report` đọc cả `eval.ncore` | Code và test local hoàn tất; phần đo trong `render` (`videos.py`), `train.drivestudio` với camera chỉ test, `eval.ply` và `tools/eval_ply.py` **chưa chạy thật** vì máy phát triển không có GPU (kiểm đầu tiên: KITTI-360 A1, 3.000 bước). Chưa làm: KID lệch làn, PSNR quanh chỗ nối chunk. Chủ ý không làm: `ghost_ratio`, `static_psnr` như tiêu chí xếp hạng, ATE tự tính | |
 | Chạy trên GPU thuê vast.ai (`envs/vast.sh`, mục 2.18) | Script kiểm cú pháp và chạy khô; **chưa chạy trên máy thuê** | |
 | MCGS-SLAM ngoài (mục 2.19): `envs/install_mcgs.sh`, `external/mcgs/` (căn quỹ đạo, dựng view test, calib), stage `prep.mcgs`, `train.mcgs`, `eval.mcgs`, approach `mcgs`; `coverage` ở `summary.json` | Có test (cảnh, pose, ảnh giả; bước vẽ và `demo.py` giả); script cài, `demo.py`, bước vẽ bằng gsplat **chưa chạy thật**. **Chưa có** notebook Kaggle, kiểm tra môi trường `external:mcgs`; cần một lần chạy thật để chốt chiều `baseline` (mục 2.19) | |
-| `sim/` L2: `renderer.py`, `trajectory.py`, stage `render.novel`, `d2s render novel\|list\|delete`, hộp "Render quỹ đạo mới" và danh sách các lần render trên trang run (mục 2.20) | Chưa làm; kế hoạch đã chốt | |
+| Mốc thời gian `timestamps.txt` cho 6 converter gốc của DriveStudio (`recon/preprocess/timestamps.py`, nuScenes, Waymo, Argoverse 2, PandaSet, nuPlan, KITTI; `DRIVESTUDIO_OUTPUT_VERSION` theo dataset = 2 cho 6 dataset này, `d2s scene timestamps`, kiểm tra `timestamps.missing`/`timestamps.invalid`) | Xong trong code; chạy thật trên `nuscenes_scene-0061` (`d2s scene timestamps`, 191 dòng, tăng ngặt, dt trung bình 100,79 ms, 0 lỗi kiểm tra lại). 5 dataset còn lại mới có test dữ liệu giả, chưa chạy trên dữ liệu thật | `9bcbdad` |
+| `sim/` L2: `core/pose.py`, `sim/renderer.py`, `sim/trajectory.py`, `sim/model_files.py`, `sim/drivestudio_renderer.py`, `sim/render_video.py`, `Stage.keep_outputs`, stage `render.novel`, `d2s render novel\|list\|delete`, API `/api/runs/{id}/renders`, hộp "Render quỹ đạo mới" và danh sách các lần render trên trang run (`NovelRenders.tsx`) (mục 2.20) | **Xong và đã nghiệm thu GPU (28/11/2026, Quadro T2000 4 GB)**: `omnire` và `streetgs` khai `level: L2` (PSNR khớp eval 97,33–inf dB trên `f8a6`, 94,32–108,47 dB trên `ccec`, khớp video novel inf dB; 3DGUT `opencv_fisheye` chạy trên KITTI-360 `82bc`; chạy thật `d2s render novel --shift-right 2` và `5`, `list`, `delete` trên `f8a6`, 191 khung ~122 ms/khung). `pvg`, `deformablegs`, `beziergs` giữ `L1` cho tới khi có run thật nghiệm thu | `22f285b`..`c771124` |
 | `sim/` L3 (`actors.py`) | Chưa làm | |
 | `sim/` L4: server gRPC `SensorsimService` (`sim/server/sensorsim.py`), nối CARLA 1.0 (`sim/carla_nurec.py`, stage `render.carla`), trang Lái thử (`sim/carla_drive.py`) | Có cho Instant NuRec, cảnh tĩnh (không actor động, không LiDAR), chưa qua `Renderer`; chưa có AD stack, chấm điểm, `d2s serve`; dòng DriveStudio chưa nối | `3cecceb`, `21c7bd9` |
 
