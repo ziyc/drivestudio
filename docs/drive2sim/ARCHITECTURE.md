@@ -864,7 +864,7 @@ KITTI-360 và PHENIKAA đã dùng chung `StandardPixelSource`; có ánh xạ tê
 | Việc | Trạng thái | Commit |
 |---|---|---|
 | Nhập nguồn PHENIKAA: calib riêng, camera thiếu ảnh, tên camera viết thường; Studio nhận calib, camera và khoảng khung KITTI-360; thư viện ingest trong bản cài Studio | Đã triển khai và có test hồi quy; nghiệm thu local bằng dataset giả lập từ 30 khung PHENIKAA, không train | |
-| XSIM | **Tạm dừng, đã tắt trong tool (28/11/2026, `disabled` trong `approaches/xsim.yaml`)**: pipeline chạy hết trên Kaggle tới `train.xsim` (loss giảm đều) nhưng T4 16 GB hết VRAM ở bước densify khoảng 7.000–7.800/40.000; xem [kế hoạch XSIM](XSIM_INTEGRATION_PLAN.md) mục 12. Code, môi trường riêng (`envs/install_xsim.sh`), gói quan sát chung (`prep.observations`) và scorer chung được giữ. | `0cf5106`, `19e3d5b`, `ab087e3` |
+| XSIM | **Tạm dừng, đã tắt trong tool (28/11/2026, `disabled` trong `approaches/xsim.yaml`)**: pipeline chạy hết trên Kaggle tới `train.xsim` (loss giảm đều) nhưng T4 16 GB hết VRAM ở bước densify khoảng 7.000–7.800/40.000. Code, môi trường riêng (`envs/install_xsim.sh`), gói quan sát chung (`prep.observations`) và scorer chung được giữ. | `0cf5106`, `19e3d5b`, `ab087e3` |
 | Bàn giao `d2s pack`, ingest và môi trường thân thiện, SMPL theo split | Code và test local hoàn tất; chưa nghiệm thu train GPU cho thay đổi loader; gói 11 run thật đã ghi trên USB và kiểm đủ 15.708 mã băm sau giải nén; Studio đọc 11 run, đã render thử một frame bằng GPU có sẵn | |
 | Kaggle: gói output thành tar theo run và mục cache | Code và test local hoàn tất; có đường tải file rời cho notebook cũ và khi gói lỗi; chưa chạy bước gói trên Kaggle thật | |
 | Docs thiết kế (SPEC, ARCHITECTURE, CONTRACTS) | Xong, cập nhật theo từng quyết định | |
