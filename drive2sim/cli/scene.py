@@ -32,7 +32,7 @@ from drive2sim.ingest.dispatch import (
     plan_ingest,
     run_ingest,
 )
-from drive2sim.ingest.drivestudio import IngestError
+from drive2sim.ingest.drivestudio import IngestError, backfill_timestamps
 from drive2sim.ingest.reports import revalidate, scene_reports
 from drive2sim.ingest.validate import validate_scene
 
@@ -78,6 +78,34 @@ def register(
     )
     lidar.add_argument("scene_id")
     lidar.set_defaults(handler=lidar_check_scene)
+    ts = actions.add_parser(
+        "timestamps",
+        parents=[common],
+        help="ghi bù timestamps.txt cho cảnh ingest trước 28/11/2026",
+    )
+    ts.add_argument("scene_id")
+    ts.add_argument("--source", type=Path, help="thư mục dữ liệu gốc của dataset")
+    ts.add_argument("--version", help="phiên bản hoặc split nguồn (vd. v1.0-mini)")
+    ts.add_argument(
+        "--interpolate-n",
+        type=int,
+        default=None,
+        help="nuScenes: số khung nội suy lúc ingest (mặc định đọc từ ingest_log.txt hoặc 4)",
+    )
+    ts.add_argument(
+        "--start-frame-idx",
+        type=int,
+        default=None,
+        help="nuPlan: chỉ số khung đầu lúc ingest",
+    )
+    ts.add_argument(
+        "--max-frame-limit",
+        type=int,
+        default=None,
+        help="nuPlan: số khung tối đa lúc ingest",
+    )
+    ts.add_argument("--workers", type=int, default=1, help="số tiến trình của script")
+    ts.set_defaults(handler=timestamps_scene)
 
 
 # Tuỳ chọn của scene ingest, theo thứ tự in ra lệnh (``ingest_arguments``): tên cờ, tên thuộc tính.
@@ -420,3 +448,51 @@ def lidar_check_scene(args: argparse.Namespace) -> int:
         f"{workdir.relative(scene_dir / 'reports' / 'lidar_overlay')}; {len(warnings)} cảnh báo",
     )
     return 1 if warnings else 0
+
+
+def timestamps_scene(args: argparse.Namespace) -> int:
+    """Ghi bù ``timestamps.txt`` cho một cảnh đã ingest trước khi converter ghi mốc thời gian.
+
+    Cảnh đã có ``timestamps.txt`` thì báo "đã có" và thoát ``0``. Ghi xong chạy lại
+    ``scene validate``; trả ``1`` nếu báo cáo kiểm tra có lỗi (ví dụ ``timestamps.invalid``).
+
+    Args:
+        args: Tham số dòng lệnh, có ``scene_id``, ``source`` và các tuỳ chọn ingest.
+
+    Returns:
+        ``0`` nếu file đã có hoặc ghi xong không lỗi; ``1`` nếu báo cáo kiểm tra có lỗi.
+
+    Raises:
+        CommandError: Nếu cảnh không có, thiếu nguồn hoặc script lỗi.
+    """
+    workdir = Workdir.from_env(args.workdir)
+    scene_dir = workdir.scene_dir(args.scene_id)
+    if not (scene_dir / "manifest.yaml").is_file():
+        raise CommandError(f"không có cảnh {args.scene_id}")
+    try:
+        result = backfill_timestamps(
+            scene_dir,
+            workdir,
+            raw_dir=args.source,
+            version=args.version,
+            interpolate_n=args.interpolate_n,
+            start_frame_idx=args.start_frame_idx,
+            max_frame_limit=args.max_frame_limit,
+            workers=args.workers,
+        )
+    except IngestError as error:
+        raise CommandError(str(error)) from None
+    if result["status"] == "exists":
+        emit(
+            args,
+            result,
+            f"cảnh {result['scene_id']} đã có {result['path']} ({result['num_frames']} khung)",
+        )
+        return 0
+    emit(
+        args,
+        result,
+        f"đã ghi {result['path']} ({result['num_frames']} khung); "
+        f"kiểm tra {result['errors']} lỗi, {result['warnings']} cảnh báo",
+    )
+    return 0 if result["errors"] == 0 else 1
