@@ -198,6 +198,14 @@ class TrainDrivestudioParams(BaseModel):
             (``data.lidar_source.aabb_from_cameras``). LiDAR vẫn được nạp để đo depth lúc đánh giá
             (CONTRACTS mục 6.3), nên cảnh phải có LiDAR. Chỉ có cho ``pvg`` và ``deformablegs``:
             OmniRe, Street GS khởi tạo xe và người từ điểm LiDAR trong box.
+        calib_rot_deg: Sensitivity analysis: quay pose mỗi camera được chọn một góc cố định
+            (độ) quanh một trục ngẫu nhiên trong hệ camera, mọi khung như nhau, như lỗi extrinsic
+            thật (``drive2sim/recon/data/calib_perturb.py``; ARCHITECTURE mục 2.17). Áp cả lúc
+            train lẫn lúc đánh giá, xem và render L2 (cùng config). Mặc định 0: không lệch.
+        calib_trans_m: Như ``calib_rot_deg`` nhưng dời pose (mét) theo một hướng ngẫu nhiên.
+        calib_cameras: Camera bị lệch (``camera_id`` của split); bỏ trống là mọi camera của split.
+            Camera không thuộc split làm stage báo lỗi khi bắt đầu chạy.
+        calib_seed: Seed chọn trục quay, hướng dời; cùng seed thì cùng phép lệch.
         preload_device: Nơi giữ ảnh, mask, lidar đã nạp (``data.preload_device``). Mặc định
             ``cpu``: mỗi bước chỉ chuyển ảnh đang dùng lên GPU (train.py đã làm), nên tiết kiệm vài
             GB GPU mà kết quả như ``cuda``. OmniRe 3 camera trên T4 16 GB hết bộ nhớ ở bước ~8800
@@ -227,6 +235,16 @@ class TrainDrivestudioParams(BaseModel):
     eval_at: Optional[list[int]] = None
     extended_cam: bool = False
     lidar: bool = True
+    calib_rot_deg: float = Field(default=0.0, ge=0, le=10)
+    calib_trans_m: float = Field(default=0.0, ge=0, le=1)
+    calib_cameras: Optional[list[str]] = None
+    calib_seed: int = 0
+
+    @field_validator("calib_cameras", mode="before")
+    @classmethod
+    def _one_camera_is_a_list(cls, value: object) -> object:
+        """``--set ...calib_cameras=CAM_FRONT`` (một camera) đọc ra chuỗi, không phải danh sách."""
+        return [value] if isinstance(value, str) else value
 
     @field_validator("profile_at", mode="before")
     @classmethod
@@ -494,6 +512,18 @@ def build_command(
         options["logging.keep_step_checkpoints"] = True
     if params.eval_at is not None:
         options["logging.eval_at"] = list(params.eval_at)
+    if params.calib_rot_deg > 0 or params.calib_trans_m > 0:
+        # Chỉ đặt khi có lệch, để config và cache key của run cũ không đổi.
+        chosen = params.calib_cameras if params.calib_cameras is not None else list(split.cameras)
+        outside = [camera_id for camera_id in chosen if camera_id not in split.cameras]
+        if outside:
+            raise ValueError(
+                f"calib_cameras có camera không thuộc split {split.split_id}: {', '.join(outside)}"
+            )
+        options["data.pixel_source.calib_rot_deg"] = params.calib_rot_deg
+        options["data.pixel_source.calib_trans_m"] = params.calib_trans_m
+        options["data.pixel_source.calib_cameras"] = [camera_ids.index(c) for c in chosen]
+        options["data.pixel_source.calib_seed"] = params.calib_seed
     options.update(params.overrides)
     command += [f"{key}={_format_value(value)}" for key, value in options.items()]
     return command

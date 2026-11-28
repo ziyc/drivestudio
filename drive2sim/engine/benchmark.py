@@ -727,8 +727,8 @@ def _run_value(
 
     - ``distance_m``: quãng đường qua các khung test của camera đã train (``frames.jsonl``).
     - ``num_cameras``: số camera đã train của split (bỏ camera chỉ test).
-    - ``calib_rot_deg``, ``calib_trans_m``: độ lệch calibration của ``train.drivestudio``
-      (tham số ``calib_perturb``); run không đặt thì là 0.
+    - ``calib_rot_deg``, ``calib_trans_m``: tham số cùng tên của ``train.drivestudio`` (độ lệch
+      calibration); run không đặt thì là 0.
     """
     if variable == "distance_m":
         return built.distance_m
@@ -738,9 +738,7 @@ def _run_value(
     if variable in ("calib_rot_deg", "calib_trans_m"):
         record = files.load(run_dir / D2S_DIR / RUN_FILE, RunRecord)
         train = next((s for s in record.stages if s.stage_id == "train.drivestudio"), None)
-        perturb = (train.params.get("calib_perturb") if train is not None else None) or {}
-        key = "rot_deg" if variable == "calib_rot_deg" else "trans_m"
-        return float(perturb.get(key) or 0.0)
+        return float((train.params.get(variable) if train is not None else None) or 0.0)
     return None
 
 

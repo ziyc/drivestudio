@@ -8,6 +8,7 @@
 - ``run_benchmark`` trả cả nhóm lẫn study.
 """
 
+import json
 from pathlib import Path
 
 import pytest
@@ -115,3 +116,15 @@ def test_save_study_rejects_bad_study_without_writing(demo: tuple[Workdir, list[
     with pytest.raises(ValueError):
         save_study(work, "new", study([runs[0], "20261101-000000-omnire-ffff"], [1, 2]))
     assert not (work.benchmarks_dir / "new.yaml").exists()
+
+
+def test_calib_value_is_read_from_train_params(demo: tuple[Workdir, list[str]]) -> None:
+    work, runs = demo
+    run_dir = next(work.runs_dir.glob(f"*/*/{runs[0]}"))
+    path = run_dir / "d2s" / "run.json"
+    data = json.loads(path.read_text())
+    train = next(s for s in data["stages"] if s["stage_id"] == "train.drivestudio")
+    train["params"]["calib_rot_deg"] = 1.5
+    path.write_text(json.dumps(data))
+    result = run_study(work, study(runs[:2], [None, None], variable="calib_rot_deg"))
+    assert sorted(p.value for p in result.points) == [0.0, 1.5]

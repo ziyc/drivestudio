@@ -720,3 +720,29 @@ def test_lidar_off_run_does_not_list_the_train_stage_in_lidar_usage() -> None:
     assert stage.uses_lidar  # cảnh không có LiDAR vẫn bị khoá (LiDAR dùng để đo depth)
     assert stage.lidar_used({"method": "pvg"}) and stage.lidar_used({"lidar": True})
     assert not stage.lidar_used({"method": "pvg", "lidar": False})
+
+
+def test_build_command_sets_calib_perturb_only_when_asked(tmp_path: Path) -> None:
+    manifest = Manifest.model_validate(MANIFEST)
+    split = Split.model_validate(SPLIT)
+    plain = build_command(
+        TrainDrivestudioParams(method="streetgs", dataset="nuscenes/1cams"),
+        split, manifest, tmp_path, tmp_path,
+    )  # fmt: skip
+    assert not any(part.startswith("data.pixel_source.calib_") for part in plain)
+    camera = split.cameras[0]
+    params = TrainDrivestudioParams(
+        method="streetgs", dataset="nuscenes/1cams", calib_rot_deg=1.5, calib_cameras=camera
+    )
+    assert params.calib_cameras == [camera]  # --set với một camera đọc ra chuỗi
+    command = build_command(params, split, manifest, tmp_path, tmp_path)
+    index = [c.camera_id for c in manifest.cameras].index(camera)
+    assert option(command, "data.pixel_source.calib_rot_deg") == "1.5"
+    assert option(command, "data.pixel_source.calib_trans_m") == "0.0"
+    assert option(command, "data.pixel_source.calib_cameras") == f"[{index}]"
+    assert option(command, "data.pixel_source.calib_seed") == "0"
+    outside = params.model_copy(update={"calib_cameras": ["CAM_NOT_IN_SPLIT"]})
+    with pytest.raises(ValueError, match="CAM_NOT_IN_SPLIT"):
+        build_command(outside, split, manifest, tmp_path, tmp_path)
+    with pytest.raises(ValidationError):
+        TrainDrivestudioParams(method="streetgs", calib_rot_deg=-1)
