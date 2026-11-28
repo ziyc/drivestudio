@@ -102,6 +102,7 @@ ERROR_CODES: tuple[str, ...] = (
     "forbidden",
     "conflict",
     "blocked",
+    "level_too_low",
     "internal",
     "worker_unavailable",
     "env_missing",
@@ -125,10 +126,11 @@ SCHEMA_VERSIONS: dict[str, str] = {
     "summary": "d2s-summary/0.8",
     "env": "d2s-env/0.3",
     "preview": "d2s-preview/0.2",
+    "trajectory": "d2s-trajectory/0.1",
     "job": "d2s-job/0.1",
     "result": "d2s-result/0.1",
-    "benchmark": "d2s-benchmark/0.2",
-    "benchresult": "d2s-benchresult/0.4",
+    "benchmark": "d2s-benchmark/0.3",
+    "benchresult": "d2s-benchresult/0.5",
 }
 
 OPTION_REFERENCE_RE = re.compile(r"^\$\{options\.([a-z][a-z0-9_]*)\}$")
@@ -1598,6 +1600,67 @@ class BenchmarkCalibration(StrictModel):
     runs: list[str] = Field(min_length=2)
 
 
+StudyKind = Literal["scalability", "sensitivity"]
+# Biến mà engine tự đọc được giá trị từ run khi điểm không ghi ``value`` (CONTRACTS mục 6.5):
+# quãng đường các khung test, số camera đã train của split, độ lệch calibration của train.
+STUDY_AUTO_VARIABLES = ("distance_m", "num_cameras", "calib_rot_deg", "calib_trans_m")
+STUDY_NAME_RE = r"^[a-z0-9][a-z0-9_.-]*$"
+
+
+class StudyPoint(StrictModel):
+    """Một điểm của study: một run và giá trị của biến đang xét ở run đó.
+
+    Attributes:
+        run: ``run_id``.
+        value: Giá trị của biến; bỏ trống thì engine đọc từ run khi ``variable`` thuộc
+            ``STUDY_AUTO_VARIABLES``.
+    """
+
+    run: str
+    value: Optional[float] = None
+
+
+class BenchmarkStudy(StrictModel):
+    """Một study (từ ``d2s-benchmark/0.3``): chuỗi run chỉ khác nhau đúng một yếu tố.
+
+    Không xếp hạng, không chọn người thắng: kết quả là bảng và đường cong metric theo biến.
+    ``scalability`` xét chi phí khi cảnh lớn dần (thường là quãng đường); ``sensitivity`` xét
+    chất lượng nhạy với một yếu tố đầu vào (số camera, độ phân giải, sai số calibration...).
+
+    Attributes:
+        name: Tên study trong file, chữ thường, số, ``_ . -``.
+        kind: ``scalability`` hoặc ``sensitivity``.
+        variable: Tên biến đang xét, ví dụ ``distance_m``, ``num_cameras``, ``calib_rot_deg``.
+        unit: Đơn vị hiện cạnh biến, ví dụ ``m``, ``°``.
+        points: Các điểm, ít nhất hai, mỗi run một lần.
+    """
+
+    name: str = Field(pattern=STUDY_NAME_RE)
+    kind: StudyKind
+    variable: str = Field(pattern=r"^[a-z][a-z0-9_]*$")
+    unit: Optional[str] = None
+    points: list[StudyPoint] = Field(min_length=2)
+
+    @model_validator(mode="after")
+    def _check_points(self) -> "BenchmarkStudy":
+        """Mỗi run một điểm; điểm không có ``value`` chỉ được khi biến tự đọc được.
+
+        Raises:
+            ValueError: Nếu không thoả.
+        """
+        runs = [point.run for point in self.points]
+        if len(set(runs)) != len(runs):
+            raise ValueError(f"study {self.name}: một run xuất hiện ở nhiều điểm")
+        if self.variable not in STUDY_AUTO_VARIABLES and any(
+            point.value is None for point in self.points
+        ):
+            raise ValueError(
+                f"study {self.name}: biến {self.variable!r} không tự đọc được từ run, mọi điểm "
+                f"cần value (tự đọc được: {', '.join(STUDY_AUTO_VARIABLES)})"
+            )
+        return self
+
+
 class BenchmarkFile(VersionedFile):
     """Schema của file định nghĩa benchmark ``benchmarks/<tên>.yaml``.
 
@@ -1605,11 +1668,28 @@ class BenchmarkFile(VersionedFile):
         calibration: Các run lặp theo seed để hiệu chỉnh ngưỡng hoà (thêm từ
             ``d2s-benchmark/0.2``); thiếu thì dùng ngưỡng mặc định.
         entries: Các nhóm run được xếp hạng riêng.
+        studies: Các study scalability, sensitivity (thêm từ ``d2s-benchmark/0.3``). File phải có
+            ít nhất một nhóm hoặc một study.
     """
 
     FILE_KIND: ClassVar[str] = "benchmark"
     calibration: Optional[BenchmarkCalibration] = None
-    entries: list[BenchmarkEntry] = Field(min_length=1)
+    entries: list[BenchmarkEntry] = []
+    studies: list[BenchmarkStudy] = []
+
+    @model_validator(mode="after")
+    def _check_not_empty(self) -> "BenchmarkFile":
+        """Có ít nhất một nhóm hoặc một study; tên study không trùng.
+
+        Raises:
+            ValueError: Nếu không thoả.
+        """
+        if not self.entries and not self.studies:
+            raise ValueError("file benchmark cần ít nhất một mục entries hoặc studies")
+        names = [study.name for study in self.studies]
+        if len(set(names)) != len(names):
+            raise ValueError("tên study bị trùng trong file")
+        return self
 
 
 class BadSegment(StrictModel):
@@ -1753,6 +1833,42 @@ class BenchmarkGroup(StrictModel):
     warnings: list[str] = []
 
 
+class StudyPointResult(StrictModel):
+    """Một điểm của study trong kết quả: giá trị của biến và dòng kết quả của run.
+
+    Attributes:
+        value: Giá trị của biến (ghi trong file hoặc đọc từ run).
+        value_source: ``file`` khi lấy từ file định nghĩa, ``run`` khi engine đọc từ run.
+        row: Dòng kết quả của run, cùng trường với một dòng của nhóm (``rank`` là thứ tự theo
+            ``value``, ``tied_with_best`` luôn ``False``).
+    """
+
+    value: float
+    value_source: Literal["file", "run"]
+    row: BenchmarkRunRow
+
+
+class StudyResult(StrictModel):
+    """Kết quả của một study (từ ``d2s-benchresult/0.5``).
+
+    Attributes:
+        name: Tên study.
+        kind: ``scalability`` hoặc ``sensitivity``.
+        variable: Biến đang xét.
+        unit: Đơn vị của biến, nếu có.
+        points: Các điểm, theo ``value`` tăng dần.
+        warnings: Cảnh báo khi các điểm khác nhau ở thứ khác ngoài biến (approach, GPU, số
+            iteration, cỡ ảnh, protocol, cảnh), hoặc điểm chưa có kết quả, hai điểm cùng giá trị.
+    """
+
+    name: str
+    kind: StudyKind
+    variable: str
+    unit: Optional[str] = None
+    points: list[StudyPointResult]
+    warnings: list[str] = []
+
+
 class BenchmarkResult(VersionedFile):
     """Schema của file kết quả benchmark, do ``d2s benchmark --out`` ghi.
 
@@ -1762,6 +1878,7 @@ class BenchmarkResult(VersionedFile):
             nghĩa, ``default`` khi dùng ngưỡng mặc định 0,3 dB (thêm từ ``d2s-benchresult/0.2``).
         warnings: Cảnh báo chung của cả benchmark, ví dụ không hiệu chỉnh được ngưỡng.
         groups: Kết quả từng nhóm, theo thứ tự trong file định nghĩa.
+        studies: Kết quả từng study, theo thứ tự trong file (thêm từ ``d2s-benchresult/0.5``).
     """
 
     FILE_KIND: ClassVar[str] = "benchresult"
@@ -1769,6 +1886,115 @@ class BenchmarkResult(VersionedFile):
     tie_threshold_source: Literal["default", "calibration"] = "default"
     warnings: list[str] = []
     groups: list[BenchmarkGroup]
+    studies: list[StudyResult] = []
+
+
+# ---------------------------------------------------------------- quỹ đạo L2 (CONTRACTS 8.1)
+
+RenderCameraModel = Literal["opencv_pinhole", "opencv_fisheye", "ftheta"]
+
+
+class TrajectoryCamera(StrictModel):
+    """Thông số camera ảo trong ``trajectory.json`` (CONTRACTS mục 8.1).
+
+    Các trường để trống sẽ lấy theo ``source_camera_id`` (hoặc camera đầu của split) như lúc train.
+
+    Attributes:
+        source_camera_id: Camera nguồn của cảnh dùng để lấy chỉnh màu và bầu trời.
+        model: Mô hình ống kính ảo: ``opencv_pinhole``, ``opencv_fisheye`` hoặc ``ftheta``.
+        width: Chiều rộng ảnh đầu ra, pixel.
+        height: Chiều cao ảnh đầu ra, pixel.
+        fov_deg: Góc nhìn ngang (độ) khi đổi mô hình camera hoặc ghi đè góc nhìn.
+    """
+
+    source_camera_id: Optional[str] = None
+    model: Optional[RenderCameraModel] = None
+    width: Optional[int] = Field(default=None, gt=0)
+    height: Optional[int] = Field(default=None, gt=0)
+    fov_deg: Optional[float] = Field(default=None, gt=0, le=180)
+
+
+class TrajectoryPose(StrictModel):
+    """Một khung và pose camera trong ``trajectory.json`` (CONTRACTS mục 8.1).
+
+    Attributes:
+        frame: Chỉ số khung của run (bắt đầu từ 0).
+        timestamp_us: Mốc thời gian thật của khung (micro giây); bỏ trống khi cảnh dùng mốc giả.
+        T_camera_world: Phép biến đổi cứng từ camera sang hệ ``frame`` của quỹ đạo.
+    """
+
+    frame: int = Field(ge=0)
+    timestamp_us: Optional[int] = None
+    T_camera_world: Transform
+
+
+class Trajectory(VersionedFile):
+    """Schema của ``trajectory.json``: quỹ đạo camera cho render L2 (CONTRACTS mục 8.1).
+
+    Stage ``render.novel`` ghi file này cạnh video đã render; ``d2s render novel --trajectory``
+    đọc lại file cùng định dạng.
+
+    Attributes:
+        frame: Hệ toạ độ của mọi pose trong ``poses`` (ví dụ ``drivestudio_world``); phải khớp
+            ``world_frame`` của renderer.
+        camera: Cấu hình camera ảo.
+        fps: Số khung hình mỗi giây của video đầu ra, dương.
+        poses: Danh sách pose theo thứ tự phát, ít nhất một phần tử.
+    """
+
+    FILE_KIND: ClassVar[str] = "trajectory"
+    frame: str
+    camera: TrajectoryCamera = Field(default_factory=TrajectoryCamera)
+    fps: float = Field(gt=0)
+    poses: list[TrajectoryPose] = Field(min_length=1)
+
+
+class NovelRender(StrictModel):
+    """Schema của ``novel.json``: siêu dữ liệu một lần render quỹ đạo mới (CONTRACTS mục 8.1).
+
+    File này không có ``schema_version``, tương tự ``train_stats.json``. Ghi vào
+    ``d2s/stages/render.novel/<render_id>/novel.json``; CLI ``d2s render list`` và API
+    ``GET /api/runs/{run_id}/renders`` đọc file này.
+
+    Attributes:
+        render_id: Định danh lần render, dạng ``YYYYMMDD-HHMMSS-<4 hex>``.
+        name: Nhãn người dùng đặt; có thể rỗng.
+        created_utc: Thời điểm hoàn tất lần render theo UTC.
+        params: Tham số stage ``render.novel`` đã dùng cho lần render.
+        num_frames: Số khung đã render, lớn hơn 0.
+        width: Chiều rộng ảnh đầu ra, pixel.
+        height: Chiều cao ảnh đầu ra, pixel.
+        model: Mô hình camera đã dùng để render.
+        camera: Camera nguồn đã dùng (``camera_id``).
+        render_ms_mean: Thời gian render trung bình mỗi khung, mili giây.
+        peak_vram_mb: VRAM GPU cao nhất trong lần render, megabyte.
+        synthetic_timeline: ``True`` nếu cảnh chưa có ``timestamps.txt`` nên dùng mốc giả nội bộ.
+        warnings: Các cảnh báo phát sinh trong lần render.
+    """
+
+    render_id: str
+    name: str = ""
+    created_utc: datetime
+    params: dict[str, Any] = {}
+    num_frames: int = Field(ge=1)
+    width: int = Field(gt=0)
+    height: int = Field(gt=0)
+    model: RenderCameraModel
+    camera: Optional[str] = None
+    render_ms_mean: float = Field(ge=0)
+    peak_vram_mb: int = Field(ge=0)
+    synthetic_timeline: bool = False
+    warnings: list[str] = []
+
+    @field_validator("render_id")
+    @classmethod
+    def _validate_render_id(cls, value: str) -> str:
+        """Kiểm tra ``render_id`` đúng định dạng ``YYYYMMDD-HHMMSS-<4 hex>``.
+
+        Raises:
+            ValueError: Nếu sai định dạng.
+        """
+        return identifiers.check_render_id(value)
 
 
 # Tra lớp schema theo loại file trong schema_version, dùng bởi files.load_any.
@@ -1782,6 +2008,7 @@ MODELS_BY_KIND: dict[str, type] = {
     "summary": Summary,
     "env": EnvRecord,
     "preview": Preview,
+    "trajectory": Trajectory,
     "job": JobSpec,
     "result": JobResult,
     "benchmark": BenchmarkFile,

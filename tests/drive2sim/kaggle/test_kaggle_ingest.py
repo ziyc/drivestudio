@@ -64,7 +64,10 @@ class FakeIngestKaggle(FakeKaggle):
         self.datasets[SOURCE] = ["v1.0-mini"]
         self.patterns: list[Optional[str]] = []
         self.logs: dict[str, str] = {}
-        self.manifest: dict = MANIFEST  # manifest mà notebook ingest "ghi ra"
+        self.manifest: dict = copy.deepcopy(MANIFEST)  # manifest mà notebook ingest "ghi ra"
+        self.manifest["source"]["output_version"] = manifest_module.current_output_version(
+            self.manifest["source"]["converter"]
+        )
         self.pushed: list[str] = []
         self.with_pose = True  # output ingest có pose, calib
         self.light_pose = True  # notebook ingest in cả pose, calib vào log (template mới)

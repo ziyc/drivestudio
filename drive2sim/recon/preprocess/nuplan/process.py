@@ -12,6 +12,11 @@ from nuplan.database.nuplan_db_orm.nuplandb_wrapper import NuPlanDBWrapper
 from nuplan.database.utils.pointclouds.lidar import LidarPointCloud
 
 from drive2sim.recon.preprocess.multiprocess import track_parallel_progress
+# drive2sim: hàm thuần lấy mốc thời gian khung và ghi timestamps.txt
+from drive2sim.recon.preprocess.timestamps import (
+    nuplan_frame_timestamps_us as frame_timestamps_us,
+    write_timestamps,
+)
 from drive2sim.recon.utils.geometry import get_corners, project_camera_points_to_image
 from drive2sim.recon.utils.visualization import color_mapper, dump_3d_bbox_on_image
 from drive2sim.recon.preprocess.nuplan.utils import get_egopose3d_for_lidarpc_token_from_db, get_tracked_objects_for_lidarpc_token_from_db
@@ -59,7 +64,8 @@ class NuPlanProcessor(object):
             "calib",
             "lidar",
             "dynamic_masks",
-            "objects"
+            "objects",
+            "timestamps",  # drive2sim: ghi timestamps.txt mặc định
         ],
         process_id_list=None,
         workers=64,
@@ -165,6 +171,13 @@ class NuPlanProcessor(object):
         if "pose" in self.process_keys:
             self.save_pose(log_db, lidar_idxs)
             print(f"Processed pose for {scene_log_name}")
+        # drive2sim: ghi timestamps.txt (µs, từ lidar_pc.timestamp)
+        if "timestamps" in self.process_keys:
+            write_timestamps(
+                f"{self.save_dir}/{scene_log_name}/timestamps.txt",
+                frame_timestamps_us(log_db.lidar_pc, lidar_idxs, self.max_frame_limit),
+            )
+            print(f"Processed timestamps for {scene_log_name}")
         if "dynamic_masks" in self.process_keys:
             self.save_dynamic_mask(log_db, lidar_idxs, valid_classes=NUPLAN_DYNAMIC_CLASSES, dir_name='all')
             self.save_dynamic_mask(log_db, lidar_idxs, valid_classes=NUPLAN_NONRIGID_DYNAMIC_CLASSES, dir_name='human')
@@ -525,3 +538,6 @@ class NuPlanProcessor(object):
                 os.makedirs(f"{self.save_dir}/{scene_log_name}/instances", exist_ok=True)
                 if "objects_vis" in self.process_keys:
                     os.makedirs(f"{self.save_dir}/{scene_log_name}/instances/debug_vis", exist_ok=True)
+            # drive2sim: đảm bảo thư mục cảnh tồn tại khi chỉ chạy bước timestamps
+            if "timestamps" in self.process_keys:
+                os.makedirs(f"{self.save_dir}/{scene_log_name}", exist_ok=True)

@@ -12,7 +12,7 @@ approach_id: omnire
 name: "OmniRe"
 version: 0.1.0
 codebase: drivestudio
-level: L1
+level: L2
 dynamics: boxes
 kind: per_scene
 requires:

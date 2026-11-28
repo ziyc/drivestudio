@@ -14,8 +14,10 @@ from drive2sim.core.schema import (
     JobResult,
     JobSpec,
     Manifest,
+    NovelRender,
     RunRecord,
     Split,
+    Trajectory,
     ValidationReport,
 )
 
@@ -337,3 +339,63 @@ def test_result_rejects_unknown_error_code() -> None:
     }
     with pytest.raises(ValidationError):
         JobResult.model_validate(bad)
+
+
+TRAJECTORY = {
+    "schema_version": "d2s-trajectory/0.1",
+    "frame": "drivestudio_world",
+    "camera": {
+        "source_camera_id": "CAM_FRONT",
+        "model": "opencv_pinhole",
+        "width": 800,
+        "height": 450,
+    },
+    "fps": 10.0,
+    "poses": [
+        {
+            "frame": 0,
+            "timestamp_us": 1532402927647951,
+            "T_camera_world": {
+                "translation": [1.0, 0.0, 0.0],
+                "rotation_wxyz": [1.0, 0.0, 0.0, 0.0],
+            },
+        }
+    ],
+}
+
+NOVEL_RENDER = {
+    "render_id": "20261128-120000-a1b2",
+    "name": "shift right 2m",
+    "created_utc": "2026-11-28T12:00:00Z",
+    "params": {"shift_right_m": 2.0},
+    "num_frames": 10,
+    "width": 800,
+    "height": 450,
+    "model": "opencv_pinhole",
+    "camera": "CAM_FRONT",
+    "render_ms_mean": 120.5,
+    "peak_vram_mb": 980,
+    "synthetic_timeline": False,
+    "warnings": [],
+}
+
+
+def test_trajectory_validates_and_rejects_empty_or_bad_fps() -> None:
+    Trajectory.model_validate(TRAJECTORY)
+    # timestamp_us có thể bỏ trống khi cảnh chưa có mốc thật
+    no_ts = copy.deepcopy(TRAJECTORY)
+    del no_ts["poses"][0]["timestamp_us"]
+    Trajectory.model_validate(no_ts)
+
+    for field, bad_val in [("poses", []), ("fps", 0.0), ("fps", -5.0)]:
+        bad = {**TRAJECTORY, field: bad_val}
+        with pytest.raises(ValidationError):
+            Trajectory.model_validate(bad)
+
+
+def test_novel_render_validates_render_id() -> None:
+    NovelRender.model_validate(NOVEL_RENDER)
+    with pytest.raises(ValidationError):
+        NovelRender.model_validate({**NOVEL_RENDER, "render_id": "bad-id"})
+    with pytest.raises(ValidationError):
+        NovelRender.model_validate({**NOVEL_RENDER, "num_frames": 0})

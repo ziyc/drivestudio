@@ -39,6 +39,7 @@ DOWNLOADS: tuple[tuple[str, Optional[str], str], ...] = (
     ("checkpoint", "train.*", "checkpoint_final.pth"),
     ("video", "render.carla", "carla.mp4"),
     ("video", "render.nurec_video", "flythrough.mp4"),
+    ("video", "render.novel", "*/novel.mp4"),
 )
 SINGLE_DOWNLOADS = frozenset({"ply", "nurec_ply", "usdz", "checkpoint"})
 
@@ -147,13 +148,30 @@ def run_downloads(workdir: Workdir, record: RunRecord, run_dir: Path) -> list[di
             matches = stage_id is None if pattern is None else (
                 stage_id is not None and fnmatch(stage_id, pattern)
             )  # fmt: skip
-            target = folder / name if folder is not None and matches else None
-            if target is not None and target.is_file():
-                items.append({
-                    "kind": kind, "stage_id": stage_id, "name": name,
-                    "path": workdir.relative(target), "size_bytes": target.stat().st_size,
-                })  # fmt: skip
-                break
+            if folder is None or not matches:
+                continue
+            if "*" in name:
+                found = sorted(p for p in folder.glob(name) if p.is_file())
+                for target in found:
+                    items.append({
+                        "kind": kind,
+                        "stage_id": stage_id,
+                        "name": target.relative_to(folder).as_posix(),
+                        "path": workdir.relative(target),
+                        "size_bytes": target.stat().st_size,
+                    })  # fmt: skip
+                    if kind in SINGLE_DOWNLOADS:
+                        break
+                if found and kind in SINGLE_DOWNLOADS:
+                    break
+            else:
+                target = folder / name
+                if target.is_file():
+                    items.append({
+                        "kind": kind, "stage_id": stage_id, "name": name,
+                        "path": workdir.relative(target), "size_bytes": target.stat().st_size,
+                    })  # fmt: skip
+                    break
     return items
 
 

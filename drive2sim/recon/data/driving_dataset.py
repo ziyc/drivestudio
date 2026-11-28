@@ -13,6 +13,7 @@ from drive2sim.recon.models.gaussians.basics import *
 from drive2sim.recon.data.base.scene_dataset import ModelType
 from drive2sim.recon.data.base.scene_dataset import SceneDataset
 from drive2sim.recon.data.base.split_wrapper import SplitWrapper
+from drive2sim.recon.data.calib_perturb import apply_calib_perturb  # drive2sim
 from drive2sim.recon.data.split_indices import split_indices
 from drive2sim.recon.utils.visualization import get_layout
 from drive2sim.recon.utils.geometry import nearest_depth_map, transform_points
@@ -167,6 +168,13 @@ class DrivingDataset(SceneDataset):
             device=self.device,
         )
         pixel_source.to(self.device)
+        # drive2sim: lệch calibration có kiểm soát cho sensitivity analysis (calib_perturb.py);
+        # áp trước khi chiếu LiDAR lên ảnh nên LiDAR cũng thấy pose đã lệch.
+        for applied in apply_calib_perturb(pixel_source, self.data_cfg.pixel_source):
+            logger.info(
+                "calib_perturb: camera %s lệch %.3f độ, %.3f m", applied["camera"],
+                applied["rot_deg"], applied["trans_m"],
+            )
         
         # ---- create lidar source ---- #
         lidar_source = None

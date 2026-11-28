@@ -9,10 +9,10 @@ version: 0.2.0
 codebase: external:xsim
 level: L1
 dynamics: boxes
-# Đã nối đủ đường local, Kaggle, Colab nhưng chưa có run train, eval XSIM nào chạy xong trên GPU
-# (docs/drive2sim/XSIM_INTEGRATION_PLAN.md): Studio gắn nhãn "thử nghiệm". Bỏ khi đã nghiệm thu.
+# Đã nối đủ đường local, Kaggle, Colab nhưng chưa có run train, eval XSIM nào chạy xong trên GPU:
+# Studio gắn nhãn "thử nghiệm". Bỏ khi đã nghiệm thu.
 experimental: true
-# Tắt trong tool từ 28/11/2026 (docs/drive2sim/XSIM_INTEGRATION_PLAN.md mục "Quyết định tạm dừng"):
+# Tắt trong tool từ 28/11/2026:
 # train trên Kaggle T4 16 GB hết VRAM ở bước densify khoảng 7.000-7.800/40.000 (chiến lược Eval3D
 # không giới hạn số Gaussian, README XSIM cần GPU >= 24 GB), Kaggle không cấp L4. Code và run cũ
 # được giữ; bỏ dòng dưới để bật lại khi có GPU đủ lớn.

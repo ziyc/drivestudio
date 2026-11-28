@@ -30,7 +30,9 @@ Chưa chạy thật với dữ liệu nào: cần dữ liệu gốc và devkit c
 """
 
 import json
+import os
 import re
+import shlex
 import shutil
 import sys
 from collections.abc import Callable, Sequence
@@ -39,9 +41,10 @@ from pathlib import Path
 from typing import Optional
 
 from drive2sim.core import files, identifiers
+from drive2sim.core.schema import Manifest
 from drive2sim.engine.workdir import Workdir
 from drive2sim.ingest.manifest import build_manifest
-from drive2sim.ingest.validate import validate_scene
+from drive2sim.ingest.validate import check_timestamps_file, validate_scene
 from drive2sim.paths import SCENE_LISTS_DIR
 from drive2sim.stages.commands import run_logged
 
@@ -49,6 +52,18 @@ _TARGET = "out"  # đường dẫn đích tương đối, không chứa chữ "p
 # DriveStudio lưu một đám mây điểm gộp mỗi khung (lidar/<khung>.bin). Với dataset mà script không
 # ghi tên cảm biến gốc, manifest ghi một LiDAR tên chung thay vì đoán tên.
 GENERIC_LIDAR = ("LIDAR",)
+
+# Chỉ nâng ``source.output_version`` khi hai phiên bản đầu ra chỉ khác nhau ở ``timestamps.txt``
+# (1 -> 2 cho 6 converter gốc DriveStudio, CONTRACTS mục 2.1, 2.2). Lần tăng phiên bản sau (vd.
+# 2 -> 3) sẽ không nằm trong bảng này để tránh nâng nhầm khi có thay đổi dữ liệu khác.
+TIMESTAMPS_ONLY_UPGRADE: dict[tuple[str, int], int] = {
+    ("drivestudio.nuscenes", 1): 2,
+    ("drivestudio.waymo", 1): 2,
+    ("drivestudio.argoverse", 1): 2,
+    ("drivestudio.pandaset", 1): 2,
+    ("drivestudio.nuplan", 1): 2,
+    ("drivestudio.kitti", 1): 2,
+}
 
 
 class IngestError(RuntimeError):
@@ -396,3 +411,249 @@ def ingest_drivestudio(
     files.dump(manifest, scene_dir / "manifest.yaml")
     files.dump(validate_scene(scene_dir, manifest), scene_dir / "reports" / "validation.json")
     return scene_dir
+
+
+def _logged_ingest_flags(scene_dir: Path) -> dict[str, str]:
+    """Đọc tham số dòng đầu ``reports/ingest_log.txt`` (nếu có) để giữ đúng cấu hình lúc ingest.
+
+    Args:
+        scene_dir: Thư mục cảnh.
+
+    Returns:
+        Dict ánh xạ tên cờ (``--split``, ``--interpolate_N``, ``--start_frame_idx``,
+        ``--max_frame_limit``) sang giá trị chuỗi.
+    """
+    log_path = scene_dir / "reports" / "ingest_log.txt"
+    if not log_path.is_file():
+        return {}
+    try:
+        first_line = log_path.read_text(encoding="utf-8", errors="replace").splitlines()[0]
+    except (OSError, IndexError):
+        return {}
+    if not first_line.startswith("$ "):
+        return {}
+    try:
+        tokens = shlex.split(first_line[2:])
+    except ValueError:
+        return {}
+    flags: dict[str, str] = {}
+    tracked = {"--split", "--interpolate_N", "--start_frame_idx", "--max_frame_limit"}
+    for i, token in enumerate(tokens[:-1]):
+        if token in tracked:
+            flags[token] = tokens[i + 1]
+    return flags
+
+
+def _find_timestamps_file(output_root: Path) -> Path:
+    """Tìm file ``timestamps.txt`` duy nhất mà script tiền xử lý vừa ghi vào thư mục tạm."""
+    found = sorted(path for path in output_root.glob("**/timestamps.txt") if path.is_file())
+    if len(found) != 1:
+        raise IngestError(
+            f"cần đúng một file timestamps.txt trong {output_root}, thấy {len(found)}"
+        )
+    return found[0]
+
+
+def _timestamps_param_hint(dataset: str) -> str:
+    """Gợi ý tham số dễ lệch khi số dòng ``timestamps.txt`` không khớp số khung của cảnh."""
+    if dataset == "nuscenes":
+        return "kiểm tra lại --interpolate-n cho khớp lúc ingest"
+    if dataset == "nuplan":
+        return "kiểm tra lại --start-frame-idx và --max-frame-limit cho khớp lúc ingest"
+    return "kiểm tra lại --version và tham số khung cho khớp lúc ingest"
+
+
+def _upgrade_output_version_for_timestamps(scene_dir: Path, manifest: Manifest) -> Manifest:
+    """Nâng ``source.output_version`` (1 → 2) khi khác biệt duy nhất giữa hai bản là timestamps.
+
+    Chỉ thay duy nhất trường ``source.output_version`` và ghi lại ``manifest.yaml`` qua
+    ``files.dump``; mọi trường khác giữ nguyên (CONTRACTS mục 2.1, 2.2).
+    """
+    recorded = manifest.source.output_version or 1
+    upgraded = TIMESTAMPS_ONLY_UPGRADE.get((manifest.source.converter, recorded))
+    if upgraded is None:
+        return manifest
+    updated = manifest.model_copy(
+        update={"source": manifest.source.model_copy(update={"output_version": upgraded})}
+    )
+    files.dump(updated, scene_dir / "manifest.yaml")
+    return updated
+
+
+def backfill_timestamps(
+    scene_dir: Path,
+    workdir: Workdir,
+    raw_dir: Optional[Path] = None,
+    version: Optional[str] = None,
+    interpolate_n: Optional[int] = None,
+    start_frame_idx: Optional[int] = None,
+    max_frame_limit: Optional[int] = None,
+    workers: int = 1,
+    force: bool = False,
+) -> dict[str, object]:
+    """Ghi bù ``timestamps.txt`` cho cảnh đã ingest trước khi converter ghi mốc thời gian.
+
+    Chỉ chạy bước ``--process_keys timestamps`` trong thư mục tạm, kiểm tra file vừa sinh (đủ
+    số dòng bằng ``timeline.num_frames``, toàn số nguyên, tăng ngặt), chép nguyên tử
+    ``timestamps.txt`` vào cảnh, nâng ``source.output_version`` (1 → 2 theo
+    ``TIMESTAMPS_ONLY_UPGRADE``) rồi chạy lại ``validate_scene``. Chỉ ghi ``timestamps.txt`` và
+    trường ``source.output_version`` của manifest (CONTRACTS mục 2.1, 2.2, 10.4).
+
+    Args:
+        scene_dir: Thư mục cảnh ``data/<scene_id>/``.
+        workdir: Thư mục làm việc.
+        raw_dir: Thư mục dữ liệu gốc; bỏ trống thì thử đọc từ ``raw_source.json`` nếu có.
+        version: Phiên bản/split nguồn; bỏ trống thì lấy từ ``reports/ingest_log.txt`` hoặc tự
+            nhận dạng từ ``raw_dir``.
+        interpolate_n: nuScenes: số khung nội suy; bỏ trống thì lấy từ ``ingest_log.txt`` hoặc 4.
+        start_frame_idx: nuPlan: khung đầu; bỏ trống thì lấy từ ``ingest_log.txt`` nếu có.
+        max_frame_limit: nuPlan: số khung tối đa; bỏ trống thì lấy từ ``ingest_log.txt`` nếu có.
+        workers: Số tiến trình của script (mặc định 1).
+        force: ``True`` để ghi đè ``timestamps.txt`` đã có (kể cả khi file cũ hỏng).
+
+    Returns:
+        Dict mô tả kết quả: ``{"status": "exists" | "written", "scene_id", "path", "num_frames",
+        "errors", "warnings"}``.
+
+    Raises:
+        IngestError: Nếu file hiện có hỏng mà không có ``force``, thiếu nguồn, dataset không hỗ
+            trợ ghi bù, script lỗi, hoặc file sinh ra không hợp lệ.
+    """
+    manifest = files.load(scene_dir / "manifest.yaml", Manifest)
+    target_path = scene_dir / "timestamps.txt"
+    if target_path.is_file() and not force:
+        invalid_existing = check_timestamps_file(target_path, manifest.timeline.num_frames)
+        if invalid_existing is not None:
+            raise IngestError(
+                f"cảnh {manifest.scene_id} đã có {workdir.relative(target_path)} nhưng file "
+                f"không hợp lệ ({invalid_existing.message}); chạy lại với --force để ghi đè"
+            )
+        upgraded_manifest = _upgrade_output_version_for_timestamps(scene_dir, manifest)
+        upgraded = upgraded_manifest.source.output_version != manifest.source.output_version
+        errors, warnings_count = 0, 0
+        if upgraded:
+            validation = validate_scene(scene_dir, upgraded_manifest)
+            (scene_dir / "reports").mkdir(exist_ok=True)
+            files.dump(validation, scene_dir / "reports" / "validation.json")
+            errors = validation.summary.errors
+            warnings_count = validation.summary.warnings
+        lines = [ln for ln in target_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
+        return {
+            "status": "exists",
+            "upgraded": upgraded,
+            "scene_id": manifest.scene_id,
+            "path": workdir.relative(target_path),
+            "num_frames": len(lines),
+            "errors": errors,
+            "warnings": warnings_count,
+        }
+
+    dataset = manifest.source.dataset
+    if dataset not in SOURCES:
+        raise IngestError(
+            f"cảnh {manifest.scene_id} ({dataset}) không dùng converter DriveStudio nên không "
+            "ghi bù qua lệnh này được"
+        )
+    source = SOURCES[dataset]
+
+    if raw_dir is None:
+        raw_meta = scene_dir / "raw_source.json"
+        if raw_meta.is_file():
+            try:
+                saved = json.loads(raw_meta.read_text(encoding="utf-8")).get("raw_dir")
+                if saved:
+                    raw_dir = Path(saved)
+            except (OSError, ValueError):
+                raw_dir = None
+    if raw_dir is None:
+        raise IngestError(
+            f"cần truyền --source <thư mục dữ liệu gốc của {dataset}> để ghi bù timestamps.txt"
+        )
+    if not raw_dir.exists():
+        raise IngestError(f"không tìm thấy thư mục nguồn: {raw_dir}")
+
+    logged = _logged_ingest_flags(scene_dir)
+    resolved_version = version or logged.get("--split")
+    if source.uses_version and not resolved_version:
+        from drive2sim.ingest.detect import inspect_source
+
+        report = inspect_source(raw_dir)
+        versions = [
+            v for v, seqs in report.versions.items() if manifest.source.sequence_id in seqs
+        ]
+        if len(versions) == 1:
+            resolved_version = versions[0]
+        elif len(report.versions) == 1:
+            resolved_version = next(iter(report.versions))
+        else:
+            raise IngestError(
+                f"cần truyền --version cho {dataset} (không xác định được phiên bản từ {raw_dir})"
+            )
+
+    extra_args: list[str] = ["--process_keys", "timestamps"]
+    if dataset == "nuscenes":
+        interp = (
+            interpolate_n if interpolate_n is not None else int(logged.get("--interpolate_N", "4"))
+        )
+        extra_args += ["--interpolate_N", str(interp)]
+    elif dataset == "nuplan":
+        start_val = (
+            str(start_frame_idx)
+            if start_frame_idx is not None
+            else logged.get("--start_frame_idx")
+        )
+        limit_val = (
+            str(max_frame_limit)
+            if max_frame_limit is not None
+            else logged.get("--max_frame_limit")
+        )
+        if start_val is not None:
+            extra_args += ["--start_frame_idx", start_val]
+        if limit_val is not None:
+            extra_args += ["--max_frame_limit", limit_val]
+
+    scene_arg = source.scene_arg(raw_dir, resolved_version or "", manifest.source.sequence_id)
+    temp_dir = workdir.data_dir / ".ingest" / f"{manifest.scene_id}-timestamps"
+    shutil.rmtree(temp_dir, ignore_errors=True)
+    temp_dir.mkdir(parents=True)
+    log_path = temp_dir / "timestamps_log.txt"
+    command = build_command(source, raw_dir, resolved_version, scene_arg, workers, extra_args)
+    try:
+        run_logged(command, log_path, cwd=temp_dir)
+    except RuntimeError as error:
+        raise IngestError(
+            f"script ghi mốc thời gian lỗi; log giữ ở {workdir.relative(log_path)}. {error}"
+        ) from None
+    produced = _find_timestamps_file(temp_dir / _TARGET)
+    invalid = check_timestamps_file(produced, manifest.timeline.num_frames)
+    if invalid is not None:
+        hint = _timestamps_param_hint(dataset)
+        raise IngestError(
+            f"mốc thời gian sinh ra không hợp lệ ({invalid.message}); {hint}; "
+            f"không ghi vào cảnh; log giữ ở {workdir.relative(log_path)}"
+        )
+
+    tmp_target = target_path.with_name(f".{target_path.name}.tmp")
+    try:
+        shutil.copy2(str(produced), str(tmp_target))
+        os.replace(tmp_target, target_path)
+    except BaseException:
+        tmp_target.unlink(missing_ok=True)
+        raise
+    shutil.rmtree(temp_dir, ignore_errors=True)
+
+    upgraded_manifest = _upgrade_output_version_for_timestamps(scene_dir, manifest)
+    upgraded = upgraded_manifest.source.output_version != manifest.source.output_version
+    validation = validate_scene(scene_dir, upgraded_manifest)
+    (scene_dir / "reports").mkdir(exist_ok=True)
+    files.dump(validation, scene_dir / "reports" / "validation.json")
+    lines = [ln for ln in target_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    return {
+        "status": "written",
+        "upgraded": upgraded,
+        "scene_id": manifest.scene_id,
+        "path": workdir.relative(target_path),
+        "num_frames": len(lines),
+        "errors": validation.summary.errors,
+        "warnings": validation.summary.warnings,
+    }

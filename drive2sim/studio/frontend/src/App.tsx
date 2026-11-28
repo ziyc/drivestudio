@@ -38,7 +38,7 @@ export function App() {
       )}
       {route.page === "runs" && <RunsPage sceneId={route.sceneId} status={route.status} />}
       {route.page === "run" && <RunPage key={route.runId} runId={route.runId} />}
-      {route.page === "compare" && <ComparePage sceneId={route.sceneId} splitId={route.splitId} />}
+      {route.page === "compare" && <ComparePage sceneId={route.sceneId} splitId={route.splitId} runIds={route.runIds} />}
       {route.page === "benchmark" && <BenchmarkPage name={route.name} />}
       {route.page === "storage" && <StoragePage focus={route.focus} />}
       {route.page === "libraries" && <LibrariesPage />}

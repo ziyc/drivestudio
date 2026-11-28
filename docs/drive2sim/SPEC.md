@@ -164,10 +164,10 @@ Studio là giao diện web chạy trên máy đang dùng. Nhóm A–D chỉ cầ
 - Video của nhiều approach đặt cạnh nhau theo cùng camera, cùng thời điểm.
 - Biểu đồ PSNR theo thời gian train, VRAM, tốc độ render và số Gaussian (đánh dấu các run trên đường Pareto); PSNR theo vùng; phân rã thời gian dựng cảnh theo nhóm stage; đường cong train của nhiều run.
 - Xuất bảng và hình cho báo cáo.
-- Trang Benchmark: chọn một file `benchmarks/<tên>.yaml` trong thư mục làm việc; mỗi nhóm run (track, ô, cảnh, split) là một bảng xếp theo Avg, kèm người thắng và bước đã quyết định (Avg, R2, R3, thời gian train cùng GPU), ngưỡng hoà và nguồn của nó, cảnh báo, và các cột R2, R3, độ sâu, đoạn hỏng, chi phí (CONTRACTS mục 6.5). Chỉ đọc file kết quả của run, không chạy GPU. Studio chưa tạo hay sửa file định nghĩa; viết tay.
+- Trang Benchmark: chọn một file `benchmarks/<tên>.yaml` trong thư mục làm việc; mỗi nhóm run (track, ô, cảnh, split) là một bảng xếp theo Avg, kèm người thắng và bước đã quyết định (Avg, R2, R3, thời gian train cùng GPU), ngưỡng hoà và nguồn của nó, cảnh báo, và các cột R2, R3, độ sâu, đoạn hỏng, chi phí (CONTRACTS mục 6.5). Chỉ đọc file kết quả của run, không chạy GPU. Mỗi nhóm có link mở trang So sánh với đúng các run của nhóm. File định nghĩa viết tay được, hoặc tạo từ trang So sánh: nút "Lưu thành benchmark" ghi các run đang xem (cùng cảnh, split; chọn track, ô và từng run) thành một nhóm của file có sẵn hoặc file mới; nhóm cùng track, ô, cảnh, split thì bị thay. Trang còn hiện các study (scalability, sensitivity): mỗi study một bảng và đường cong PSNR, VRAM, thời gian train theo biến đang xét, kèm cảnh báo khi các điểm khác nhau ở thứ khác ngoài biến; trang So sánh có nút "Lưu thành study" (chọn run, biến và giá trị, hoặc để engine tự đọc quãng đường, số camera, độ lệch calibration).
 
 **E. Tính năng theo mức của approach** (cần GPU CUDA)
-- L2: đặt quỹ đạo camera mới và render video; đổi mô hình camera khi render.
+- L2: đặt quỹ đạo camera mới và render video; đổi mô hình camera khi render. Bản đầu (ARCHITECTURE mục 2.20): hộp "Render quỹ đạo mới" trên trang run chọn camera nguồn, dời sang phải hoặc lên (mét), xoay ngang hoặc dọc (độ), mô hình camera, góc nhìn, kích thước ảnh, đoạn khung và FPS; video hiện ở tab Video. Quỹ đạo vẽ tay trên bản đồ là việc sau.
 - L3: danh sách actor; ẩn, xoá, thêm actor; sửa quỹ đạo actor trên bản đồ 2D; render lại.
 - L4: bật server gRPC; nối CARLA; xem đồng thời camera dựng lại và camera CARLA; chạy AD stack đơn giản theo vòng kín; xem quỹ đạo của agent và điểm số; phát lại một lượt chạy.
 
@@ -210,7 +210,7 @@ Khi pipeline có nhiều bước đánh giá, bảng so sánh hiển thị kết
 
 - Nhẹ: một tiến trình phục vụ cả API lẫn giao diện; trạng thái lưu trong thư mục, không cần cơ sở dữ liệu.
 - Approach chạy ở môi trường khác (XSIM) nhận dữ liệu qua gói quan sát xuất từ loader chung, không tự đọc lại thư mục cảnh.
-- XSIM hướng tới L1 trên local, Kaggle và Colab. **Tạm dừng từ 28/11/2026**: approach `xsim` bị tắt (ẩn, không tạo hay chạy run) vì train cần GPU từ 24 GB; tiến độ, bằng chứng và điều kiện bật lại nằm trong [kế hoạch XSIM](XSIM_INTEGRATION_PLAN.md) mục 12.
+- XSIM hướng tới L1 trên local, Kaggle và Colab. **Tạm dừng từ 28/11/2026**: approach `xsim` bị tắt (ẩn, không tạo hay chạy run) vì train cần GPU từ 24 GB; bật lại bằng cách bỏ khoá `disabled` trong `approaches/xsim.yaml` khi có GPU đủ lớn.
 - Approach từ codebase khác chạy trong môi trường riêng; các approach dòng DriveStudio dùng chung môi trường của repo.
 - Mọi run ghi kết quả theo cùng một định dạng, kèm cấu hình đầy đủ, phiên bản mã nguồn và thông tin phần cứng để chạy lại được.
 - Thêm approach mới chỉ cần khai báo và thêm stage còn thiếu; không sửa engine, Studio hay server.

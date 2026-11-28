@@ -33,6 +33,7 @@ from drive2sim.cli import (
     kaggle,
     libraries,
     pack,
+    render,
     report,
     run,
     scene,
@@ -51,6 +52,7 @@ from drive2sim.engine.resolve import BlockedError, ResolveError
 from drive2sim.engine.run import RunActiveError
 from drive2sim.engine.workdir import WorkdirError
 from drive2sim.kaggle.client import KaggleError
+from drive2sim.sim.renderer import RendererUnavailableError
 
 EXIT_OK = 0
 EXIT_ERROR = 1
@@ -103,6 +105,7 @@ def build_parser() -> argparse.ArgumentParser:
         report,
         benchmark,
         export,
+        render,
         pack,
         cache,
         kaggle,
@@ -156,6 +159,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return EXIT_BLOCKED
     except EnvironmentMissingError as error:
         _print_error(args, "env_missing", str(error), {"environment": error.environment})
+        return EXIT_BLOCKED
+    except RendererUnavailableError as error:
+        _print_error(args, "level_too_low", str(error))
         return EXIT_BLOCKED
     except (ResolveError, UsageError) as error:
         _print_error(args, "invalid_request", str(error))

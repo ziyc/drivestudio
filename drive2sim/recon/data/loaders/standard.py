@@ -140,6 +140,8 @@ class StandardCameraData(KITTICameraData):
         self.ego_mask_asset = ego_masks.effective_mask(
             scene, manifest.source.dataset, camera.camera_id, index
         )
+        # drive2sim: chế độ viewer/L2 không nạp ảnh RGB nên không đòi thư mục images/ trên máy
+        self._viewer = bool(kwargs.get("viewer", False))
         super().__init__(**kwargs)
         self.dark_angle = None
         if self.camera_model == "fisheye" and self.images is not None:
@@ -189,6 +191,8 @@ class StandardCameraData(KITTICameraData):
         first = Path(self.img_filepaths[0])
         suffix = next((s for s in IMAGE_SUFFIXES if first.with_suffix(s).is_file()), None)
         if suffix is None:
+            if self._viewer:  # drive2sim: viewer/L2 không gọi load_images(), giữ nguyên danh sách
+                return
             raise FileNotFoundError(f"không có ảnh {first.with_suffix('.*')}")
         self.img_filepaths = np.array(
             [str(Path(path).with_suffix(suffix)) for path in self.img_filepaths]

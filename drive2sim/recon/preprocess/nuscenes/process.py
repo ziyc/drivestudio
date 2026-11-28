@@ -14,6 +14,11 @@ from nuscenes.utils.data_classes import Box
 from nuscenes.utils.geometry_utils import view_points
 
 from drive2sim.recon.preprocess.multiprocess import track_parallel_progress
+# drive2sim: hàm thuần lấy mốc thời gian khung và ghi timestamps.txt
+from drive2sim.recon.preprocess.timestamps import (
+    nuscenes_frame_timestamps_us as frame_timestamps_us,
+    write_timestamps,
+)
 from drive2sim.recon.utils.geometry import get_corners
 from drive2sim.recon.utils.visualization import color_mapper, dump_3d_bbox_on_image
 
@@ -118,7 +123,8 @@ class NuScenesProcessor(object):
             "lidar",
             "calib",
             "dynamic_masks",
-            "objects"
+            "objects",
+            "timestamps",  # drive2sim: ghi timestamps.txt mặc định
         ],
         process_id_list=None,
         workers=64,
@@ -188,6 +194,11 @@ class NuScenesProcessor(object):
             self.save_dynamic_mask(scene_data, scene_idx, class_valid='human')
             self.save_dynamic_mask(scene_data, scene_idx, class_valid='vehicle')
             print(f"Processed dynamic masks for scene {str(scene_idx).zfill(3)}")
+        # drive2sim: ghi timestamps.txt theo mốc keyframe (2 Hz)
+        if "timestamps" in self.process_keys:
+            timestamps_us = frame_timestamps_us(self.get_keyframe_timestamps(scene_data), 0)
+            write_timestamps(f"{self.save_dir}/{str(scene_idx).zfill(3)}/timestamps.txt", timestamps_us)
+            print(f"Processed timestamps for scene {str(scene_idx).zfill(3)}")
         
         # process annotated objects
         if "objects" in self.process_keys:
@@ -210,8 +221,15 @@ class NuScenesProcessor(object):
         scene = self.nusc.scene[scene_idx]
         scene_data = self.nusc.get('scene', scene['token'])
         keyframe_timestamps = self.get_keyframe_timestamps(scene_data)
-        interpolated_timestamps = self.get_interpolated_timestamps(keyframe_timestamps, self.interpolate_N)
+        interpolated_timestamps = frame_timestamps_us(keyframe_timestamps, self.interpolate_N)
         interpolated_timestamps = np.array(interpolated_timestamps, dtype=np.int64)
+        # drive2sim: ghi timestamps.txt theo mốc nội suy
+        if "timestamps" in self.process_keys:
+            write_timestamps(
+                f"{self.save_dir}/{str(scene_idx).zfill(3)}/timestamps.txt",
+                interpolated_timestamps.tolist(),
+            )
+            print(f"Processed timestamps for scene {str(scene_idx).zfill(3)}")
         if "images" in self.process_keys:
             self.save_image_interpolated(scene_data, scene_idx, interpolated_timestamps)
             print(f"Processed images for scene {str(scene_idx).zfill(3)}")
@@ -1083,3 +1101,6 @@ class NuScenesProcessor(object):
                 os.makedirs(f"{self.save_dir}/{str(i).zfill(3)}/instances", exist_ok=True)
                 if "objects_vis" in self.process_keys:
                     os.makedirs(f"{self.save_dir}/{str(i).zfill(3)}/instances/debug_vis", exist_ok=True)
+            # drive2sim: đảm bảo thư mục cảnh tồn tại khi chỉ chạy bước timestamps
+            if "timestamps" in self.process_keys:
+                os.makedirs(f"{self.save_dir}/{str(i).zfill(3)}", exist_ok=True)

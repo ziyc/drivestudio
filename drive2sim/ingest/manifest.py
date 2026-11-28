@@ -125,13 +125,26 @@ def _uncommitted_suffix() -> str:
 
 
 # Phiên bản đầu ra của converter (``source.output_version``, CONTRACTS mục 2.2). Tăng tay **chỉ
-# khi dữ liệu converter ghi ra đổi** (file, toạ độ, intrinsics, mask...), không tăng khi chỉ sửa
-# code mà đầu ra giữ nguyên. Cảnh ingest bằng phiên bản nhỏ hơn bị coi là cũ: validate, Studio,
-# run start cảnh báo; kaggle ingest đẩy notebook mới thay vì dùng lại notebook cũ. Bảng nằm ở đây
-# (không nằm trong từng file converter) vì converter và bộ kiểm tra cùng import file này; đặt
-# trong kitti360.py thì validate.py phải import kitti360.py, mà kitti360.py lại import validate.py.
-# Mọi converter ``drivestudio.<dataset>`` (script tiền xử lý của DriveStudio) dùng chung một số.
-DRIVESTUDIO_OUTPUT_VERSION = 1
+# khi dữ liệu converter ghi ra đổi** (file, toạ độ, intrinsics, mask, timestamps...), không tăng
+# khi chỉ sửa code mà đầu ra giữ nguyên. Cảnh ingest bằng phiên bản nhỏ hơn bị coi là cũ:
+# validate, Studio, run start cảnh báo; kaggle ingest đẩy notebook mới thay vì dùng lại notebook
+# cũ. Bảng nằm ở đây (không nằm trong từng file converter) vì converter và bộ kiểm tra cùng import
+# file này; đặt trong kitti360.py thì validate.py phải import kitti360.py, mà kitti360.py lại
+# import validate.py.
+# Phiên bản theo từng script ``drivestudio.<script_dataset>``:
+# - 1: bản ban đầu (không ghi ``timestamps.txt`` với 6 dataset gốc; PhysicalAI đã ghi từ bản 1).
+# - 2 (28/11/2026): 6 converter gốc (nuScenes, Waymo, Argoverse 2, PandaSet, nuPlan, KITTI) ghi
+#   thêm ``timestamps.txt`` (micro giây mỗi khung, CONTRACTS mục 2.1); cảnh cũ được cảnh báo để
+#   ghi bù bằng ``d2s scene timestamps``.
+DRIVESTUDIO_OUTPUT_VERSION: dict[str, int] = {
+    "nuscenes": 2,
+    "waymo": 2,
+    "argoverse": 2,
+    "pandaset": 2,
+    "nuplan": 2,
+    "kitti": 2,
+    "physicalai": 1,
+}
 # 1: các bản trước 17/11/2026. 2: khớp Mei sang opencv_fisheye viết lại, intrinsics của image_02,
 # image_03 đổi (commit 188fb9b, 17/11/2026). 3: manifest ghi cameras[].max_angle của camera mắt cá
 # tính từ calib (góc mà OpenCV fisheye còn lệch Mei dưới 0,5 px, khoảng 96 độ, 19/11/2026); cảnh
@@ -166,7 +179,7 @@ def current_output_version(converter: str) -> Optional[int]:
     if converter == _PHENIKAA_CONVERTER:
         return PHENIKAA_OUTPUT_VERSION
     if converter.startswith("drivestudio."):
-        return DRIVESTUDIO_OUTPUT_VERSION
+        return DRIVESTUDIO_OUTPUT_VERSION.get(converter.split(".", 1)[1])
     return None
 
 

@@ -1,7 +1,7 @@
 // Một run: trạng thái và hành động ở đầu trang (huỷ, chạy tiếp, xuất, xem 3D, Kaggle, Colab, xoá);
 // làn stage cập nhật trực tiếp qua SSE; các tab kết quả, metric trong lúc train, stage, video, log,
 // Kaggle, Colab.
-import { Box, Car, Cloud, Gamepad2, Sparkles, CloudDownload, CloudUpload, Download, Power, RefreshCw, RotateCcw, Square, Trash2, Zap, Trophy, Plus } from "lucide-react";
+import { Box, Car, Cloud, Film, Gamepad2, Sparkles, CloudDownload, CloudUpload, Download, Power, RefreshCw, RotateCcw, Square, Trash2, Zap, Trophy, Plus } from "lucide-react";
 import { useRef, useEffect, useMemo, useState } from "react";
 import { asApiError, del, playableUrl, post, seg, useApi } from "../api/client";
 import type { ColabStatus, KaggleStatus, List, ReportRow, RunDetail, RunEvent, RunLog, Splats, Video } from "../api/types";
@@ -9,6 +9,7 @@ import { LineChart, type Point } from "../components/charts";
 import { RunArtifacts, RunDownloads } from "../components/RunArtifacts";
 import { MachineInfo, machineText } from "../components/RunInfo";
 import { RunConfig, RunProgress } from "../components/RunLive";
+import { NovelRenderDialog, NovelRenders } from "../components/NovelRenders";
 import { StageRoad } from "../components/StageRoad";
 import { ago, Confirm, count, duration, Empty, ErrorBox, fixed, InfoTip, Loading, Note, PageHead, Status, Tabs, useToast } from "../components/ui";
 import { ConfigText, paramsLabel, useApproaches } from "../components/ConfigText";
@@ -102,6 +103,9 @@ export function RunPage({ runId }: { runId: string }) {
     setCarlaState(next);
     if (next) localStorage.setItem(CARLA_KEY, JSON.stringify(next));
   };
+  // Hộp "Render quỹ đạo mới" (L2, stage render.novel) và bộ đếm làm mới danh sách khi SSE done.
+  const [novelOpen, setNovelOpen] = useState(false);
+  const [novelRefresh, setNovelRefresh] = useState(0);
   // Tên đường cong: nhãn dịch nếu có (psnr, loss...), không thì giữ tên metric stage gửi lên.
   const curveLabel = (name: string) => (t(`run.curve.${name}`) === `run.curve.${name}` ? name : t(`run.curve.${name}`));
   const refresh = () => {
@@ -110,6 +114,7 @@ export function RunPage({ runId }: { runId: string }) {
     videos.reload();
     splats.reload();
     report.reload();
+    setNovelRefresh((n) => n + 1);
   };
   const live = useRunEvents(runId, refresh);
   // Run khác xong hoặc đổi trạng thái (ví dụ việc Kaggle tải về xong) cũng làm mới trang này.
@@ -144,6 +149,13 @@ export function RunPage({ runId }: { runId: string }) {
   const active = status === "running" || status === "pending";
   const failed = stages.filter((s) => s.error);
   const hasSplats = Boolean(splats.data?.preview || splats.data?.ply);
+  const approachLevel = approaches?.[data.approach.approach_id]?.level;
+  const trainSucceeded = stages.some((s) => s.stage_id === "train.drivestudio" && s.status === "succeeded");
+  const novelStage = stages.find((s) => s.stage_id === "render.novel");
+  const canNovelRender =
+    !active &&
+    trainSucceeded &&
+    (approachLevel === "L2" || approachLevel === "L3" || approachLevel === "L4");
 
   const action = async (label: string, path: string, body?: unknown) => {
     try {
@@ -287,6 +299,12 @@ export function RunPage({ runId }: { runId: string }) {
                   </button>
                 )}
               </>
+            )}
+            {canNovelRender && (
+              <button className="btn" onClick={() => setNovelOpen(true)} title={t("run.action.novel_help")}>
+                <Film size={19} />
+                {t("run.action.novel")}
+              </button>
             )}
             <a className="btn ghost" href={href({ page: "compare", sceneId: data.scene_id, splitId: data.split_id })}>
               <Trophy size={18} />
@@ -525,34 +543,46 @@ export function RunPage({ runId }: { runId: string }) {
               }
             />}
 
-          {tab === "videos" &&
-            ((videos.data?.items ?? []).length === 0 ? (
-              <Empty title={t("run.videos.none")} />
-            ) : (
-              <>
-                <VideoCompare runId={runId} />
-                <details className="vc-others">
-                  <summary>{t("video.others")}</summary>
-                  <div className="videos">
-                    {videos.data!.items.map((video) => (
-                      <figure key={video.url}>
-                        {video.ready === false ? (
-                          <p className="muted">{t("run.videos.writing")}</p>
-                        ) : (
-                          <video src={playableUrl(video)} controls preload="none" />
-                        )}
-                        <figcaption>
-                          {`${video.stage_id}/${video.name}`}{" "}
-                          <a href={video.url} download>
-                            {t("run.videos.original")}
-                          </a>
-                        </figcaption>
-                      </figure>
-                    ))}
-                  </div>
-                </details>
-              </>
-            ))}
+          {tab === "videos" && (
+            <div className="stack" style={{ gap: 18 }}>
+              <NovelRenders
+                runId={runId}
+                sceneId={data.scene_id}
+                active={active}
+                refreshKey={novelRefresh}
+                canRender={canNovelRender}
+                novelStage={novelStage}
+                onOpenDialog={() => setNovelOpen(true)}
+              />
+              {(videos.data?.items ?? []).length === 0 ? (
+                !canNovelRender ? <Empty title={t("run.videos.none")} /> : null
+              ) : (
+                <>
+                  <VideoCompare runId={runId} />
+                  <details className="vc-others">
+                    <summary>{t("video.others")}</summary>
+                    <div className="videos">
+                      {videos.data!.items.map((video) => (
+                        <figure key={video.url}>
+                          {video.ready === false ? (
+                            <p className="muted">{t("run.videos.writing")}</p>
+                          ) : (
+                            <video src={playableUrl(video)} controls preload="none" />
+                          )}
+                          <figcaption>
+                            {`${video.stage_id}/${video.name}`}{" "}
+                            <a href={video.url} download>
+                              {t("run.videos.original")}
+                            </a>
+                          </figcaption>
+                        </figure>
+                      ))}
+                    </div>
+                  </details>
+                </>
+              )}
+            </div>
+          )}
 
           {tab === "logs" && (
             <>
@@ -651,6 +681,22 @@ export function RunPage({ runId }: { runId: string }) {
           onConfirm={async () => {
             await post(`${base}/export`, { kind: "carla", params: { ego: carla.ego, max_seconds: carla.seconds, resolution_ratio: carla.ratio, video_height: carla.height, fps: carla.fps, objects: carla.objects } });
             toast({ kind: "ok", title: t("run.toast.export", { kind: "CARLA" }) });
+            live.restart();
+            refresh();
+          }}
+        />
+      )}
+
+      {novelOpen && (
+        <NovelRenderDialog
+          runId={runId}
+          sceneId={data.scene_id}
+          splitId={data.split_id}
+          renderer={String(data.approach.options?.renderer ?? "3dgs")}
+          onClose={() => setNovelOpen(false)}
+          onSubmitted={() => {
+            setNovelOpen(false);
+            setTab("videos");
             live.restart();
             refresh();
           }}

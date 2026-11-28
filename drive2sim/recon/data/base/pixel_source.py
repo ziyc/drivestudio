@@ -1125,10 +1125,10 @@ class ScenePixelSource(abc.ABC):
         """
         return self.data_cfg.sampler.buffer_downscale
     
-    def prepare_novel_view_render_data(
+    # drive2sim: tách cấu hình camera ảo và dựng từng khung ra khỏi vòng lặp để Renderer L2 dùng chung.
+    def prepare_virtual_camera(
         self,
-        dataset_type,
-        traj,
+        dataset_type=None,
         camera_model=None,
         camera_id=None,
         height=None,
@@ -1137,12 +1137,14 @@ class ScenePixelSource(abc.ABC):
         radial_coeffs=None,
         ftheta_parameters=None,
         render_mode=None,
+        intrinsics=None,
+        fisheye_max_angle=None,
     ):
-        """Yield virtual-camera frames without materializing a full video in memory.
+        """Chuẩn bị K, tia pixel và mask hợp lệ một lần cho một cấu hình camera ảo.
 
-        FTheta calibration may be a JSON path or a mapping. With no override,
-        use the selected dataset camera model/calibration. Virtual cameras use
-        a global shutter; recorded-camera evaluation retains capture timing.
+        Giữ nguyên công thức co K và tạo K theo ``fov`` của ``prepare_novel_view_render_data`` khi
+        không truyền ``intrinsics``; khi ``Renderer`` L2 truyền ma trận ``intrinsics`` 3×3 tường
+        minh (không có ``fov``) thì giữ đúng K đó (kể cả với camera fisheye đã train).
         """
         import json
         from drive2sim.recon.utils.geometry import camera_model_rays, scale_ftheta_calibration
@@ -1185,61 +1187,125 @@ class ScenePixelSource(abc.ABC):
             radial = K.new_tensor(radial_coeffs if radial_coeffs is not None else [0.0] * 4)
             if radial.shape != (4,) or not torch.isfinite(radial).all():
                 raise ValueError('OpenCV fisheye requires four finite radial_coeffs')
-            fov = 180.0 if fov is None else float(fov)
-            if not 0 < fov <= 180:
-                raise ValueError('OpenCV fisheye fov must be in (0, 180] degrees')
-            angle = np.radians(fov) / 2
-            radius = angle * (
-                1 + sum(float(k) * angle ** (2 * i + 2) for i, k in enumerate(radial))
-            )
-            if radius <= 0:
-                raise ValueError('Fisheye calibration produces a nonpositive image radius')
-            K[0, 0] = K[1, 1] = W / (2 * radius)
-            K[:2, 2] = K.new_tensor([W / 2, H / 2])
+            if intrinsics is not None and fov is None:
+                K = torch.as_tensor(intrinsics, dtype=K.dtype, device=self.device).reshape(3, 3).clone()
+            else:
+                fov = 180.0 if fov is None else float(fov)
+                if not 0 < fov <= 180:
+                    raise ValueError('OpenCV fisheye fov must be in (0, 180] degrees')
+                angle = np.radians(fov) / 2
+                radius = angle * (
+                    1 + sum(float(k) * angle ** (2 * i + 2) for i, k in enumerate(radial))
+                )
+                if radius <= 0:
+                    raise ValueError('Fisheye calibration produces a nonpositive image radius')
+                K[0, 0] = K[1, 1] = W / (2 * radius)
+                K[:2, 2] = K.new_tensor([W / 2, H / 2])
+        elif intrinsics is not None and fov is None:
+            K = torch.as_tensor(intrinsics, dtype=K.dtype, device=self.device).reshape(3, 3).clone()
         elif fov is not None or source_model != 'pinhole':
             fov = 90.0 if fov is None else float(fov)
             if not 0 < fov < 180:
                 raise ValueError('Pinhole fov must be in (0, 180) degrees')
             K[0, 0] = K[1, 1] = W / (2 * np.tan(np.radians(fov) / 2))
             K[:2, 2] = K.new_tensor([W / 2, H / 2])
-        rays, valid = camera_model_rays(H, W, K, model, radial, params)
+        ray_kwargs = {}
+        if fisheye_max_angle is not None:
+            ray_kwargs['fisheye_max_angle'] = float(fisheye_max_angle)
+        rays, valid = camera_model_rays(H, W, K, model, radial, params, **ray_kwargs)
         y, x = torch.meshgrid(
             torch.arange(H, device=self.device), torch.arange(W, device=self.device), indexing='ij'
         )
+        return {
+            'source': source,
+            'H': H,
+            'W': W,
+            'K': K,
+            'model': model,
+            'radial': radial,
+            'params': params,
+            'render_mode': render_mode,
+            'rays': rays,
+            'valid': valid,
+            'pixel_coords': torch.stack((y / H, x / W), -1),
+            'egocar_masks': (~valid).float(),
+        }
+
+    # drive2sim: dựng cam_infos và image_infos cho một khung từ frame_idx tường minh.
+    def novel_view_frame(self, pose, frame_idx, prepared, normed_time=None):
+        """Dựng dict ``cam_infos`` và ``image_infos`` cho một pose ở khung ``frame_idx``."""
+        pose = torch.as_tensor(pose, dtype=torch.float32, device=self.device).reshape(4, 4)
+        frame_idx = int(frame_idx)
+        H, W = prepared['H'], prepared['W']
+        rays = prepared['rays']
+        source = prepared['source']
+        time = frame_idx / max(self.num_frames - 1, 1) if normed_time is None else float(normed_time)
+        return {
+            'cam_infos': {
+                'camera_to_world': pose,
+                'intrinsics': prepared['K'],
+                'height': H,
+                'width': W,
+                'camera_model': prepared['model'],
+                'radial_coeffs': prepared['radial'],
+                'ftheta_parameters': prepared['params'],
+                'render_mode': prepared['render_mode'],
+                'shutter_type': 'GLOBAL',
+            },
+            'image_infos': {
+                'origins': pose[:3, 3].expand(H, W, 3),
+                'viewdirs': rays @ pose[:3, :3].T,
+                'direction_norm': torch.ones_like(rays[..., :1]),
+                'img_idx': torch.full(
+                    (H, W),
+                    frame_idx * self.num_cams + int(source.unique_cam_idx),
+                    dtype=torch.long,
+                    device=self.device,
+                ),
+                'frame_idx': torch.full(
+                    (H, W),
+                    frame_idx,
+                    dtype=torch.long,
+                    device=self.device,
+                ),
+                'normed_time': torch.full((H, W), time, device=self.device),
+                'pixel_coords': prepared['pixel_coords'],
+                'egocar_masks': prepared['egocar_masks'],
+            },
+        }
+
+    def prepare_novel_view_render_data(
+        self,
+        dataset_type,
+        traj,
+        camera_model=None,
+        camera_id=None,
+        height=None,
+        width=None,
+        fov=None,
+        radial_coeffs=None,
+        ftheta_parameters=None,
+        render_mode=None,
+    ):
+        """Yield virtual-camera frames without materializing a full video in memory.
+
+        FTheta calibration may be a JSON path or a mapping. With no override,
+        use the selected dataset camera model/calibration. Virtual cameras use
+        a global shutter; recorded-camera evaluation retains capture timing.
+        """
+        # drive2sim: gọi lại prepare_virtual_camera + novel_view_frame để giữ đúng kết quả cũ
+        prepared = self.prepare_virtual_camera(
+            dataset_type=dataset_type,
+            camera_model=camera_model,
+            camera_id=camera_id,
+            height=height,
+            width=width,
+            fov=fov,
+            radial_coeffs=radial_coeffs,
+            ftheta_parameters=ftheta_parameters,
+            render_mode=render_mode,
+        )
         for i, pose in enumerate(traj):
-            pose = pose.to(self.device)
             time = i / max(len(traj) - 1, 1)
-            yield {
-                'cam_infos': {
-                    'camera_to_world': pose,
-                    'intrinsics': K,
-                    'height': H,
-                    'width': W,
-                    'camera_model': model,
-                    'radial_coeffs': radial,
-                    'ftheta_parameters': params,
-                    'render_mode': render_mode,
-                    'shutter_type': 'GLOBAL',
-                },
-                'image_infos': {
-                    'origins': pose[:3, 3].expand(H, W, 3),
-                    'viewdirs': rays @ pose[:3, :3].T,
-                    'direction_norm': torch.ones_like(rays[..., :1]),
-                    'img_idx': torch.full(
-                        (H, W),
-                        round(time * (self.num_frames - 1)) * self.num_cams
-                        + int(source.unique_cam_idx),
-                        dtype=torch.long,
-                        device=self.device,
-                    ),
-                    'frame_idx': torch.full(
-                        (H, W),
-                        round(time * (self.num_frames - 1)),
-                        dtype=torch.long,
-                        device=self.device,
-                    ),
-                    'normed_time': torch.full((H, W), time, device=self.device),
-                    'pixel_coords': torch.stack((y / H, x / W), -1),
-                    'egocar_masks': (~valid).float(),
-                },
-            }
+            frame_idx = round(time * (self.num_frames - 1))
+            yield self.novel_view_frame(pose, frame_idx, prepared, normed_time=time)

@@ -39,6 +39,10 @@ thẳng, vẫn thấy LiDAR); hai lỗi này chỉ thấy khi xem ảnh chồng.
   người dùng không chọn nó.
 - ``converter.outdated`` (cảnh báo): cảnh được ingest bằng converter cũ (phiên bản đầu ra trong
   manifest khác phiên bản hiện tại, ``outdated_output_version``); cảnh vẫn dùng được.
+- ``timestamps.missing`` (cảnh báo): thiếu ``timestamps.txt`` (cảnh ingest trước khi converter ghi
+  mốc thời gian; ghi bù bằng ``d2s scene timestamps``).
+- ``timestamps.invalid`` (lỗi): ``timestamps.txt`` không đọc được, có dòng không phải số nguyên,
+  số dòng khác số khung trong manifest, hoặc mốc không tăng ngặt.
 """
 
 import json
@@ -187,6 +191,7 @@ def validate_scene(scene_dir: Path, manifest: Manifest) -> ValidationReport:
                 details={"output_version": outdated[0], "current_output_version": outdated[1]},
             )
         )
+    checks.extend(timestamps_checks(scene_dir, manifest))
     checks.extend(ingest_checks(scene_dir))
     checks.extend(ego_mask_checks(scene_dir, manifest))
     checks.extend(projection_checks(scene_dir, manifest))
@@ -200,6 +205,96 @@ def validate_scene(scene_dir: Path, manifest: Manifest) -> ValidationReport:
         ),
         checks=checks,
     )
+
+
+def check_timestamps_file(path: Path, expected_frames: int) -> Optional[Check]:
+    """Kiểm tra nội dung một file ``timestamps.txt`` so với số khung kỳ vọng.
+
+    Hàm dùng chung cho ``timestamps_checks`` (kiểm tra cảnh) và ``backfill_timestamps`` (kiểm tra
+    file tạm trước khi chép vào cảnh). Một file hợp lệ phải đọc được, mỗi dòng không rỗng là một
+    số nguyên, số dòng đúng bằng ``expected_frames`` và các giá trị tăng ngặt.
+
+    Args:
+        path: Đường dẫn tới file ``timestamps.txt`` cần kiểm tra.
+        expected_frames: Số khung kỳ vọng (``manifest.timeline.num_frames``).
+
+    Returns:
+        ``None`` nếu file hợp lệ; ngược lại trả ``Check`` mức ``error`` mã ``timestamps.invalid``.
+    """
+    try:
+        raw_lines = [
+            line.strip() for line in path.read_text(encoding="utf-8").splitlines() if line.strip()
+        ]
+    except OSError as error:
+        return Check(
+            check_id="timestamps.invalid",
+            severity="error",
+            message=f"không đọc được timestamps.txt: {error}",
+        )
+    values: list[int] = []
+    for line_no, raw in enumerate(raw_lines, start=1):
+        try:
+            values.append(int(raw))
+        except ValueError:
+            return Check(
+                check_id="timestamps.invalid",
+                severity="error",
+                message=f"timestamps.txt dòng {line_no} không phải số nguyên: {raw!r}",
+                details={"line": line_no, "value": raw},
+            )
+    if len(values) != expected_frames:
+        return Check(
+            check_id="timestamps.invalid",
+            severity="error",
+            message=(
+                f"timestamps.txt có {len(values)} dòng, không khớp số khung trong manifest "
+                f"({expected_frames})"
+            ),
+            details={"found": len(values), "expected": expected_frames},
+        )
+    for idx in range(1, len(values)):
+        if values[idx] <= values[idx - 1]:
+            return Check(
+                check_id="timestamps.invalid",
+                severity="error",
+                message=(
+                    f"timestamps.txt không tăng ngặt tại khung {idx} "
+                    f"({values[idx - 1]} -> {values[idx]})"
+                ),
+                frame_index=idx,
+                details={"previous_us": values[idx - 1], "current_us": values[idx]},
+            )
+    return None
+
+
+def timestamps_checks(scene_dir: Path, manifest: Manifest) -> list[Check]:
+    """Kiểm tra file ``timestamps.txt`` ở cấp gốc của cảnh (CONTRACTS mục 2.1, 3.2).
+
+    - Không có file: cảnh báo ``timestamps.missing`` (cảnh vẫn chạy được; L2 dùng mốc giả nội bộ).
+    - Có file nhưng sai số dòng, có dòng không phải số nguyên, hoặc mốc không tăng ngặt: lỗi
+      ``timestamps.invalid``.
+
+    Args:
+        scene_dir: Thư mục cảnh.
+        manifest: Manifest của cảnh (lấy ``timeline.num_frames`` và ``scene_id``).
+
+    Returns:
+        Danh sách mục kiểm tra (rỗng khi file hợp lệ).
+    """
+    path = scene_dir / "timestamps.txt"
+    if not path.is_file():
+        return [
+            Check(
+                check_id="timestamps.missing",
+                severity="warning",
+                message=(
+                    "thiếu timestamps.txt (cảnh ingest trước khi converter ghi mốc thời gian); "
+                    f"ghi bù bằng: d2s scene timestamps {manifest.scene_id} --source <thư mục gốc>"
+                ),
+            )
+        ]
+    invalid = check_timestamps_file(path, manifest.timeline.num_frames)
+    return [invalid] if invalid is not None else []
 
 
 def ingest_checks(scene_dir: Path) -> list[Check]:

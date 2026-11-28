@@ -15,6 +15,7 @@ video, ``eval.standard`` ghi ``summary.json``), rồi kiểm tra:
 """
 
 import asyncio
+import copy
 import json
 import struct
 import subprocess
@@ -152,7 +153,9 @@ def no_kaggle_cli(command: list[str]) -> subprocess.CompletedProcess:
 def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     workdir = Workdir(tmp_path / "work")
     scene_dir = workdir.scene_dir(SCENE)
-    files.dump(Manifest.model_validate(MANIFEST), scene_dir / "manifest.yaml")
+    manifest_data = copy.deepcopy(MANIFEST)
+    manifest_data["source"]["output_version"] = 2
+    files.dump(Manifest.model_validate(manifest_data), scene_dir / "manifest.yaml")
     for t in range(10):
         write_jpeg(scene_dir / "images" / f"{t:03d}_0.jpg")
     (scene_dir / "reports").mkdir()
@@ -230,7 +233,9 @@ def test_scene_ingested_on_kaggle(client: TestClient, tmp_path: Path) -> None:
 def test_scene_ingested_with_outdated_converter(client: TestClient, tmp_path: Path) -> None:
     path = tmp_path / "work" / "data" / SCENE / "manifest.yaml"
     data = files.load(path, Manifest).model_dump(mode="json")
-    data["source"].update({"converter": "kitti360", "converter_version": "0.1.0+e567e29"})
+    data["source"].update(
+        {"converter": "kitti360", "converter_version": "0.1.0+e567e29", "output_version": None}
+    )
     files.dump(Manifest.model_validate(data), path)
     assert client.get(f"/api/scenes/{SCENE}").json()["converter_outdated"] == {
         "output_version": 1,

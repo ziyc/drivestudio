@@ -52,6 +52,15 @@ export type Coverage = number | null;
 export type Rows = BenchmarkRunRow[];
 export type Warnings1 = string[];
 export type Groups = BenchmarkGroup[];
+export type Name = string;
+export type Kind = "scalability" | "sensitivity";
+export type Variable = string;
+export type Unit = string | null;
+export type Value = number;
+export type ValueSource = "file" | "run";
+export type Points = StudyPointResult[];
+export type Warnings2 = string[];
+export type Studies = StudyResult[];
 
 /**
  * Schema của file kết quả benchmark, do ``d2s benchmark --out`` ghi.
@@ -62,6 +71,7 @@ export type Groups = BenchmarkGroup[];
  *         nghĩa, ``default`` khi dùng ngưỡng mặc định 0,3 dB (thêm từ ``d2s-benchresult/0.2``).
  *     warnings: Cảnh báo chung của cả benchmark, ví dụ không hiệu chỉnh được ngưỡng.
  *     groups: Kết quả từng nhóm, theo thứ tự trong file định nghĩa.
+ *     studies: Kết quả từng study, theo thứ tự trong file (thêm từ ``d2s-benchresult/0.5``).
  */
 export interface BenchmarkResult {
   schema_version: SchemaVersion;
@@ -69,6 +79,7 @@ export interface BenchmarkResult {
   tie_threshold_source?: TieThresholdSource;
   warnings?: Warnings;
   groups: Groups;
+  studies?: Studies;
 }
 /**
  * Kết quả xếp hạng của một nhóm run.
@@ -214,4 +225,38 @@ export interface BadSegment {
   end_m: EndM;
   num_frames: NumFrames;
   min_psnr: MinPsnr;
+}
+/**
+ * Kết quả của một study (từ ``d2s-benchresult/0.5``).
+ *
+ * Attributes:
+ *     name: Tên study.
+ *     kind: ``scalability`` hoặc ``sensitivity``.
+ *     variable: Biến đang xét.
+ *     unit: Đơn vị của biến, nếu có.
+ *     points: Các điểm, theo ``value`` tăng dần.
+ *     warnings: Cảnh báo khi các điểm khác nhau ở thứ khác ngoài biến (approach, GPU, số
+ *         iteration, cỡ ảnh, protocol, cảnh), hoặc điểm chưa có kết quả, hai điểm cùng giá trị.
+ */
+export interface StudyResult {
+  name: Name;
+  kind: Kind;
+  variable: Variable;
+  unit?: Unit;
+  points: Points;
+  warnings?: Warnings2;
+}
+/**
+ * Một điểm của study trong kết quả: giá trị của biến và dòng kết quả của run.
+ *
+ * Attributes:
+ *     value: Giá trị của biến (ghi trong file hoặc đọc từ run).
+ *     value_source: ``file`` khi lấy từ file định nghĩa, ``run`` khi engine đọc từ run.
+ *     row: Dòng kết quả của run, cùng trường với một dòng của nhóm (``rank`` là thứ tự theo
+ *         ``value``, ``tied_with_best`` luôn ``False``).
+ */
+export interface StudyPointResult {
+  value: Value;
+  value_source: ValueSource;
+  row: BenchmarkRunRow;
 }
