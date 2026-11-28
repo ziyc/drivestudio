@@ -55,6 +55,20 @@ def _setup_client(tmp_path: Path) -> tuple[TestClient, Workdir, Path, str]:
             stage_dir.mkdir(parents=True, exist_ok=True)
             if stage.stage_id.startswith("train."):
                 (stage_dir / FINAL_CHECKPOINT).write_bytes(b"ckpt")
+                (stage_dir / "cameras.json").write_text(
+                    json.dumps(
+                        {
+                            "cameras": [
+                                {
+                                    "name": cam,
+                                    "c2w": [[[1, 0, 0, 0]] * 4 for _ in range(5)],
+                                }
+                                for cam in split.cameras
+                            ]
+                        }
+                    ),
+                    encoding="utf-8",
+                )
         (stage_dir / "done").write_text("ok\n", encoding="utf-8")
     record.status = "succeeded"
     files.dump(record, run_dir / D2S_DIR / RUN_FILE)
@@ -168,3 +182,36 @@ def test_renders_api_level_too_low_conflict_create_list_delete(
         assert client.get(f"/api/runs/{run_id}/renders").json()["items"] == []
         res_del2 = client.delete(f"/api/runs/{run_id}/renders/{render_id}")
         assert res_del2.status_code == 404
+
+
+def test_renders_api_rejects_invalid_params_before_modifying_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, _, run_dir, run_id = _setup_client(tmp_path)
+    monkeypatch.setattr(novel_mod, "require_l2", lambda *a, **kw: None)
+    monkeypatch.setattr(renders_route, "require_local_environment", lambda *a, **kw: None)
+
+    run_json = run_dir / D2S_DIR / RUN_FILE
+    before = run_json.read_text(encoding="utf-8")
+
+    # frames ngoài phạm vi 0..4 -> 400 và không đụng run.json.
+    res_frames = client.post(
+        f"/api/runs/{run_id}/renders", json={"name": "bad", "params": {"frames": [0, 99]}}
+    )
+    assert res_frames.status_code == 400
+    assert run_json.read_text(encoding="utf-8") == before
+
+    # camera không thuộc split -> 400 và không đụng run.json.
+    res_cam = client.post(
+        f"/api/runs/{run_id}/renders", json={"name": "bad", "params": {"camera": "NO_SUCH_CAM"}}
+    )
+    assert res_cam.status_code == 400
+    assert run_json.read_text(encoding="utf-8") == before
+
+    # trajectory_file thoát ra ngoài workdir -> 400 và không đụng run.json.
+    res_traj = client.post(
+        f"/api/runs/{run_id}/renders",
+        json={"name": "bad", "params": {"trajectory_file": "../outside.json"}},
+    )
+    assert res_traj.status_code == 400
+    assert run_json.read_text(encoding="utf-8") == before

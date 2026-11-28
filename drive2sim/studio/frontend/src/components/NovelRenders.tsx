@@ -339,6 +339,7 @@ export function NovelRenders({
   active,
   refreshKey,
   canRender,
+  novelStage,
   onOpenDialog,
 }: {
   runId: string;
@@ -346,6 +347,7 @@ export function NovelRenders({
   active: boolean;
   refreshKey: number;
   canRender: boolean;
+  novelStage?: { status: string; error?: { message?: string } | null };
   onOpenDialog: () => void;
 }) {
   const { t, locale } = useI18n();
@@ -359,7 +361,8 @@ export function NovelRenders({
   }, [refreshKey]);
 
   const items = renders.data?.items ?? [];
-  if (!canRender && items.length === 0) return null;
+  const lastStopped = novelStage?.status === "failed" || novelStage?.status === "cancelled";
+  if (!canRender && items.length === 0 && !lastStopped) return null;
 
   return (
     <section className="stack" style={{ gap: 12 }}>
@@ -378,6 +381,26 @@ export function NovelRenders({
           </button>
         )}
       </div>
+
+      {lastStopped && (
+        <div className={novelStage?.status === "failed" ? "alert" : "note warn"} role="alert">
+          <div className="row wrap" style={{ gap: 10, alignItems: "center", width: "100%" }}>
+            <span className="grow">
+              {novelStage?.status === "failed"
+                ? t("run.novel.last_failed", {
+                    message: novelStage.error?.message || t("common.status.failed"),
+                  })
+                : t("run.novel.last_cancelled")}
+            </span>
+            {canRender && (
+              <button className="btn sm" disabled={active} onClick={onOpenDialog}>
+                <Film size={15} />
+                {t("run.novel.retry")}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {items.length === 0 ? (
         <Empty title={t("run.novel.empty")}>

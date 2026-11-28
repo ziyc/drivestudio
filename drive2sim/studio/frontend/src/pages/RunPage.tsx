@@ -151,8 +151,9 @@ export function RunPage({ runId }: { runId: string }) {
   const hasSplats = Boolean(splats.data?.preview || splats.data?.ply);
   const approachLevel = approaches?.[data.approach.approach_id]?.level;
   const trainSucceeded = stages.some((s) => s.stage_id === "train.drivestudio" && s.status === "succeeded");
+  const novelStage = stages.find((s) => s.stage_id === "render.novel");
   const canNovelRender =
-    status === "succeeded" &&
+    !active &&
     trainSucceeded &&
     (approachLevel === "L2" || approachLevel === "L3" || approachLevel === "L4");
 
@@ -297,13 +298,13 @@ export function RunPage({ runId }: { runId: string }) {
                     {t("run.action.carla")}
                   </button>
                 )}
-                {canNovelRender && (
-                  <button className="btn" onClick={() => setNovelOpen(true)} title={t("run.action.novel_help")}>
-                    <Film size={19} />
-                    {t("run.action.novel")}
-                  </button>
-                )}
               </>
+            )}
+            {canNovelRender && (
+              <button className="btn" onClick={() => setNovelOpen(true)} title={t("run.action.novel_help")}>
+                <Film size={19} />
+                {t("run.action.novel")}
+              </button>
             )}
             <a className="btn ghost" href={href({ page: "compare", sceneId: data.scene_id, splitId: data.split_id })}>
               <Trophy size={18} />
@@ -550,6 +551,7 @@ export function RunPage({ runId }: { runId: string }) {
                 active={active}
                 refreshKey={novelRefresh}
                 canRender={canNovelRender}
+                novelStage={novelStage}
                 onOpenDialog={() => setNovelOpen(true)}
               />
               {(videos.data?.items ?? []).length === 0 ? (

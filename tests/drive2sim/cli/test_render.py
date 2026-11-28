@@ -61,6 +61,20 @@ def _setup_run(tmp_path: Path, executor: str = "kaggle") -> tuple[Workdir, Path,
             stage_dir.mkdir(parents=True, exist_ok=True)
             if stage.stage_id.startswith("train."):
                 (stage_dir / FINAL_CHECKPOINT).write_bytes(b"ckpt")
+                (stage_dir / "cameras.json").write_text(
+                    json.dumps(
+                        {
+                            "cameras": [
+                                {
+                                    "name": cam,
+                                    "c2w": [[[1, 0, 0, 0]] * 4 for _ in range(5)],
+                                }
+                                for cam in split.cameras
+                            ]
+                        }
+                    ),
+                    encoding="utf-8",
+                )
         (stage_dir / "done").write_text("ok\n", encoding="utf-8")
     record.status = "succeeded"
     files.dump(record, run_dir / D2S_DIR / RUN_FILE)
@@ -226,3 +240,25 @@ def test_render_novel_rejects_bad_size_and_frames(
     assert (
         main(["render", "novel", run_id, "--workdir", str(workdir.root), "--frames", "5,2"]) == 2
     )
+    assert (
+        main(["render", "novel", run_id, "--workdir", str(workdir.root), "--frames", "0,99"]) == 2
+    )
+
+
+def test_render_novel_failure_exits_1_but_keeps_run_succeeded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    workdir, run_dir, run_id = _setup_run(tmp_path)
+    monkeypatch.setattr(novel_mod, "require_l2", lambda *a, **kw: None)
+    monkeypatch.setattr(cli_render, "require_local_environment", lambda *a, **kw: None)
+
+    def fail_worker(command: list[str], log_path: Path, **kwargs: object) -> None:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(novel_mod, "run_logged", fail_worker)
+    code = main(["render", "novel", run_id, "--workdir", str(workdir.root)])
+    assert code == 1
+    record = files.load(run_dir / D2S_DIR / RUN_FILE, RunRecord)
+    assert record.status == "succeeded"
+    novel_stage = next(s for s in record.stages if s.stage_id == "render.novel")
+    assert novel_stage.status == "failed"

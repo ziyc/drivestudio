@@ -698,3 +698,66 @@ def test_keep_outputs_preserves_subdirs_and_insert_clears_them(workdir: Workdir)
     insert_stage(run_dir, "train.refine", "train.toy", registry)
     assert not (stage_dir / "first").exists()
     assert not (stage_dir / "second").exists()
+
+
+def test_auxiliary_stage_failure_or_cancel_keeps_run_succeeded(workdir: Workdir) -> None:
+    """Stage có ``affects_run_status = False`` lỗi hoặc huỷ không kéo run đã xong sang lỗi."""
+    from drive2sim.engine.stage import StageCancelledError
+
+    class AuxParams(BaseModel):
+        mode: str = "fail"
+
+    def aux_run(
+        self: Stage, ctx: StageContext, inputs: dict[str, Path], params: BaseModel
+    ) -> dict[str, Path]:
+        assert isinstance(params, AuxParams)
+        if params.mode == "cancel":
+            raise StageCancelledError("cancelled")
+        raise RuntimeError("hết VRAM")
+
+    registry = make_registry()
+    registry.register("render.aux")(
+        type(
+            "RenderAuxStage",
+            (Stage,),
+            {
+                "version": "0.1.0",
+                "keep_outputs": True,
+                "affects_run_status": False,
+                "inputs": {"model": "model"},
+                "outputs": {"videos": "videos"},
+                "Params": AuxParams,
+                "run": aux_run,
+            },
+        )
+    )
+
+    run_dir = new_run(workdir, registry)
+    assert execute_run(run_dir, workdir, registry).status == "succeeded"
+
+    # 1. Stage phụ lỗi: bản thân stage là failed + có error, nhưng run vẫn succeeded.
+    events_fail: list[dict] = []
+    reset_stage(run_dir, "render.aux", registry, params={"mode": "fail"})
+    rec_fail = execute_run(run_dir, workdir, registry, sink=events_fail.append)
+    assert rec_fail.status == "succeeded"
+    aux_stage = rec_fail.stages[-1]
+    assert aux_stage.stage_id == "render.aux"
+    assert aux_stage.status == "failed"
+    assert aux_stage.error is not None and "hết VRAM" in aux_stage.error.message
+    done_fail = [e for e in events_fail if e["event"] == "done"]
+    assert done_fail and done_fail[-1]["status"] == "succeeded"
+
+    # 2. Stage phụ bị huỷ: stage là cancelled, nhưng run vẫn succeeded.
+    events_cancel: list[dict] = []
+    reset_stage(run_dir, "render.aux", registry, params={"mode": "cancel"})
+    rec_cancel = execute_run(run_dir, workdir, registry, sink=events_cancel.append)
+    assert rec_cancel.status == "succeeded"
+    assert rec_cancel.stages[-1].status == "cancelled"
+    done_cancel = [e for e in events_cancel if e["event"] == "done"]
+    assert done_cancel and done_cancel[-1]["status"] == "succeeded"
+
+    # 3. Stage thường (affects_run_status = True) lỗi vẫn chuyển cả run sang failed.
+    BEHAVIOUR["fail"] = True
+    bad_run = new_run(workdir, registry)
+    rec_bad = execute_run(bad_run, workdir, registry)
+    assert rec_bad.status == "failed"

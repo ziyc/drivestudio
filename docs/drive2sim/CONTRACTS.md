@@ -327,6 +327,7 @@ class Stage(ABC):                      # lớp gốc; lớp con khai báo thuộ
     optional_inputs: frozenset[str]    # tên trong inputs có thể thiếu (mặc định rỗng)
     outputs: dict[str, str]            # tên đầu ra → loại artifact
     keep_outputs: bool                 # mặc định False; True: chạy lại không xoá kết quả cũ (render.novel)
+    affects_run_status: bool           # mặc định True; False: lỗi/huỷ không đổi run đã xong thành failed/cancelled
     Params: type[pydantic.BaseModel]
 
     def run(self, ctx: StageContext, inputs: dict[str, Path], params: BaseModel) -> dict[str, Path]:
@@ -350,6 +351,7 @@ Stage đăng ký bằng `@register_stage("<stage_id>")`. Engine lo cache, file `
 - Decorator kiểm tra khai báo ngay lúc import và từ chối: tên lớp sai mẫu `<Nhóm><Tên>Stage`; `version` sai dạng `MAJOR.MINOR.PATCH`; `cacheable` khác quy tắc của nhóm (`true` với `prep`, `init`; `false` với nhóm khác, mục 5.2); loại artifact không có trong bảng mục 5.4; không có **đúng một** đầu ra (thư mục kết quả của stage là một artifact, `artifact.json` có một `artifact_type`); `Params` không phải lớp Pydantic; `stage_id` đã được lớp khác đăng ký.
 - Cài trong `drive2sim/engine/stage.py` (interface) và `drive2sim/engine/registry.py` (đăng ký, nạp mọi stage trong `drive2sim/stages/`).
 - `keep_outputs` (chỉ cho stage không cache): `reset_stage` (chạy lại một stage, `d2s export`, `d2s render`) chỉ xoá `done` và đặt lại thời gian, VRAM, không xoá thư mục stage, để stage ghi lần chạy mới vào thư mục con riêng mà các lần trước còn nguyên. `insert_stage` (model của run đổi) vẫn xoá cả thư mục. Hiện chỉ `render.novel` dùng.
+- `affects_run_status` (mặc định `True`): đặt `False` cho stage phụ chạy trên run đã train xong (hiện chỉ `render.novel`). Khi stage này lỗi hoặc bị huỷ, bản thân stage vẫn ghi `status` (`failed` / `cancelled`) và `error`, nhưng trạng thái của cả run được tính lại từ các stage còn lại (mục 6.2).
 - `optional_inputs`: đầu vào artifact có thể thiếu. Nếu không stage nào phía trước tạo ra loại artifact đó, engine bỏ qua thay vì báo lỗi, và `inputs` của `run` không có tên đó. Ví dụ `train.drivestudio` nhận `masks` và `smpl` khi approach có `prep.masks_segformer`, `prep.smpl`; thiếu thì tắt `load_sky_mask`, `load_smpl` của DriveStudio.
 
 ### 5.2 Nơi ghi kết quả
@@ -497,7 +499,7 @@ Huỷ run (`d2s run cancel`, `POST /api/runs/{run_id}/cancel`) chỉ ghi file `c
 }
 ```
 
-- `status` lấy một trong: `pending`, `running`, `succeeded`, `failed`, `cancelled`.
+- `status` lấy một trong: `pending`, `running`, `succeeded`, `failed`, `cancelled`. Quy tắc tính khi một stage dừng vì lỗi hoặc huỷ: với stage thường (`affects_run_status = True`), cả run chuyển sang `failed`/`cancelled`; với stage phụ (`affects_run_status = False`, ví dụ `render.novel`), stage đó vẫn ghi `failed`/`cancelled` và `error`, còn `status` của run được tính lại từ các stage còn lại — mọi stage khác đều `succeeded` thì run giữ `succeeded` (và sự kiện `status`/`done` phát trạng thái này), không thì giữ `failed`/`cancelled`.
 - `approach.options` ghi lựa chọn đã quyết định cho mọi mục cấu hình, kể cả mục để `auto`. Studio lọc và so sánh run theo trường này.
 - `stages[].params` ghi tham số đã gộp và đã điền mặc định của từng stage. `d2s run resume` chạy tiếp theo đúng các tham số này, không đọc lại file approach (file có thể đã bị sửa).
 - `stages[].error` chỉ có khi stage `failed`, cùng hình dạng lỗi với API (mục 11.3). Traceback đầy đủ nằm trong `d2s/log.txt`.

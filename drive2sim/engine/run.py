@@ -720,6 +720,10 @@ class _Runner:
         for index, stage_record in enumerate(self.record.stages):
             stage_id = stage_record.stage_id
             if (self.run_dir / D2S_DIR / CANCEL_FILE).exists():
+                stage_cls = self.registry.get(stage_id) if stage_id in self.registry else None
+                if stage_cls is not None and not stage_cls.affects_run_status:
+                    stage_record.status = "cancelled"
+                    return self.cancel(stage_record)
                 return self.cancel(None)
             # Kiểm tra lại tham số: code của stage có thể đã đổi từ lúc tạo run. Lỗi ở đây (stage
             # không còn, tham số không hợp lệ) phải kết thúc run ở "failed": nếu để lỗi bay ra
@@ -788,9 +792,10 @@ class _Runner:
                     artifact_keys[index] = input_key_for_run_stage(self.record.run_id, stage_id)
             except KeyboardInterrupt:
                 self.finish_stage(stage_record, "cancelled", started, measured=True)
-                self.record.status = "cancelled"
+                run_status = self._status_after_stage_stop(stage_record, "cancelled")
+                self.record.status = run_status  # type: ignore[assignment]
                 self.save()
-                self.emit_status(None, "cancelled")
+                self.emit_status(None, run_status)
                 raise
             except StageCancelledError:
                 self.finish_stage(stage_record, "cancelled", started, measured=True)
@@ -809,11 +814,26 @@ class _Runner:
         self.sink({"event": "done", "run_id": self.record.run_id, "status": "succeeded"})
         return self.record
 
-    def cancel(self, stage_record: Optional[StageRecord]) -> RunRecord:
-        """Kết thúc run ở trạng thái ``cancelled`` theo yêu cầu huỷ của người dùng.
+    def _status_after_stage_stop(self, stage_record: Optional[StageRecord], fallback: str) -> str:
+        """Tính trạng thái của run sau khi một stage lỗi hoặc bị huỷ (CONTRACTS mục 6.2).
 
-        Xoá file ``d2s/cancel`` để lần chạy tiếp sau không bị huỷ ngay, ghi ``run.json`` và phát
-        sự kiện ``status``, ``done``.
+        Với stage có ``affects_run_status = False`` (ví dụ ``render.novel``), trạng thái của run
+        được tính lại từ các stage còn lại: mọi stage khác đã ``succeeded`` thì run giữ
+        ``succeeded``; ngược lại giữ ``fallback`` (``failed`` hoặc ``cancelled``).
+        """
+        if stage_record is not None and stage_record.stage_id in self.registry:
+            if not self.registry.get(stage_record.stage_id).affects_run_status:
+                others = [stage for stage in self.record.stages if stage is not stage_record]
+                if others and all(stage.status == "succeeded" for stage in others):
+                    return "succeeded"
+        return fallback
+
+    def cancel(self, stage_record: Optional[StageRecord]) -> RunRecord:
+        """Kết thúc run theo yêu cầu huỷ của người dùng.
+
+        Xoá file ``d2s/cancel`` để lần chạy tiếp sau không bị huỷ ngay, tính trạng thái run (giữ
+        ``succeeded`` nếu chỉ stage có ``affects_run_status = False`` bị huỷ và mọi stage khác đã
+        xong), ghi ``run.json`` và phát sự kiện ``status``, ``done``.
 
         Args:
             stage_record: Stage đang chạy khi bị huỷ (đã được ghi ``cancelled``), hoặc ``None``
@@ -823,10 +843,11 @@ class _Runner:
             ``run.json`` sau khi huỷ.
         """
         (self.run_dir / D2S_DIR / CANCEL_FILE).unlink(missing_ok=True)
-        self.record.status = "cancelled"
+        run_status = self._status_after_stage_stop(stage_record, "cancelled")
+        self.record.status = run_status  # type: ignore[assignment]
         self.save()
-        self.emit_status(None, "cancelled")
-        self.sink({"event": "done", "run_id": self.record.run_id, "status": "cancelled"})
+        self.emit_status(None, run_status)
+        self.sink({"event": "done", "run_id": self.record.run_id, "status": run_status})
         return self.record
 
     def start_stage(self, stage_record: StageRecord) -> None:
@@ -904,10 +925,11 @@ class _Runner:
             }
         )
         self.finish_stage(stage_record, "failed", started, measured=True)
-        self.record.status = "failed"
+        run_status = self._status_after_stage_stop(stage_record, "failed")
+        self.record.status = run_status  # type: ignore[assignment]
         self.save()
-        self.emit_status(None, "failed")
-        self.sink({"event": "done", "run_id": self.record.run_id, "status": "failed"})
+        self.emit_status(None, run_status)
+        self.sink({"event": "done", "run_id": self.record.run_id, "status": run_status})
 
 
 def execute_run(
@@ -1089,10 +1111,20 @@ def request_cancel(run_dir: Path) -> RunRecord:
         return record
     (run_dir / D2S_DIR / CANCEL_FILE).write_text(_now_utc().isoformat() + "\n")
     if not run_is_active(run_dir) and record.status == "running":
+        cancelled_running: list[StageRecord] = []
         for stage in record.stages:
             if stage.status == "running":
                 stage.status = "cancelled"
-        record.status = "cancelled"
+                cancelled_running.append(stage)
+        only_aux = bool(cancelled_running) and all(
+            s.stage_id in REGISTRY and not REGISTRY.get(s.stage_id).affects_run_status
+            for s in cancelled_running
+        )
+        others = [s for s in record.stages if s not in cancelled_running]
+        if only_aux and others and all(s.status == "succeeded" for s in others):
+            record.status = "succeeded"
+        else:
+            record.status = "cancelled"
         (run_dir / D2S_DIR / CANCEL_FILE).unlink(missing_ok=True)
         files.dump(record, run_dir / D2S_DIR / RUN_FILE)
     return record

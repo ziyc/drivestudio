@@ -24,8 +24,9 @@ from drive2sim.core import files, identifiers
 from drive2sim.core.schema import NovelRender, RunRecord
 from drive2sim.engine.registry import register_stage
 from drive2sim.engine.stage import Stage, StageContext
+from drive2sim.engine.workdir import Workdir
 from drive2sim.sim.renderer import RendererUnavailableError, require_l2
-from drive2sim.stages.commands import LOG_FILE, run_logged
+from drive2sim.stages.commands import CAMERAS_FILE, LOG_FILE, run_logged
 from drive2sim.stages.train.drivestudio import FINAL_CHECKPOINT
 
 STAGE_ID = "render.novel"
@@ -33,6 +34,97 @@ VIDEO_FILE = "novel.mp4"
 TRAJECTORY_FILE = "trajectory.json"
 META_FILE = "novel.json"
 PARAMS_FILE = "params.json"
+
+
+def find_cameras_json(run_dir: Path, record: Optional[RunRecord] = None) -> Path:
+    """Tìm ``cameras.json`` trong thư mục stage ``train.*`` của run.
+
+    Args:
+        run_dir: Thư mục run.
+        record: Bản ghi ``run.json`` nếu nơi gọi đã đọc sẵn.
+
+    Returns:
+        Đường dẫn tới ``cameras.json``.
+
+    Raises:
+        FileNotFoundError: Nếu run không có ``cameras.json``.
+    """
+    loaded = record or files.load(run_dir / "d2s" / "run.json", RunRecord)
+    stages_dir = run_dir / "d2s" / "stages"
+    for stage in loaded.stages:
+        if stage.stage_id.startswith("train."):
+            candidate = stages_dir / stage.stage_id / CAMERAS_FILE
+            if candidate.is_file():
+                return candidate
+    fallback = stages_dir / "train.drivestudio" / CAMERAS_FILE
+    if fallback.is_file():
+        return fallback
+    raise FileNotFoundError(
+        "run này không có cameras.json (train trước khi tool ghi pose camera); "
+        "không dựng được quỹ đạo từ offset"
+    )
+
+
+def validate_novel_params(
+    run_dir: Path, record: RunRecord, workdir: Workdir, params: "NovelParams"
+) -> None:
+    """Kiểm tra tham số ``render.novel`` theo split, ``cameras.json`` và ``workdir``.
+
+    Hàm dùng chung cho route ``POST /api/runs/{run_id}/renders`` (trả 400 trước khi giữ chỗ run)
+    và lệnh ``d2s render novel`` (báo lỗi sớm trước khi sửa ``run.json``).
+
+    Args:
+        run_dir: Thư mục run.
+        record: Bản ghi ``run.json`` của run.
+        workdir: Thư mục làm việc hiện tại.
+        params: Tham số ``NovelParams`` đã kiểm tra kiểu.
+
+    Raises:
+        ValueError: Nếu ``camera`` không thuộc split, ``trajectory_file`` thoát ra ngoài
+            ``workdir``, hoặc ``frames`` nằm ngoài ``0..F-1`` của ``cameras.json``.
+    """
+    if params.camera is not None:
+        split = workdir.load_split(record.scene_id, record.split_id)
+        if params.camera not in split.cameras:
+            allowed = ", ".join(split.cameras)
+            raise ValueError(
+                f"camera {params.camera!r} không thuộc split {record.split_id} ({allowed})"
+            )
+
+    if params.trajectory_file is not None:
+        raw = Path(params.trajectory_file)
+        target = raw.resolve() if raw.is_absolute() else (workdir.root / raw).resolve()
+        root = workdir.root.resolve()
+        if root not in target.parents:
+            raise ValueError(f"file quỹ đạo phải nằm trong workdir: {params.trajectory_file}")
+        if not target.is_file():
+            raise ValueError(f"không tìm thấy file quỹ đạo: {params.trajectory_file}")
+
+    if params.frames is not None:
+        start, end = params.frames
+        if start < 0 or end < start:
+            raise ValueError(f"đoạn khung [{start}, {end}] không hợp lệ: cần 0 <= đầu <= cuối")
+        try:
+            cameras_path = find_cameras_json(run_dir, record)
+        except FileNotFoundError as error:
+            raise ValueError(str(error)) from None
+        try:
+            cam_data = json.loads(cameras_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as error:
+            raise ValueError(f"không đọc được cameras.json: {error}") from None
+        cameras = cam_data.get("cameras") or []
+        entry = None
+        if params.camera is not None:
+            entry = next((c for c in cameras if c.get("name") == params.camera), None)
+        if entry is None and cameras:
+            entry = cameras[0]
+        num_frames = len(entry.get("c2w") or []) if isinstance(entry, dict) else 0
+        if num_frames <= 0:
+            raise ValueError("cameras.json không có pose camera nào")
+        if end >= num_frames:
+            raise ValueError(
+                f"đoạn khung [{start}, {end}] vượt phạm vi khung của run (0..{num_frames - 1})"
+            )
 
 
 def has_local_checkpoint(run_dir: Path, record: RunRecord) -> bool:
@@ -194,6 +286,7 @@ class RenderNovelStage(Stage):
     version: ClassVar[str] = "0.1.0"
     cacheable: ClassVar[bool] = False
     keep_outputs: ClassVar[bool] = True
+    affects_run_status: ClassVar[bool] = False
     uses_lidar: ClassVar[bool] = False
     inputs: ClassVar[dict[str, str]] = {"model": "model"}
     outputs: ClassVar[dict[str, str]] = {"videos": "videos"}

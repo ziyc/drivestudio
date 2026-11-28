@@ -1244,5 +1244,8 @@
   "run.novel.summary.shift_up": "shift up {m} m",
   "run.novel.summary.yaw": "yaw {deg}°",
   "run.novel.summary.pitch": "pitch {deg}°",
-  "run.novel.summary.frames": "{count} frames"
+  "run.novel.summary.frames": "{count} frames",
+  "run.novel.retry": "Render again",
+  "run.novel.last_failed": "Latest novel trajectory render failed: {message}",
+  "run.novel.last_cancelled": "Latest novel trajectory render was cancelled."
 }

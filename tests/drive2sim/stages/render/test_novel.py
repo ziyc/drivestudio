@@ -202,7 +202,10 @@ def test_render_novel_cleans_up_partial_dir_on_failure(
     reset_stage(
         run_dir, "render.novel", REGISTRY, params=NovelParams(render_id=bad_id).model_dump()
     )
-    assert execute_run(run_dir, workdir, REGISTRY).status == "failed"
+    finished = execute_run(run_dir, workdir, REGISTRY)
+    assert finished.status == "succeeded"
+    novel_stage = next(s for s in finished.stages if s.stage_id == "render.novel")
+    assert novel_stage.status == "failed"
 
     stage_dir = run_dir / D2S_DIR / "stages" / "render.novel"
     assert (stage_dir / good_id / VIDEO_FILE).is_file()

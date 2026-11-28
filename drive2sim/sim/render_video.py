@@ -24,41 +24,22 @@ import imageio.v2 as imageio
 import numpy as np
 
 from drive2sim.core import files
-from drive2sim.core.schema import NovelRender, RunRecord, Trajectory
-from drive2sim.engine.run import D2S_DIR, RUN_FILE
+from drive2sim.core.schema import NovelRender, Trajectory
 from drive2sim.engine.workdir import Workdir
 from drive2sim.sim import trajectory as traj_mod
 from drive2sim.sim.renderer import CameraSpec, load_renderer
-from drive2sim.stages.commands import CAMERAS_FILE
-from drive2sim.stages.render.novel import META_FILE, TRAJECTORY_FILE, VIDEO_FILE, NovelParams
+from drive2sim.stages.render.novel import (
+    META_FILE,
+    TRAJECTORY_FILE,
+    VIDEO_FILE,
+    NovelParams,
+    find_cameras_json,
+)
 
 
 def _find_cameras_json(run_dir: Path) -> Path:
-    """Tìm ``cameras.json`` trong thư mục stage ``train.*`` của run.
-
-    Args:
-        run_dir: Thư mục run.
-
-    Returns:
-        Đường dẫn tới ``cameras.json``.
-
-    Raises:
-        FileNotFoundError: Nếu run không có ``cameras.json``.
-    """
-    record = files.load(run_dir / D2S_DIR / RUN_FILE, RunRecord)
-    stages_dir = run_dir / D2S_DIR / "stages"
-    for stage in record.stages:
-        if stage.stage_id.startswith("train."):
-            candidate = stages_dir / stage.stage_id / CAMERAS_FILE
-            if candidate.is_file():
-                return candidate
-    fallback = stages_dir / "train.drivestudio" / CAMERAS_FILE
-    if fallback.is_file():
-        return fallback
-    raise FileNotFoundError(
-        "run này không có cameras.json (train trước khi tool ghi pose camera); "
-        "không dựng được quỹ đạo từ offset"
-    )
+    """Tìm ``cameras.json`` trong thư mục stage ``train.*`` của run (bọc ``find_cameras_json``)."""
+    return find_cameras_json(run_dir)
 
 
 def _apply_camera_overrides(

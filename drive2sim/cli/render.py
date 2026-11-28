@@ -39,6 +39,7 @@ from drive2sim.stages.render.novel import (
     delete_render,
     list_renders,
     require_renderable_run,
+    validate_novel_params,
 )
 
 
@@ -186,10 +187,20 @@ def render_novel(args: argparse.Namespace) -> int:
         frames=frames,
         fps=args.fps,
     )
+    try:
+        validate_novel_params(run_dir, record, workdir, params)
+    except ValueError as error:
+        raise UsageError(str(error)) from None
     reset_stage(run_dir, STAGE_ID, params=params.model_dump())
     finished = execute_run(run_dir, workdir, sink=event_printer(args))
-    if finished.status != "succeeded":
-        emit(args, finished.model_dump(mode="json"), f"run {finished.run_id}: {finished.status}")
+    novel_stage = next((s for s in finished.stages if s.stage_id == STAGE_ID), None)
+    if finished.status != "succeeded" or (novel_stage and novel_stage.status != "succeeded"):
+        detail = (
+            novel_stage.error.message
+            if novel_stage and novel_stage.error
+            else f"stage {STAGE_ID}: {novel_stage.status if novel_stage else finished.status}"
+        )
+        emit(args, finished.model_dump(mode="json"), detail)
         return 1
 
     meta_path = run_dir / D2S_DIR / "stages" / STAGE_ID / render_id / META_FILE

@@ -38,6 +38,7 @@ from drive2sim.stages.render.novel import (
     delete_render,
     list_renders,
     require_renderable_run,
+    validate_novel_params,
 )
 from drive2sim.studio.api.state import state_of
 
@@ -101,8 +102,12 @@ def create_render(run_id: str, body: CreateRenderBody, request: Request) -> dict
     raw_params = dict(body.params)
     raw_params.pop("render_id", None)
     raw_params.pop("name", None)
-    # Kiểm tra trước khi giữ chỗ run để lỗi tham số trả 400 ngay.
-    validated = NovelParams(render_id=render_id, name=body.name, **raw_params)
+    # Kiểm tra trước khi giữ chỗ run để lỗi tham số trả 400 ngay và không sửa run.json.
+    try:
+        validated = NovelParams(render_id=render_id, name=body.name, **raw_params)
+        validate_novel_params(run_dir, record, state.workdir, validated)
+    except ValueError as error:
+        raise HTTPException(400, f"tham số render không hợp lệ: {error}") from None
 
     _claim(request, run_dir, run_id)
     try:
