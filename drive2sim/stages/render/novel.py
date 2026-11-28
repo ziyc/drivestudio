@@ -297,8 +297,9 @@ class RenderNovelStage(Stage):
     ) -> dict[str, Path]:
         """Chạy ``drive2sim.sim.render_video`` trong tiến trình con cho một ``render_id``.
 
-        Nếu tiến trình con lỗi hoặc bị huỷ, xoá thư mục con ``<render_id>/`` đang ghi dở để danh
-        sách render không còn mục hỏng.
+        Log tiến trình con ghi vào ``<output_dir>/<render_id>/log.txt`` để xoá cùng lần render.
+        Nếu tiến trình con lỗi hoặc bị huỷ, chép log sang ``<output_dir>/failed-<render_id>.log``
+        rồi xoá thư mục con ``<render_id>/`` đang ghi dở để danh sách render không còn mục hỏng.
 
         Args:
             ctx: Ngữ cảnh do engine tạo.
@@ -327,9 +328,10 @@ class RenderNovelStage(Stage):
             encoding="utf-8",
         )
         command = build_command(run_dir, ctx.workdir, params_file, render_dir)
+        render_log = render_dir / LOG_FILE
         ctx.progress(0.05, f"đang render quỹ đạo mới ({params.render_id})")
         try:
-            run_logged(command, ctx.output_dir / LOG_FILE, should_stop=ctx.should_stop)
+            run_logged(command, render_log, should_stop=ctx.should_stop)
             for filename in (VIDEO_FILE, TRAJECTORY_FILE, META_FILE):
                 if not (render_dir / filename).is_file():
                     raise RuntimeError(
@@ -338,6 +340,11 @@ class RenderNovelStage(Stage):
             meta = files.load(render_dir / META_FILE, NovelRender)
             ctx.report_peak_vram(int(meta.peak_vram_mb))
         except BaseException:
+            if render_log.is_file():
+                try:
+                    shutil.copy2(render_log, ctx.output_dir / f"failed-{params.render_id}.log")
+                except OSError:
+                    pass
             shutil.rmtree(render_dir, ignore_errors=True)
             raise
         ctx.progress(1.0, f"đã render xong {params.render_id}")

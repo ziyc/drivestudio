@@ -133,6 +133,8 @@ def test_render_novel_keeps_multiple_renders_and_lists_downloads(
 
     def fake_run_logged(command: list[str], log_path: Path, **kwargs: object) -> None:
         out_dir = Path(command[command.index("--out") + 1])
+        assert log_path == out_dir / "log.txt"
+        log_path.write_text("render ok\n", encoding="utf-8")
         params_path = Path(command[command.index("--params") + 1])
         params = json.loads(params_path.read_text(encoding="utf-8"))
         _fake_write_render(out_dir, params["render_id"], params["name"])
@@ -162,7 +164,9 @@ def test_render_novel_keeps_multiple_renders_and_lists_downloads(
 
     stage_dir = run_dir / D2S_DIR / "stages" / "render.novel"
     assert (stage_dir / first_id / VIDEO_FILE).is_file()
+    assert (stage_dir / first_id / "log.txt").is_file()
     assert (stage_dir / second_id / VIDEO_FILE).is_file()
+    assert (stage_dir / second_id / "log.txt").is_file()
 
     downloads = run_downloads(workdir, rec2, run_dir)
     novel_videos = [item for item in downloads if item["stage_id"] == "render.novel"]
@@ -183,10 +187,13 @@ def test_render_novel_cleans_up_partial_dir_on_failure(
         nonlocal calls
         calls += 1
         out_dir = Path(command[command.index("--out") + 1])
+        assert log_path == out_dir / "log.txt"
         params = json.loads(Path(command[command.index("--params") + 1]).read_text())
         if calls == 1:
+            log_path.write_text("ok\n", encoding="utf-8")
             _fake_write_render(out_dir, params["render_id"], params["name"])
             return
+        log_path.write_text("RuntimeError: cuda oom\n", encoding="utf-8")
         (out_dir / f"{VIDEO_FILE}.part").write_bytes(b"partial")
         raise RuntimeError("cuda oom")
 
@@ -209,7 +216,11 @@ def test_render_novel_cleans_up_partial_dir_on_failure(
 
     stage_dir = run_dir / D2S_DIR / "stages" / "render.novel"
     assert (stage_dir / good_id / VIDEO_FILE).is_file()
+    assert (stage_dir / good_id / "log.txt").is_file()
     assert not (stage_dir / bad_id).exists()
+    failed_log = stage_dir / f"failed-{bad_id}.log"
+    assert failed_log.is_file()
+    assert "cuda oom" in failed_log.read_text(encoding="utf-8")
 
 
 def test_render_novel_video_five_frames_on_gpu(tmp_path: Path) -> None:
