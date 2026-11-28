@@ -167,7 +167,7 @@ Studio là giao diện web chạy trên máy đang dùng. Nhóm A–D chỉ cầ
 - Trang Benchmark: chọn một file `benchmarks/<tên>.yaml` trong thư mục làm việc; mỗi nhóm run (track, ô, cảnh, split) là một bảng xếp theo Avg, kèm người thắng và bước đã quyết định (Avg, R2, R3, thời gian train cùng GPU), ngưỡng hoà và nguồn của nó, cảnh báo, và các cột R2, R3, độ sâu, đoạn hỏng, chi phí (CONTRACTS mục 6.5). Chỉ đọc file kết quả của run, không chạy GPU. Studio chưa tạo hay sửa file định nghĩa; viết tay.
 
 **E. Tính năng theo mức của approach** (cần GPU CUDA)
-- L2: đặt quỹ đạo camera mới và render video; đổi mô hình camera khi render.
+- L2: đặt quỹ đạo camera mới và render video; đổi mô hình camera khi render. Bản đầu (ARCHITECTURE mục 2.20): hộp "Render quỹ đạo mới" trên trang run chọn camera nguồn, dời sang phải hoặc lên (mét), xoay ngang hoặc dọc (độ), mô hình camera, góc nhìn, kích thước ảnh, đoạn khung và FPS; video hiện ở tab Video. Quỹ đạo vẽ tay trên bản đồ là việc sau.
 - L3: danh sách actor; ẩn, xoá, thêm actor; sửa quỹ đạo actor trên bản đồ 2D; render lại.
 - L4: bật server gRPC; nối CARLA; xem đồng thời camera dựng lại và camera CARLA; chạy AD stack đơn giản theo vòng kín; xem quỹ đạo của agent và điểm số; phát lại một lượt chạy.
 

@@ -102,6 +102,7 @@ ERROR_CODES: tuple[str, ...] = (
     "forbidden",
     "conflict",
     "blocked",
+    "level_too_low",
     "internal",
     "worker_unavailable",
     "env_missing",
@@ -125,6 +126,7 @@ SCHEMA_VERSIONS: dict[str, str] = {
     "summary": "d2s-summary/0.8",
     "env": "d2s-env/0.3",
     "preview": "d2s-preview/0.2",
+    "trajectory": "d2s-trajectory/0.1",
     "job": "d2s-job/0.1",
     "result": "d2s-result/0.1",
     "benchmark": "d2s-benchmark/0.2",
@@ -1771,6 +1773,114 @@ class BenchmarkResult(VersionedFile):
     groups: list[BenchmarkGroup]
 
 
+# ---------------------------------------------------------------- quỹ đạo L2 (CONTRACTS 8.1)
+
+RenderCameraModel = Literal["opencv_pinhole", "opencv_fisheye", "ftheta"]
+
+
+class TrajectoryCamera(StrictModel):
+    """Thông số camera ảo trong ``trajectory.json`` (CONTRACTS mục 8.1).
+
+    Các trường để trống sẽ lấy theo ``source_camera_id`` (hoặc camera đầu của split) như lúc train.
+
+    Attributes:
+        source_camera_id: Camera nguồn của cảnh dùng để lấy chỉnh màu và bầu trời.
+        model: Mô hình ống kính ảo: ``opencv_pinhole``, ``opencv_fisheye`` hoặc ``ftheta``.
+        width: Chiều rộng ảnh đầu ra, pixel.
+        height: Chiều cao ảnh đầu ra, pixel.
+        fov_deg: Góc nhìn ngang (độ) khi đổi mô hình camera hoặc ghi đè góc nhìn.
+    """
+
+    source_camera_id: Optional[str] = None
+    model: Optional[RenderCameraModel] = None
+    width: Optional[int] = Field(default=None, gt=0)
+    height: Optional[int] = Field(default=None, gt=0)
+    fov_deg: Optional[float] = Field(default=None, gt=0, le=180)
+
+
+class TrajectoryPose(StrictModel):
+    """Một khung và pose camera trong ``trajectory.json`` (CONTRACTS mục 8.1).
+
+    Attributes:
+        frame: Chỉ số khung của run (bắt đầu từ 0).
+        timestamp_us: Mốc thời gian thật của khung (micro giây); bỏ trống khi cảnh dùng mốc giả.
+        T_camera_world: Phép biến đổi cứng từ camera sang hệ ``frame`` của quỹ đạo.
+    """
+
+    frame: int = Field(ge=0)
+    timestamp_us: Optional[int] = None
+    T_camera_world: Transform
+
+
+class Trajectory(VersionedFile):
+    """Schema của ``trajectory.json``: quỹ đạo camera cho render L2 (CONTRACTS mục 8.1).
+
+    Stage ``render.novel`` ghi file này cạnh video đã render; ``d2s render novel --trajectory``
+    đọc lại file cùng định dạng.
+
+    Attributes:
+        frame: Hệ toạ độ của mọi pose trong ``poses`` (ví dụ ``drivestudio_world``); phải khớp
+            ``world_frame`` của renderer.
+        camera: Cấu hình camera ảo.
+        fps: Số khung hình mỗi giây của video đầu ra, dương.
+        poses: Danh sách pose theo thứ tự phát, ít nhất một phần tử.
+    """
+
+    FILE_KIND: ClassVar[str] = "trajectory"
+    frame: str
+    camera: TrajectoryCamera = Field(default_factory=TrajectoryCamera)
+    fps: float = Field(gt=0)
+    poses: list[TrajectoryPose] = Field(min_length=1)
+
+
+class NovelRender(StrictModel):
+    """Schema của ``novel.json``: siêu dữ liệu một lần render quỹ đạo mới (CONTRACTS mục 8.1).
+
+    File này không có ``schema_version``, tương tự ``train_stats.json``. Ghi vào
+    ``d2s/stages/render.novel/<render_id>/novel.json``; CLI ``d2s render list`` và API
+    ``GET /api/runs/{run_id}/renders`` đọc file này.
+
+    Attributes:
+        render_id: Định danh lần render, dạng ``YYYYMMDD-HHMMSS-<4 hex>``.
+        name: Nhãn người dùng đặt; có thể rỗng.
+        created_utc: Thời điểm hoàn tất lần render theo UTC.
+        params: Tham số stage ``render.novel`` đã dùng cho lần render.
+        num_frames: Số khung đã render, lớn hơn 0.
+        width: Chiều rộng ảnh đầu ra, pixel.
+        height: Chiều cao ảnh đầu ra, pixel.
+        model: Mô hình camera đã dùng để render.
+        camera: Camera nguồn đã dùng (``camera_id``).
+        render_ms_mean: Thời gian render trung bình mỗi khung, mili giây.
+        peak_vram_mb: VRAM GPU cao nhất trong lần render, megabyte.
+        synthetic_timeline: ``True`` nếu cảnh chưa có ``timestamps.txt`` nên dùng mốc giả nội bộ.
+        warnings: Các cảnh báo phát sinh trong lần render.
+    """
+
+    render_id: str
+    name: str = ""
+    created_utc: datetime
+    params: dict[str, Any] = {}
+    num_frames: int = Field(ge=1)
+    width: int = Field(gt=0)
+    height: int = Field(gt=0)
+    model: RenderCameraModel
+    camera: Optional[str] = None
+    render_ms_mean: float = Field(ge=0)
+    peak_vram_mb: int = Field(ge=0)
+    synthetic_timeline: bool = False
+    warnings: list[str] = []
+
+    @field_validator("render_id")
+    @classmethod
+    def _validate_render_id(cls, value: str) -> str:
+        """Kiểm tra ``render_id`` đúng định dạng ``YYYYMMDD-HHMMSS-<4 hex>``.
+
+        Raises:
+            ValueError: Nếu sai định dạng.
+        """
+        return identifiers.check_render_id(value)
+
+
 # Tra lớp schema theo loại file trong schema_version, dùng bởi files.load_any.
 MODELS_BY_KIND: dict[str, type] = {
     "manifest": Manifest,
@@ -1782,6 +1892,7 @@ MODELS_BY_KIND: dict[str, type] = {
     "summary": Summary,
     "env": EnvRecord,
     "preview": Preview,
+    "trajectory": Trajectory,
     "job": JobSpec,
     "result": JobResult,
     "benchmark": BenchmarkFile,

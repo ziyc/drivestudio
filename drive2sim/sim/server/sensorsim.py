@@ -39,6 +39,8 @@ from pathlib import Path
 
 import numpy as np
 
+from drive2sim.core.pose import matrix_to_quat, quat_to_matrix
+
 DEFAULT_CARLA_ROOT = Path.home() / "opt" / "carla" / "Carla-1.0-Linux-Shipping"
 NUREC_EXAMPLES = Path("PythonAPI") / "examples" / "nvidia" / "nurec"
 CAMERAS_FILE = "drive2sim_cameras.json"
@@ -61,35 +63,6 @@ def load_protos(carla_root: Path) -> tuple[object, object, object]:
     import nre.grpc.protos.sensorsim_pb2_grpc as sensorsim_pb2_grpc
 
     return common_pb2, sensorsim_pb2, sensorsim_pb2_grpc
-
-
-def quat_to_matrix(w: float, x: float, y: float, z: float) -> np.ndarray:
-    """Ma trận quay của quaternion (w, x, y, z), tự chuẩn hoá."""
-    n = np.sqrt(w * w + x * x + y * y + z * z) or 1.0
-    w, x, y, z = w / n, x / n, y / n, z / n
-    return np.array(
-        [
-            [1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)],
-            [2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)],
-            [2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)],
-        ]
-    )
-
-
-def matrix_to_quat(r: np.ndarray) -> tuple[float, float, float, float]:
-    """(w, x, y, z) của ma trận quay."""
-    t = np.trace(r)
-    if t > 0:
-        s = np.sqrt(t + 1.0) * 2
-        return 0.25 * s, (r[2, 1] - r[1, 2]) / s, (r[0, 2] - r[2, 0]) / s, (r[1, 0] - r[0, 1]) / s
-    i = int(np.argmax(np.diag(r)))
-    j, k = (i + 1) % 3, (i + 2) % 3
-    s = np.sqrt(1.0 + r[i, i] - r[j, j] - r[k, k]) * 2
-    q = [0.0, 0.0, 0.0]
-    q[i] = 0.25 * s
-    q[j] = (r[j, i] + r[i, j]) / s
-    q[k] = (r[k, i] + r[i, k]) / s
-    return (r[k, j] - r[j, k]) / s, q[0], q[1], q[2]
 
 
 def pose_to_matrix(pose: object) -> np.ndarray:
