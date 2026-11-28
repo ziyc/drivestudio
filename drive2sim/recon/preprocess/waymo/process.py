@@ -144,8 +144,8 @@ class WaymoProcessor(object):
         pathname = self.tfrecord_pathnames[file_idx]
         dataset = tf.data.TFRecordDataset(pathname, compression_type="")
         num_frames = sum(1 for _ in dataset)
-        # drive2sim: thu thập frame để ghi timestamps.txt nếu cần
-        frames_for_ts = []
+        # drive2sim: chỉ giữ mốc thời gian (số nguyên µs), không giữ cả Frame trong RAM
+        timestamps_us = []
         for frame_idx, data in enumerate(
             tqdm(dataset, desc=f"File {file_idx}", total=num_frames, dynamic_ncols=True)
         ):
@@ -157,7 +157,7 @@ class WaymoProcessor(object):
             ):
                 continue
             if "timestamps" in self.process_keys:
-                frames_for_ts.append(frame)
+                timestamps_us.append(int(frame.timestamp_micros))
             if "images" in self.process_keys:
                 self.save_image(frame, file_idx, frame_idx)
             if "calib" in self.process_keys:
@@ -176,7 +176,7 @@ class WaymoProcessor(object):
         if "timestamps" in self.process_keys:
             write_timestamps(
                 f"{self.save_dir}/{str(file_idx).zfill(3)}/timestamps.txt",
-                frame_timestamps_us(frames_for_ts, self.selected_waymo_locations),
+                frame_timestamps_us(timestamps_us),
             )
         if "objects" in self.process_keys:
             instances_info, frame_instances = self.save_objects(dataset)

@@ -11,7 +11,7 @@ từng dataset (``nuscenes-devkit``, ``waymo-open-dataset``, ``av2``, ``pandaset
 from collections.abc import Iterable, Sequence
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Optional, Union
+from typing import Union
 
 _EPOCH_UTC = datetime(1970, 1, 1, tzinfo=timezone.utc)
 
@@ -42,19 +42,13 @@ def nuscenes_frame_timestamps_us(
     return result
 
 
-def waymo_frame_timestamps_us(
-    frames: Iterable[object], selected_locations: Optional[Sequence[str]] = None
-) -> list[int]:
-    """Mốc thời gian khung (µs) của Waymo từ ``frame.timestamp_micros`` theo đúng bộ lọc vị trí."""
-    result: list[int] = []
-    for frame in frames:
-        if (
-            selected_locations is not None
-            and frame.context.stats.location not in selected_locations
-        ):
-            continue
-        result.append(int(frame.timestamp_micros))
-    return result
+def waymo_frame_timestamps_us(timestamps_us: Iterable[int]) -> list[int]:
+    """Chuẩn hoá danh sách mốc thời gian khung (µs) đã trích từ ``frame.timestamp_micros``.
+
+    Converter Waymo lọc location và chỉ giữ ``int(frame.timestamp_micros)`` trong vòng lặp thay vì
+    giữ nguyên cả đối tượng ``Frame`` trong RAM (mỗi Frame chứa ảnh và range image).
+    """
+    return [int(ts) for ts in timestamps_us]
 
 
 def argoverse_frame_timestamps_us(data_items: Iterable[object]) -> list[int]:

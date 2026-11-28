@@ -43,30 +43,10 @@ def test_nuscenes_timestamps_keyframes_and_interpolated() -> None:
     assert all(b - a == 100_000 for a, b in zip(interp, interp[1:]))
 
 
-def test_waymo_timestamps_us_with_location_filter() -> None:
-    frames = [
-        SimpleNamespace(
-            timestamp_micros=1_500_000_000_000_000,
-            context=SimpleNamespace(stats=SimpleNamespace(location="location_sf")),
-        ),
-        SimpleNamespace(
-            timestamp_micros=1_500_000_000_100_000,
-            context=SimpleNamespace(stats=SimpleNamespace(location="location_phx")),
-        ),
-        SimpleNamespace(
-            timestamp_micros=1_500_000_000_200_000,
-            context=SimpleNamespace(stats=SimpleNamespace(location="location_sf")),
-        ),
-    ]
-    assert waymo_frame_timestamps_us(frames) == [
-        1_500_000_000_000_000,
-        1_500_000_000_100_000,
-        1_500_000_000_200_000,
-    ]
-    assert waymo_frame_timestamps_us(frames, selected_locations=["location_sf"]) == [
-        1_500_000_000_000_000,
-        1_500_000_000_200_000,
-    ]
+def test_waymo_timestamps_us_from_integers() -> None:
+    raw = [1_500_000_000_000_000, 1_500_000_000_100_000, 1_500_000_000_200_000]
+    assert waymo_frame_timestamps_us(raw) == raw
+    assert waymo_frame_timestamps_us([]) == []
 
 
 def test_argoverse_timestamps_us_rounds_nanoseconds() -> None:
