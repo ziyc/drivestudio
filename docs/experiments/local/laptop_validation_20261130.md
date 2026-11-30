@@ -29,7 +29,8 @@ test của mỗi camera. Khung 0 thuộc tập train nên được loại khỏi
 Dùng renderer và công thức trong `drive2sim/scripts/fisheye_angle_bands.py`. Script hiện
 lấy `range(0, frames, stride)`, nên lần đo này thay riêng vòng lặp đó trong bộ nhớ bằng
 các frame của `split.test` cho camera đang đo. Không sửa mã sản phẩm hoặc checkpoint.
-Các file JSON đi kèm giữ số đo chưa làm tròn. Trường `max_angle: null` do script đọc
+Các file JSON đi kèm giữ số đo chưa làm tròn. Đã đo lại sau bản sửa viewer
+giữ màu trời tới sau ghép và Affine; các số trong bảng là kết quả sau sửa. Trường `max_angle: null` do script đọc
 tham số trực tiếp ở stage, không phản ánh ngưỡng được kế thừa; không dùng trường này
 để suy ra run không có vùng che góc.
 
@@ -37,19 +38,19 @@ tham số trực tiếp ở stage, không phản ánh ngưỡng được kế th
 
 | Dải góc | Camera 02, 83° | Camera 02, 88° | Camera 03, 83° | Camera 03, 88° |
 |---|---:|---:|---:|---:|
-| 0–60° | 24,11 | 23,94 | 22,90 | 22,79 |
-| 60–75° | 24,29 | 23,88 | 22,10 | 22,18 |
-| 75–80° | 23,94 | 23,40 | 25,09 | 25,26 |
-| 80–83° | 21,45 | 21,42 | 25,17 | 25,60 |
-| 83–86° | 18,90 | 19,98 | 22,50 | 26,63 |
-| 86–88° | 18,11 | 21,61 | 19,57 | 25,71 |
-| 88–90° | 16,75 | 20,19 | 17,89 | 22,62 |
-| 90–93° | 13,86 | 15,01 | 14,81 | 16,80 |
-| 93–96° | 11,97 | 12,69 | 13,04 | 14,75 |
+| 0–60° | 24,09 | 23,91 | 23,04 | 23,02 |
+| 60–75° | 24,32 | 23,96 | 23,07 | 22,90 |
+| 75–80° | 24,01 | 23,56 | 25,99 | 25,94 |
+| 80–83° | 21,73 | 21,54 | 25,79 | 26,07 |
+| 83–86° | 18,60 | 20,11 | 21,04 | 27,43 |
+| 86–88° | 17,24 | 21,70 | 18,32 | 26,46 |
+| 88–90° | 15,78 | 19,78 | 16,68 | 22,28 |
+| 90–93° | 13,00 | 14,14 | 13,85 | 15,85 |
+| 93–96° | 11,66 | 12,28 | 12,64 | 14,39 |
 
-Ở phần giữa 0–60°, run 88° thấp hơn 0,17 và 0,11 dB. Các vùng 60–83° thay đổi trái chiều,
-từ −0,54 đến +0,42 dB. Phần mép 83–88° tốt hơn ở cả hai camera: tăng 1,09–3,50 dB ở
-camera 02 và 4,13–6,14 dB ở camera 03. Như vậy điểm tổng giảm của run 88° không đồng nghĩa
+Ở phần giữa 0–60°, run 88° thấp hơn 0,18 và 0,02 dB. Các vùng 60–83° thay đổi trái chiều,
+từ −0,45 đến +0,28 dB. Phần mép 83–88° tốt hơn ở cả hai camera: tăng 1,51–4,46 dB ở
+camera 02 và 6,39–8,14 dB ở camera 03. Như vậy điểm tổng giảm của run 88° không đồng nghĩa
 toàn bộ ảnh kém đi: phần giữa giảm nhẹ, phần mép tốt hơn và tập pixel chấm tổng đã mở rộng.
 
 Đây là đối chiếu hai checkpoint có sẵn, mỗi cấu hình chỉ một lần chạy; chưa phải thí nghiệm

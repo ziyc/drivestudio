@@ -101,11 +101,11 @@ tuan:
     cong_viec:
       - {id: BENCHMARK-TOOL, viec: "Dựng bộ đo và bảng benchmark", ghi_chu: "Đã tổng hợp được kết quả; chưa đánh giá đầy đủ ảnh khi đổi làn và vệt vật động còn sót trong nền", trang_thai: dang-lam}
       - {id: BENCHMARK-CHAY, viec: "Chạy benchmark theo ma trận", ghi_chu: "Ba đợt chạy, 16 bộ kết quả; còn thiếu cấu hình và chạy lặp", trang_thai: dang-lam}
-      - {id: EXP-FISHEYE, viec: "Làm rõ kết quả pinhole và fisheye", ghi_chu: "Đã kiểm lỗi mép ảnh 3DGEER và đo cùng dải góc trên 11 khung test mỗi camera; mép 86–88° tăng 3,50 và 6,14 dB, phần giữa giảm nhẹ", trang_thai: xong}
+      - {id: EXP-FISHEYE, viec: "Làm rõ kết quả pinhole và fisheye", ghi_chu: "Đã kiểm lỗi mép ảnh 3DGEER và đo cùng dải góc trên 11 khung test mỗi camera; mép 86–88° tăng 4,46 và 8,14 dB, phần giữa giảm nhẹ", trang_thai: xong}
       - {id: DATA-PHENIKAA, viec: "Đánh giá PHENIKAA cho dựng cảnh", ghi_chu: "Ba chuỗi đã nạp, có ID và vùng che; XSIM vào huấn luyện nhưng chưa xong", trang_thai: dang-lam}
-      - {id: INSTANT-NUREC, viec: "Đánh giá Instant NuRec bằng bộ đo chung", ghi_chu: "Chấm lại 13 lần chạy, thêm tối ưu tiếp; chưa loại ảnh đánh giá khỏi đầu vào của các kết quả cũ", trang_thai: dang-lam}
+      - {id: INSTANT-NUREC, viec: "Đánh giá Instant NuRec bằng bộ đo chung", ghi_chu: "Đã chặn ảnh test khỏi context cho lần chạy mới; 13 kết quả cũ và tối ưu tiếp vẫn cần dựng lại để đánh giá công bằng", trang_thai: dang-lam}
       - {id: SPLATAD, viec: "Đưa SplatAD/IDsplat vào công cụ", ghi_chu: "Chưa có kết quả hoàn tất mới", trang_thai: dang-lam}
-      - {id: REPORT-CHUNG, viec: "Dựng báo cáo kỹ thuật chung (khung 3 phần, 17 chương)", ghi_chu: "Chưa có kết quả hoàn tất mới", trang_thai: dang-lam}
+      - {id: REPORT-CHUNG, viec: "Dựng báo cáo kỹ thuật chung (khung 3 phần, 17 chương)", ghi_chu: "Đã bổ sung quy trình đánh giá và 5 chương tổng hợp theo số liệu thật; các chương phương pháp còn là bản thảo", trang_thai: dang-lam}
       - {id: CARLA-KHA-THI, viec: "Đưa cảnh tái dựng vào CARLA", ghi_chu: "Chạy hết 11.615 khung, 348 vật có va chạm; chưa ghép vật vào ảnh và mô phỏng LiDAR", trang_thai: dang-lam}
       - {id: DANH-GIA-HOLDOUT, viec: "Đánh giá trên đoạn đường giữ lại liền mạch", ghi_chu: "Đã đánh giá ảnh từ camera mới và vùng nối; chưa thử riêng đoạn đường giữ lại", trang_thai: dang-lam}
       - {id: PORT-BEZIERGS, viec: "Đối chiếu BezierGS trong drive2sim với bản gốc", ghi_chu: "Trong công cụ đạt 27,76 dB, kém bản gốc khoảng 2,2 dB", trang_thai: xong}

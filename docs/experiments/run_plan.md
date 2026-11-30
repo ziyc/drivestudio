@@ -345,7 +345,7 @@ protocol 0.3. Artifact đầy đủ đã tải về máy ngày 28/11/2026, gồm
 
 So với `146b`, PSNR tổng thấp hơn 0,24 dB nhưng tập pixel khác nhau: `82bc` chấm thêm vành
 83–88°. **Bổ sung 30/11/2026:** đã đo cùng dải góc trên 11 khung test có ảnh gốc mỗi camera:
-phần giữa 0–60° giảm 0,17 / 0,11 dB; vành 86–88° tăng 3,50 / 6,14 dB trên `image_02` /
+phần giữa 0–60° giảm 0,18 / 0,02 dB; vành 86–88° tăng 4,46 / 8,14 dB trên `image_02` /
 `image_03`. Đây là một phần tập test, không phải toàn bộ tập đánh giá hoặc phép thử chỉ
 thay ngưỡng góc. Xem [bảng đo và điều kiện](local/laptop_validation_20261130.md).
 

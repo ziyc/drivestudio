@@ -2,16 +2,97 @@
 
 \section{Tổng hợp kết quả}
 
-Hướng làm: gom kết quả của 4 approach về cùng một bảng theo protocol ở chương 4.
+Phần này tổng hợp các kết quả đã xác minh đến ngày 30/11/2026 từ báo cáo tuần 04.
+Nhóm phân biệt dựng từng cảnh, dựng quãng đường dài và dựng tức thì bằng mạng đã học sẵn.
+Mỗi cấu hình mới có một lần chạy; chênh lệch nhỏ chưa chứng minh được tính ổn định.
 
 \section{So sánh theo track}
 
-Hướng làm: so sánh pinhole và fisheye, nêu nguyên nhân khác biệt.
+\subsection{Dựng từng cảnh}
+
+Trên đoạn cao tốc Waymo số 83, nhóm dùng 198 khung, khoảng 575 m, năm camera thường,
+nửa độ phân giải, 30.000 bước và RTX 4090. OmniRe dùng LiDAR và hộp bao 3D; PVG và
+DeformableGS trong phép so không dùng hộp bao. Vì đầu vào khác nhau, kết quả chưa
+tách riêng đóng góp của thuật toán và thông tin giám sát.
+
+\begin{table}[H]
+\centering
+\caption{Kết quả trên cảnh cao tốc Waymo}
+\begin{tabularx}{\linewidth}{X r X}
+\toprule
+Cấu hình & PSNR (dB) & Nhận xét \\
+\midrule
+OmniRe + FastGS & 25,92 & Tốt hơn ở vùng xe; cần hộp bao. \\
+PVG & 24,01 & Lựa chọn khi không có hộp bao. \\
+DeformableGS & 24,04 & Gần ngang PVG về PSNR, chi phí cao hơn trong phép thử. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Trên KITTI-360 chuỗi 0003, nhóm sửa lỗi 3DGEER bỏ trống mép trên và mép phải ảnh.
+Phép so dùng 200 khung, khoảng 115 m, một camera thường và hai mắt cá để train;
+camera thường còn lại dành cho đánh giá góc nhìn mới. Cùng FastGS, 30.000 bước và
+RTX 4090, 3DGEER sau sửa đạt 25,37 dB trên camera thường đã train, so với 25,04 dB
+của 3DGUT. Trên mắt cá, nhóm vẫn ưu tiên 3DGUT theo kết quả hiện có.
+
+Phép đo bổ sung hai checkpoint mắt cá tuần 03 dùng cùng 11 khung test có ảnh gốc cho
+mỗi camera. Khi so giới hạn 88 độ với 83 độ, phần giữa 0--60 độ giảm 0,18 và 0,02 dB,
+còn vành 86--88 độ tăng 4,46 và 8,14 dB trên hai camera. Đây là một phần tập test,
+chưa có lần chạy đối chứng chỉ thay ngưỡng góc.
+
+\subsection{Quãng đường dài}
+
+Trên KITTI-360 chuỗi 0003, OmniRe + 3DGEER + FastGS dựng được 864 khung, khoảng
+1,29 km, nhưng chỉ đạt 20,74 dB và làm mất xe đỗ. Trên cùng phần đường 320 khung đầu,
+nhóm thử chia thành hai đoạn 176 khung, có 32 khung chồng lặp. Các phép thử dùng RTX 4090.
+
+\begin{table}[H]
+\centering
+\caption{Dựng một khối và chia đoạn trên phần đường 320 khung}
+\begin{tabularx}{\linewidth}{X r r}
+\toprule
+Cách dựng & PSNR (dB) & Tổng thời gian train \\
+\midrule
+Một khối, 30.000 bước & 25,03 & 54,4 phút \\
+Hai đoạn, mỗi đoạn 30.000 bước & 25,74 & 99,5 phút \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Điểm tăng đi cùng ngân sách train tăng khoảng 1,8 lần. Nhóm mới tổng hợp điểm, chưa
+ghép các đoạn thành một cảnh liên tục. MCGS-SLAM chạy được nhưng sai số đường đi còn
+lớn, khoảng 21 m trên KITTI-360 và 78 m trên cảnh cao tốc; chưa đủ cơ sở dùng làm nguồn pose.
+
+\subsection{Dựng tức thì}
+
+Instant NuRec dùng mạng đã học sẵn, khác với tối ưu từng cảnh của OmniRe. Sau khi chấm
+cả vùng hợp lệ mô hình bỏ trống, ba trường hợp trong báo cáo tuần 04 đạt 9,27--10,17 dB.
+Tối ưu tiếp nâng lên 13,46--16,04 dB, nhưng không còn thuần dựng tức thì.
+Ảnh đánh giá đã xuất hiện trong context của kết quả cũ, nên chưa dùng các số này để
+xếp hạng khả năng dựng ảnh chưa thấy với các phương pháp khác.
 
 \section{So sánh theo tiêu chí}
 
-Hướng làm: so sánh theo cost, quality, robustness và compatibility.
+Chất lượng ảnh cần được đọc cùng yêu cầu đầu vào, chi phí và khả năng giữ cấu trúc vật thể.
+
+\begin{table}[H]
+\centering
+\caption{Lựa chọn có điều kiện từ kết quả hiện có}
+\begin{tabularx}{\linewidth}{p{3.4cm} X X}
+\toprule
+Trường hợp & Lựa chọn hiện tại & Giới hạn \\
+\midrule
+Camera thường, có LiDAR và hộp bao & OmniRe + 3DGS + FastGS & Cần thông tin giám sát. \\
+Không có hộp bao & PVG + 3DGS & Chưa tách từng xe để chỉnh sửa. \\
+Ưu tiên camera mắt cá & OmniRe + 3DGUT + FastGS & Giới hạn góc hợp lệ riêng cho từng camera. \\
+Dựng tức thì & NuRec để thử nghiệm & Cần chạy lại với context chỉ gồm ảnh train. \\
+Camera và LiDAR đồng thời & XSIM chưa đủ kết quả & Hai lần T4 hết bộ nhớ trước khi hoàn tất. \\
+\bottomrule
+\end{tabularx}
+\end{table}
 
 \section{Kết luận so sánh}
 
-Hướng làm: nêu approach phù hợp với từng track, kèm bằng chứng.
+Nhóm chưa chọn một phương pháp tốt nhất cho mọi trường hợp. OmniRe là phương án tham
+chiếu khi có LiDAR và hộp bao; 3DGUT là lựa chọn hiện tại cho mắt cá. Cảnh dài, NuRec và
+XSIM còn giới hạn cần xử lý trước khi chốt bảng so sánh cuối kỳ.
