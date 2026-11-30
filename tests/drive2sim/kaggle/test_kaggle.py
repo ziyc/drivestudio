@@ -899,3 +899,32 @@ def test_pull_keeps_a_push_made_while_downloading(
     assert state.attempt == 2 and state.kernel == pushed[0].kernel
     assert state.kernels == [first.kernel, pushed[0].kernel]
     assert state.pulled_utc is None  # lần đẩy mới chưa được tải
+
+
+def _cell_sources(notebook: dict) -> str:
+    return "\n".join("".join(cell["source"]) for cell in notebook["cells"])
+
+
+def test_notebook_runs_pytest_only_when_asked() -> None:
+    """``--pytest`` thêm lần chạy pytest trên GPU (như ``make test-gpu``) sau run, không dừng run.
+
+    Log đầy đủ ghi vào ``d2s/pytest_gpu.log`` của từng run và nằm trong kết quả nhỏ của log, nên
+    ``d2s kaggle pull --light`` mang về được.
+    """
+    default = json.loads(executor.build_notebook({RUN_ID: {}}, "c0ffee", "https://x/r.git", "b"))
+    asked = json.loads(
+        executor.build_notebook({RUN_ID: {}}, "c0ffee", "https://x/r.git", "b", pytest=True)
+    )
+    assert 'if [ "0" != "1" ]' in _cell_sources(default)
+    assert 'if [ "1" != "1" ]' in _cell_sources(asked)
+    assert "-m pytest" in _cell_sources(asked)
+    assert '"pytest_gpu.log"' in "".join(asked["cells"][-1]["source"])  # mẫu file kết quả nhỏ
+
+
+def test_push_passes_pytest_flag_to_notebook(
+    setup: tuple[Workdir, FakeKaggle], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("D2S_KAGGLE_SMPL_DATASET", "alice/smpl-model")
+    workdir, fake = setup
+    state = executor.push_runs(workdir, [RUN_ID], client=fake, pytest=True)[0]
+    assert 'if [ "1" != "1" ]' in _cell_sources(fake.kernels[state.kernel]["notebook"])
