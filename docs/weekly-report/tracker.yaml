@@ -99,23 +99,23 @@ tuan:
       - {id: INSTANT-NUREC, viec: "Chạy Instant NuRec qua bộ đo chung (track C, feed-forward)", ket_qua: "Kết quả track C so được với phương pháp khác; trả lời 4 câu hỏi về NuRec ở mục 8 tuần 03"}
       - {id: SPLATAD, viec: "Đưa BezierGS, SplatAD vào công cụ nếu còn thời gian"}
     cong_viec:
-      - {id: BENCHMARK-TOOL, viec: "Dựng bộ đo và bảng benchmark", ghi_chu: "Đã có bộ đo và bảng kết quả; còn thiếu phép đo lệch làn đầy đủ và dấu vết vật động trong nền", trang_thai: dang-lam}
+      - {id: BENCHMARK-TOOL, viec: "Dựng bộ đo và bảng benchmark", ghi_chu: "Đã tổng hợp được kết quả; chưa đánh giá đầy đủ ảnh khi đổi làn và vệt vật động còn sót trong nền", trang_thai: dang-lam}
       - {id: BENCHMARK-CHAY, viec: "Chạy benchmark theo ma trận", ghi_chu: "Ba đợt chạy, 16 bộ kết quả; còn thiếu cấu hình và chạy lặp", trang_thai: dang-lam}
-      - {id: EXP-FISHEYE, viec: "Làm rõ kết quả pinhole và fisheye", ghi_chu: "Đã sửa lỗi mép ảnh 3DGEER và so theo camera; chưa đo lại tuần 03 theo cùng dải góc", trang_thai: dang-lam}
+      - {id: EXP-FISHEYE, viec: "Làm rõ kết quả pinhole và fisheye", ghi_chu: "Đã kiểm lỗi mép ảnh 3DGEER và đo cùng dải góc trên 11 khung test mỗi camera; mép 86–88° tăng 3,50 và 6,14 dB, phần giữa giảm nhẹ", trang_thai: xong}
       - {id: DATA-PHENIKAA, viec: "Đánh giá PHENIKAA cho dựng cảnh", ghi_chu: "Ba chuỗi đã nạp, có ID và vùng che; XSIM vào huấn luyện nhưng chưa xong", trang_thai: dang-lam}
       - {id: INSTANT-NUREC, viec: "Đánh giá Instant NuRec bằng bộ đo chung", ghi_chu: "Chấm lại 13 lần chạy, thêm tối ưu tiếp; chưa loại ảnh đánh giá khỏi đầu vào của các kết quả cũ", trang_thai: dang-lam}
       - {id: SPLATAD, viec: "Đưa SplatAD/IDsplat vào công cụ", ghi_chu: "Chưa có kết quả hoàn tất mới", trang_thai: dang-lam}
       - {id: REPORT-CHUNG, viec: "Dựng báo cáo kỹ thuật chung (khung 3 phần, 17 chương)", ghi_chu: "Chưa có kết quả hoàn tất mới", trang_thai: dang-lam}
       - {id: CARLA-KHA-THI, viec: "Đưa cảnh tái dựng vào CARLA", ghi_chu: "Chạy hết 11.615 khung, 348 vật có va chạm; chưa ghép vật vào ảnh và mô phỏng LiDAR", trang_thai: dang-lam}
-      - {id: DANH-GIA-HOLDOUT, viec: "Đánh giá trên đoạn đường giữ lại liền mạch", ghi_chu: "Đã đo camera mới và vùng nối; chưa thử riêng đoạn giữ lại liền mạch", trang_thai: dang-lam}
+      - {id: DANH-GIA-HOLDOUT, viec: "Đánh giá trên đoạn đường giữ lại liền mạch", ghi_chu: "Đã đánh giá ảnh từ camera mới và vùng nối; chưa thử riêng đoạn đường giữ lại", trang_thai: dang-lam}
       - {id: PORT-BEZIERGS, viec: "Đối chiếu BezierGS trong drive2sim với bản gốc", ghi_chu: "Trong công cụ đạt 27,76 dB, kém bản gốc khoảng 2,2 dB", trang_thai: xong}
       - {id: MCGS-TOOL, viec: "Đưa MCGS-SLAM vào luồng chạy và chấm của tool", ghi_chu: "Chạy được trên KITTI-360 và Waymo, chất lượng chưa đủ dùng", trang_thai: xong}
       - {id: MASK-THEO-RUN, viec: "Tạo và giữ vùng che thân xe theo lần chạy", ghi_chu: "Tạo, tẩy và lưu vùng che riêng cho mỗi lần chạy", trang_thai: xong}
-      - {id: XSIM, viec: "Tích hợp và thử XSIM cho camera và LiDAR", ghi_chu: "Hai lần T4 hết bộ nhớ quanh bước 7.000 và 7.800; chưa có điểm cuối", trang_thai: dang-lam}
-      - {id: RENDER-CAMERA-MOI, viec: "Dựng ảnh từ camera mới: OmniRe, Street GS", ghi_chu: "Đã đối chiếu GPU và xuất video lệch phải 2 m, đủ 191 khung", trang_thai: xong}
-      - {id: VIEWER-QUY-DAO, viec: "Phát lại quỹ đạo đã xuất trong trình xem 3D", ghi_chu: "Đã kiểm dữ liệu mẫu; còn đối chiếu trên cảnh thật", trang_thai: dang-lam}
+      - {id: XSIM, viec: "Tích hợp và thử XSIM cho camera và LiDAR", ghi_chu: "Hai lần chạy T4 hết bộ nhớ quanh bước 7.000 và 7.800; chưa huấn luyện và đánh giá xong", trang_thai: dang-lam}
+      - {id: RENDER-CAMERA-MOI, viec: "Dựng ảnh từ camera mới: OmniRe, Street GS", ghi_chu: "Đã kiểm tra trên GPU; xuất video dịch camera sang phải 2 m, đủ 191 khung", trang_thai: xong}
+      - {id: VIEWER-QUY-DAO, viec: "Phát lại quỹ đạo đã xuất trong trình xem 3D", ghi_chu: "Đã chọn, phát và chuyển khung trên cảnh thật; pose camera tại 3 khung khớp quỹ đạo, chưa so chất lượng ảnh", trang_thai: xong}
       - {id: STUDY-DO-NHAY, viec: "Đánh giá khả năng mở rộng và độ nhạy camera", ghi_chu: "Công cụ đã có; chưa chạy huấn luyện đối chứng", trang_thai: dang-lam}
-      - {id: BENCHMARK-CHUNK, viec: "Thử cảnh dài và chia đoạn", ghi_chu: "Dựng được 1,29 km; chia đoạn tăng điểm nhưng khác ngân sách, chưa ghép cảnh", trang_thai: dang-lam}
+      - {id: BENCHMARK-CHUNK, viec: "Thử cảnh dài và chia đoạn", ghi_chu: "Dựng được 1,29 km; chia đoạn tăng điểm nhưng tốn thêm thời gian, chưa ghép thành cảnh liên tục", trang_thai: dang-lam}
       - {id: TOOL-PHAN-PHOI, viec: "Hoàn thiện cài đặt, quản lý dữ liệu và lấy kết quả", ghi_chu: "Có bộ cài và lấy kết quả; thử Ubuntu, Windows 10, chưa thử macOS", trang_thai: xong}
 
   - so: 5

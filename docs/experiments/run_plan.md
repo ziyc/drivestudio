@@ -344,8 +344,10 @@ protocol 0.3. Artifact đầy đủ đã tải về máy ngày 28/11/2026, gồm
 | `82bc` | 22,84 | 0,763 | 0,223 | 23,27 / 22,41 | 22,71 / 22,71 | 266.003 | 1 giờ 59 phút (7146,802 s) | 3,0 GiB | 12,1 |
 
 So với `146b`, PSNR tổng thấp hơn 0,24 dB nhưng tập pixel khác nhau: `82bc` chấm thêm vành
-83–88°. Chưa thể kết luận chất lượng trên cùng vùng ảnh tăng hay giảm nếu chưa đo lại cùng
-mask hoặc cùng dải góc. Xem thêm báo cáo tuần 03, mục run đầy đủ với vùng che 88°.
+83–88°. **Bổ sung 30/11/2026:** đã đo cùng dải góc trên 11 khung test có ảnh gốc mỗi camera:
+phần giữa 0–60° giảm 0,17 / 0,11 dB; vành 86–88° tăng 3,50 / 6,14 dB trên `image_02` /
+`image_03`. Đây là một phần tập test, không phải toàn bộ tập đánh giá hoặc phép thử chỉ
+thay ngưỡng góc. Xem [bảng đo và điều kiện](local/laptop_validation_20261130.md).
 
 ### Benchmark tuần 04, đợt 2 (27/11/2026, vast.ai RTX 4090, 30.000 bước)
 
