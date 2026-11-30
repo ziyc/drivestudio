@@ -119,6 +119,25 @@ export interface Video {
   ready?: boolean;
 }
 
+/** Một lần render quỹ đạo mới (L2) từ ``GET /api/runs/{run_id}/renders``. */
+export interface NovelRenderItem {
+  render_id: string;
+  name: string;
+  created_utc: string;
+  params: Record<string, unknown>;
+  num_frames: number;
+  width: number;
+  height: number;
+  model: "opencv_pinhole" | "opencv_fisheye" | "ftheta";
+  camera: string | null;
+  render_ms_mean: number;
+  peak_vram_mb: number;
+  synthetic_timeline: boolean;
+  warnings: string[];
+  video_url: string;
+  trajectory_url: string;
+}
+
 /** Khung của một camera trong khung ghép của video đánh giá (pixel của khung ghép). */
 export interface VideoTile {
   name: string;
@@ -238,6 +257,7 @@ export interface SourceReport {
   errors: string[];
   missing_sweeps: string[];
   candidates: { path: string; dataset: string; relation: "child" | "parent" }[];
+  suggested_args: string[];
 }
 
 export interface CacheEntry {

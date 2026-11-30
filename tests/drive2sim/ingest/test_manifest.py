@@ -44,8 +44,9 @@ def manifest_with(
 def test_current_output_version_by_converter() -> None:
     assert KITTI360_OUTPUT_VERSION == 3  # manifest có góc dùng được của camera mắt cá
     assert current_output_version(kitti360.CONVERTER) == KITTI360_OUTPUT_VERSION
-    assert current_output_version("drivestudio.nuscenes") == DRIVESTUDIO_OUTPUT_VERSION
-    assert current_output_version("drivestudio.kitti") == DRIVESTUDIO_OUTPUT_VERSION
+    assert current_output_version("drivestudio.nuscenes") == DRIVESTUDIO_OUTPUT_VERSION["nuscenes"]
+    assert current_output_version("drivestudio.kitti") == DRIVESTUDIO_OUTPUT_VERSION["kitti"]
+    assert current_output_version("drivestudio.physicalai") == 1
     assert current_output_version("custom") is None
 
 
@@ -57,9 +58,10 @@ def test_current_output_version_by_converter() -> None:
         ("kitti360", 2, "0.1.0+abc1234", (2, 3)),  # chưa có góc dùng được của camera mắt cá
         ("kitti360", 3, "0.1.0+abc1234", None),
         ("kitti360", None, "0.1.0+188fb9b", (2, 3)),  # commit đã có đầu ra 2, chưa ghi trường
-        ("drivestudio.nuscenes", None, "0.1.0+e567e29", None),  # DriveStudio chưa đổi đầu ra
-        ("drivestudio.nuscenes", 1, "0.1.0+e567e29", None),
-        ("drivestudio.nuscenes", None, "0.1.0+188fb9b", None),
+        ("drivestudio.nuscenes", None, "0.1.0+e567e29", (1, 2)),  # thiếu timestamps.txt
+        ("drivestudio.nuscenes", 1, "0.1.0+e567e29", (1, 2)),
+        ("drivestudio.nuscenes", 2, "0.1.0+e567e29", None),
+        ("drivestudio.physicalai", None, "0.1.0+e567e29", None),  # PhysicalAI đã có timestamps
         ("custom", None, "0.1.0+e567e29", None),  # converter lạ: không xét
     ],
 )

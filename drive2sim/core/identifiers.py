@@ -49,6 +49,7 @@ SCENE_ID_RE = re.compile(r"^(" + "|".join(DATASETS) + r")_[a-z0-9][a-z0-9_-]*$")
 STAGE_ID_RE = re.compile(r"^(" + "|".join(STAGE_GROUPS) + r")\.[a-z][a-z0-9_]*$")
 VERSION_RE = re.compile(r"^\d+\.\d+\.\d+$")
 RUN_ID_RE = re.compile(r"^\d{8}-\d{6}-[a-z][a-z0-9_]*-[0-9a-f]{4}$")
+RENDER_ID_RE = re.compile(r"^\d{8}-\d{6}-[0-9a-f]{4}$")
 CACHE_KEY_RE = re.compile(
     r"^(?P<scene_id>[a-z0-9][a-z0-9_-]*)/(?P<stage_id>[a-z]+\.[a-z][a-z0-9_]*)"
     r"@(?P<version>\d+\.\d+\.\d+)-(?P<hash8>[0-9a-f]{8})$"
@@ -103,7 +104,13 @@ def check_scene_id(value: str) -> str:
     Raises:
         ValueError: Nếu tiền tố không phải nguồn dữ liệu được hỗ trợ hoặc có ký tự không hợp lệ.
     """
-    return _check(SCENE_ID_RE, value, "scene_id (expected <dataset>_<sequence_id>)")
+    if not isinstance(value, str) or not SCENE_ID_RE.match(value):
+        # Người dùng gõ tên này (--scene, ô tên cảnh của Studio): nói rõ quy tắc bằng tiếng Việt.
+        raise ValueError(
+            f"scene_id không hợp lệ: {value!r}; cần dạng <dataset>_<tên>, dataset là một trong "
+            f"{', '.join(DATASETS)}, tên chỉ gồm chữ thường, số, '-', '_' (ví dụ phenikaa_nha-a)"
+        )
+    return value
 
 
 def check_stage_id(value: str) -> str:
@@ -149,6 +156,21 @@ def check_run_id(value: str) -> str:
         ValueError: Nếu sai định dạng.
     """
     return _check(RUN_ID_RE, value, "run_id (expected YYYYMMDD-HHMMSS-<approach_id>-<4 hex>)")
+
+
+def check_render_id(value: str) -> str:
+    """Kiểm tra ``render_id`` dạng ``YYYYMMDD-HHMMSS-<4 ký tự hex>`` (CONTRACTS mục 8.1).
+
+    Args:
+        value: Định danh một lần render quỹ đạo mới.
+
+    Returns:
+        Chính ``value`` khi hợp lệ.
+
+    Raises:
+        ValueError: Nếu sai định dạng.
+    """
+    return _check(RENDER_ID_RE, value, "render_id (expected YYYYMMDD-HHMMSS-<4 hex>)")
 
 
 def check_cache_key(value: str) -> str:
@@ -249,6 +271,24 @@ def make_run_id(
     now = now or datetime.now(timezone.utc)
     suffix = suffix if suffix is not None else secrets.token_hex(2)
     return check_run_id(f"{now.strftime('%Y%m%d-%H%M%S')}-{approach_id}-{suffix}")
+
+
+def make_render_id(now: Optional[datetime] = None, suffix: Optional[str] = None) -> str:
+    """Tạo ``render_id`` dạng ``YYYYMMDD-HHMMSS-<4 ký tự hex>`` theo giờ UTC (CONTRACTS mục 8.1).
+
+    Args:
+        now: Thời điểm tạo lần render; mặc định là bây giờ theo giờ UTC.
+        suffix: 4 ký tự hex ở cuối; mặc định sinh ngẫu nhiên.
+
+    Returns:
+        Định danh lần render.
+
+    Raises:
+        ValueError: Nếu ``suffix`` không phải 4 ký tự hex chữ thường.
+    """
+    now = now or datetime.now(timezone.utc)
+    suffix = suffix if suffix is not None else secrets.token_hex(2)
+    return check_render_id(f"{now.strftime('%Y%m%d-%H%M%S')}-{suffix}")
 
 
 def parse_schema_version(value: str) -> tuple[str, int, int]:

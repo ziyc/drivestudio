@@ -8,6 +8,11 @@ File này chứa:
 - ``build_row``: dựng một dòng kết quả (``BenchmarkRunRow``) từ ``summary.json``, ``frames.jsonl``
   và các file kết quả khác của run.
 - ``run_benchmark``: đọc file định nghĩa benchmark và trả ``BenchmarkResult`` cho mọi nhóm.
+- ``run_study``: dựng kết quả một study scalability, sensitivity (bảng metric theo biến, cảnh báo
+  khi các điểm khác nhau ở thứ khác ngoài biến); ``run_benchmark`` gọi cho mọi study của file.
+- ``benchmark_path``, ``save_entry``, ``save_study``: ghi một nhóm run hoặc một study vào
+  ``benchmarks/<tên>.yaml`` (trang So sánh của Studio, nút "Lưu thành benchmark"); nhóm cùng
+  track, ô, cảnh, split, hay study cùng tên, được thay thế.
 
 ``drive2sim/cli/benchmark.py`` (``d2s benchmark``) gọi ``run_benchmark``. Chỉ đọc file kết quả đã
 có của các run, không chạy GPU; run chưa có metric nào thì ghi "chưa đo" bằng trường trống. Xem
@@ -16,6 +21,7 @@ CONTRACTS mục 6.5 và báo cáo tuần 03 mục 4.2 (Thiết kế benchmark).
 
 import json
 import math
+import re
 import statistics
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
@@ -32,13 +38,19 @@ from drive2sim.core.schema import (
     BenchmarkGroup,
     BenchmarkResult,
     BenchmarkRunRow,
+    BenchmarkStudy,
     RunRecord,
+    StudyPointResult,
+    StudyResult,
     Summary,
 )
 from drive2sim.engine.report import ReportRow, report_rows
 from drive2sim.engine.run import D2S_DIR, RUN_FILE, load_summary, summary_path
 from drive2sim.engine.workdir import Workdir
 
+# Tên file định nghĩa benchmark (không đuôi): chữ, số, gạch dưới, gạch ngang, chấm giữa; không bắt
+# đầu bằng chấm, không có đường dẫn.
+BENCHMARK_NAME_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]*$")
 # Hai method chênh PSNR dưới ngưỡng này được coi là ngang nhau (báo cáo tuần 03 mục 4.2): các run
 # cũ cho thấy hai cấu hình gần giống nhau đã lệch 0,05 tới 0,2 dB.
 TIE_THRESHOLD_DB = 0.3
@@ -563,6 +575,39 @@ def _group_warnings(rows: Sequence[ReportRow]) -> list[str]:
     return warnings
 
 
+def _context(workdir: Workdir, scene_id: str, split_id: str, bench_track: str) -> GroupContext:
+    """Camera của cảnh, camera chỉ test của split và track, cho ``build_row``."""
+    scene = workdir.load_scene(scene_id)
+    split = workdir.load_split(scene_id, split_id)
+    cameras = scene.manifest.cameras
+    return GroupContext(
+        bench_track=bench_track,
+        fisheye_ids={c.camera_id for c in cameras if c.model in FISHEYE_MODELS},
+        fisheye_indices={i for i, c in enumerate(cameras) if c.model in FISHEYE_MODELS},
+        test_only_ids=set(split.test_only_cameras),
+        test_only_indices={
+            i for i, c in enumerate(cameras) if c.camera_id in split.test_only_cameras
+        },
+    )
+
+
+def _entry_rows(workdir: Workdir, entry: BenchmarkEntry) -> list[ReportRow]:
+    """Dòng ``report_rows`` của các run trong một nhóm; lỗi nếu có run không thuộc nhóm.
+
+    Raises:
+        ValueError: Nếu một run không tồn tại hoặc không thuộc cảnh, split của nhóm.
+    """
+    rows = report_rows(workdir, entry.scene_id, entry.split_id, list(entry.runs))
+    found = {r.run_id for r in rows}
+    missing = [run_id for run_id in entry.runs if run_id not in found]
+    if missing:
+        raise ValueError(
+            f"run không có hoặc không thuộc cảnh {entry.scene_id}, split {entry.split_id}: "
+            + ", ".join(missing)
+        )
+    return rows
+
+
 def run_group(
     workdir: Workdir, entry: BenchmarkEntry, threshold_db: float = TIE_THRESHOLD_DB
 ) -> BenchmarkGroup:
@@ -579,26 +624,8 @@ def run_group(
     Raises:
         ValueError: Nếu một run không tồn tại hoặc không thuộc cảnh, split của nhóm.
     """
-    rows = report_rows(workdir, entry.scene_id, entry.split_id, list(entry.runs))
-    found = {r.run_id for r in rows}
-    missing = [run_id for run_id in entry.runs if run_id not in found]
-    if missing:
-        raise ValueError(
-            f"run không có hoặc không thuộc cảnh {entry.scene_id}, split {entry.split_id}: "
-            + ", ".join(missing)
-        )
-    scene = workdir.load_scene(entry.scene_id)
-    split = workdir.load_split(entry.scene_id, entry.split_id)
-    cameras = scene.manifest.cameras
-    context = GroupContext(
-        bench_track=entry.bench_track,
-        fisheye_ids={c.camera_id for c in cameras if c.model in FISHEYE_MODELS},
-        fisheye_indices={i for i, c in enumerate(cameras) if c.model in FISHEYE_MODELS},
-        test_only_ids=set(split.test_only_cameras),
-        test_only_indices={
-            i for i, c in enumerate(cameras) if c.camera_id in split.test_only_cameras
-        },
-    )
+    rows = _entry_rows(workdir, entry)
+    context = _context(workdir, entry.scene_id, entry.split_id, entry.bench_track)
     run_dirs = {r.run_id: workdir.run_dir(r.scene_id, r.approach_id, r.run_id) for r in rows}
     summaries = {run_id: load_summary(path) for run_id, path in run_dirs.items()}
     inputs = {
@@ -693,6 +720,133 @@ def _calibrate(
     return threshold, "calibration", []
 
 
+def _run_value(
+    workdir: Workdir, row: ReportRow, run_dir: Path, variable: str, built: BenchmarkRunRow
+) -> Optional[float]:
+    """Giá trị của một biến tự đọc được (``STUDY_AUTO_VARIABLES``) ở một run; ``None`` nếu chưa có.
+
+    - ``distance_m``: quãng đường qua các khung test của camera đã train (``frames.jsonl``).
+    - ``num_cameras``: số camera đã train của split (bỏ camera chỉ test).
+    - ``calib_rot_deg``, ``calib_trans_m``: tham số cùng tên của ``train.drivestudio`` (độ lệch
+      calibration); run không đặt thì là 0.
+    """
+    if variable == "distance_m":
+        return built.distance_m
+    if variable == "num_cameras":
+        split = workdir.load_split(row.scene_id, row.split_id)
+        return float(len([c for c in split.cameras if c not in split.test_only_cameras]))
+    if variable in ("calib_rot_deg", "calib_trans_m"):
+        record = files.load(run_dir / D2S_DIR / RUN_FILE, RunRecord)
+        train = next((s for s in record.stages if s.stage_id == "train.drivestudio"), None)
+        return float((train.params.get(variable) if train is not None else None) or 0.0)
+    return None
+
+
+def _study_warnings(
+    study: BenchmarkStudy, rows: Sequence[ReportRow], values: Sequence[float]
+) -> list[str]:
+    """Cảnh báo khi các điểm khác nhau ở thứ khác ngoài biến, hoặc chưa so được.
+
+    Mỗi thứ khác nhau (approach, cấu hình, GPU, số iteration, cỡ ảnh, cảnh) làm kết luận theo biến
+    không còn chắc: chênh lệch có thể do thứ đó chứ không do biến.
+    """
+    warnings = []
+    missing = [r.run_id for r in rows if r.psnr is None]
+    if missing:
+        warnings.append(f"chưa có kết quả đánh giá: {', '.join(missing)}")
+    checks = [
+        ("approach", lambda r: r.approach_id, True),
+        ("GPU", lambda r: r.gpu, True),
+        ("số iteration", lambda r: r.num_iters, True),
+        ("cỡ ảnh lúc train", lambda r: r.train_resolution, study.variable != "resolution"),
+        ("cảnh", lambda r: r.scene_id, True),
+    ]
+    for label, key, wanted in checks:
+        found = {key(r) for r in rows if key(r) is not None}
+        if wanted and len(found) > 1:
+            warnings.append(
+                f"các điểm khác nhau ở {label} ({'; '.join(sorted(map(str, found)))}): chênh lệch "
+                f"có thể do {label}, không chỉ do {study.variable}"
+            )
+    # Cấu hình: chỉ nêu các mục khác nhau, ví dụ "fastgs: False / True".
+    keys = sorted({key for r in rows for key in r.options})
+    differing = []
+    for key in keys:
+        seen = sorted({str(r.options.get(key)) for r in rows})
+        if len(seen) > 1:
+            differing.append(f"{key}: {' / '.join(seen)}")
+    if differing:
+        warnings.append(
+            f"các điểm khác nhau ở cấu hình ({'; '.join(differing)}): chênh lệch có thể do cấu "
+            f"hình, không chỉ do {study.variable}"
+        )
+    if any(r.quick for r in rows):
+        warnings.append(
+            "có run chạy thử nhanh (--quick): metric không so được với run đủ iteration"
+        )
+    if len(set(values)) != len(values):
+        warnings.append(f"có hai điểm cùng giá trị {study.variable}")
+    return warnings
+
+
+def run_study(workdir: Workdir, study: BenchmarkStudy) -> StudyResult:
+    """Dựng kết quả của một study: mỗi điểm một dòng, theo giá trị của biến tăng dần.
+
+    Mỗi run có thể thuộc cảnh, split khác nhau (scalability thường dùng các split cùng cảnh với
+    đoạn khung dài dần). Với ``scalability``, dòng có thêm chi phí mỗi 100 m như track B.
+
+    Args:
+        workdir: Thư mục làm việc.
+        study: Study trong file định nghĩa.
+
+    Returns:
+        Kết quả của study.
+
+    Raises:
+        ValueError: Nếu một run không có, hoặc điểm không ghi ``value`` mà run chưa đọc được giá
+            trị của biến (ví dụ ``distance_m`` khi run chưa có ``frames.jsonl``).
+    """
+    run_ids = [point.run for point in study.points]
+    by_id = {r.run_id: r for r in report_rows(workdir, None, None, run_ids)}
+    missing = [run_id for run_id in run_ids if run_id not in by_id]
+    if missing:
+        raise ValueError(f"study {study.name}: không có run " + ", ".join(missing))
+    # build_row tính chi phí mỗi 100 m khi track là B; scalability cần đúng các cột đó.
+    track = "B" if study.kind == "scalability" else "A"
+    built: list[tuple[float, str, BenchmarkRunRow, ReportRow]] = []
+    for point in study.points:
+        row = by_id[point.run]
+        run_dir = workdir.run_dir(row.scene_id, row.approach_id, row.run_id)
+        context = _context(workdir, row.scene_id, row.split_id, track)
+        result_row = build_row(row, run_dir, context, 1, False)
+        if point.value is not None:
+            value, source = float(point.value), "file"
+        else:
+            read = _run_value(workdir, row, run_dir, study.variable, result_row)
+            if read is None:
+                raise ValueError(
+                    f"study {study.name}: run {row.run_id} chưa đọc được {study.variable}; "
+                    "ghi value cho điểm này"
+                )
+            value, source = read, "run"
+        built.append((value, source, result_row, row))
+    built.sort(key=lambda item: item[0])
+    points = [
+        StudyPointResult(
+            value=value, value_source=source, row=result_row.model_copy(update={"rank": rank})
+        )
+        for rank, (value, source, result_row, _) in enumerate(built, start=1)
+    ]
+    return StudyResult(
+        name=study.name,
+        kind=study.kind,
+        variable=study.variable,
+        unit=study.unit,
+        points=points,
+        warnings=_study_warnings(study, [item[3] for item in built], [item[0] for item in built]),
+    )
+
+
 def run_benchmark(workdir: Workdir, definition: Path) -> BenchmarkResult:
     """Đọc file định nghĩa benchmark và xếp hạng mọi nhóm.
 
@@ -717,4 +871,114 @@ def run_benchmark(workdir: Workdir, definition: Path) -> BenchmarkResult:
         tie_threshold_source=source,
         warnings=warnings,
         groups=[run_group(workdir, entry, threshold) for entry in parsed.entries],
+        studies=[run_study(workdir, study) for study in parsed.studies],
     )
+
+
+def benchmark_path(workdir: Workdir, name: str) -> Path:
+    """Đường dẫn file định nghĩa ``benchmarks/<name>.yaml``.
+
+    Args:
+        workdir: Thư mục làm việc.
+        name: Tên file không có đuôi ``.yaml``.
+
+    Returns:
+        Đường dẫn file (có thể chưa tồn tại).
+
+    Raises:
+        ValueError: Nếu tên có ký tự lạ hoặc chứa đường dẫn.
+    """
+    if not BENCHMARK_NAME_RE.match(name):
+        raise ValueError(f"tên benchmark không hợp lệ: {name!r}")
+    return workdir.benchmarks_dir / f"{name}.yaml"
+
+
+def _same_group(a: BenchmarkEntry, b: BenchmarkEntry) -> bool:
+    """Hai nhóm cùng track, ô, cảnh, split (nhóm mới thay nhóm cũ khi lưu)."""
+    return (a.bench_track, a.cell, a.scene_id, a.split_id) == (
+        b.bench_track,
+        b.cell,
+        b.scene_id,
+        b.split_id,
+    )
+
+
+def save_entry(workdir: Workdir, name: str, entry: BenchmarkEntry) -> tuple[Path, bool]:
+    """Ghi một nhóm run vào ``benchmarks/<name>.yaml``, tạo file nếu chưa có.
+
+    Nhóm cùng track, ô, cảnh và split với một nhóm đã có thì thay nhóm đó (giữ vị trí); không thì
+    thêm vào cuối. Khối ``calibration`` và các nhóm khác giữ nguyên. File được ghi lại từ schema
+    nên **chú thích viết tay trong file bị mất** (CONTRACTS mục 6.5).
+
+    Args:
+        workdir: Thư mục làm việc.
+        name: Tên file không có đuôi.
+        entry: Nhóm cần lưu.
+
+    Returns:
+        ``(đường dẫn file, True nếu đã thay một nhóm cũ)``.
+
+    Raises:
+        ValueError: Nếu tên không hợp lệ, file đang có sai schema, hoặc một run không thuộc
+            cảnh, split của nhóm.
+    """
+    path = benchmark_path(workdir, name)
+    _entry_rows(workdir, entry)
+    existing = files.load(path, BenchmarkFile) if path.is_file() else None
+    entries = list(existing.entries) if existing is not None else []
+    replaced = False
+    for index, old in enumerate(entries):
+        if _same_group(old, entry):
+            entries[index] = entry
+            replaced = True
+            break
+    if not replaced:
+        entries.append(entry)
+    updated = BenchmarkFile(
+        schema_version=SCHEMA_VERSIONS["benchmark"],
+        calibration=existing.calibration if existing is not None else None,
+        entries=entries,
+        studies=list(existing.studies) if existing is not None else [],
+    )
+    files.dump(updated, path)
+    return path, replaced
+
+
+def save_study(workdir: Workdir, name: str, study: BenchmarkStudy) -> tuple[Path, bool]:
+    """Ghi một study vào ``benchmarks/<name>.yaml``, tạo file nếu chưa có.
+
+    Study cùng tên với một study đã có thì thay study đó (giữ vị trí); không thì thêm vào cuối.
+    Các nhóm, ``calibration`` và study khác giữ nguyên; chú thích viết tay bị mất như
+    ``save_entry``. Trước khi ghi, study được dựng thử (``run_study``) để báo lỗi sớm.
+
+    Args:
+        workdir: Thư mục làm việc.
+        name: Tên file không có đuôi.
+        study: Study cần lưu.
+
+    Returns:
+        ``(đường dẫn file, True nếu đã thay một study cũ)``.
+
+    Raises:
+        ValueError: Nếu tên không hợp lệ, file đang có sai schema, hoặc study không dựng được.
+    """
+    path = benchmark_path(workdir, name)
+    run_study(workdir, study)
+    existing = files.load(path, BenchmarkFile) if path.is_file() else None
+    studies = list(existing.studies) if existing is not None else []
+    replaced = False
+    for index, old in enumerate(studies):
+        if old.name == study.name:
+            studies[index] = study
+            replaced = True
+            break
+    if not replaced:
+        studies.append(study)
+    updated = BenchmarkFile(
+        schema_version=SCHEMA_VERSIONS["benchmark"],
+        calibration=existing.calibration if existing is not None else None,
+        entries=list(existing.entries) if existing is not None else [],
+        studies=studies,
+    )
+    files.dump(updated, path)
+    return path, replaced

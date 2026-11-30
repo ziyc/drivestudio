@@ -82,6 +82,8 @@ def _check_declaration(stage_id: str, cls: type) -> None:
         raise ValueError(
             f"stage {stage_id}: cacheable must be {group in CACHEABLE_GROUPS} for group {group!r}"
         )
+    if cls.cacheable and cls.keep_outputs:
+        raise ValueError(f"stage {stage_id}: cannot set both cacheable and keep_outputs")
     for name, kind in cls.inputs.items():
         if not INPUT_NAME_RE.match(name):
             raise ValueError(f"stage {stage_id}: invalid input name {name!r}")

@@ -3,10 +3,11 @@
 Một phiên gồm ba tiến trình trên máy chạy Studio: CARLA 1.0 không màn hình (chỉ bật nếu cổng 2000
 chưa có ai nghe, và chỉ tắt nếu phiên đã bật nó), server render Gaussian
 (``drive2sim.sim.server.sensorsim``) cho PLY mới nhất của run (``train.nurec_refine`` nếu có, không
-thì ``train.nurec``), và ``drive2sim.sim.carla_drive`` (vòng tick, nhận lệnh lái, giữ ảnh mới
-nhất). Studio bật chúng ở một luồng nền rồi chuyển tiếp lệnh lái và ảnh qua HTTP cục bộ; trình
-duyệt chỉ nói chuyện với Studio. File cảnh ``scene.usdz`` lấy của ``render.carla`` nếu run đã
-chạy stage đó, không thì dựng vào ``d2s/drive/``.
+thì ``train.nurec``) hoặc, với run không có clip NCore, cho chính run qua ``Renderer`` L2 (OmniRe,
+Street GS...; server dựng luôn ``scene.usdz`` từ run), và ``drive2sim.sim.carla_drive`` (vòng
+tick, nhận lệnh lái, giữ ảnh mới nhất). Studio bật chúng ở một luồng nền rồi chuyển tiếp lệnh
+lái và ảnh qua HTTP cục bộ; trình duyệt chỉ nói chuyện với Studio. File cảnh ``scene.usdz`` dựng
+lại mỗi phiên vào ``d2s/drive/``.
 
 Mỗi lúc chỉ một phiên (CARLA chỉ có một thế giới); bật phiên mới thì phiên cũ bị tắt. Tắt Studio
 thì tắt phiên.
@@ -20,7 +21,7 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
-from typing import Optional
+from typing import Optional, Union
 
 from drive2sim.core import files
 from drive2sim.core.schema import RunRecord
@@ -79,12 +80,21 @@ class CarlaDrive:
             Trạng thái như ``status()`` (``state`` là ``starting``).
 
         Raises:
-            CarlaDriveError: Run không phải NuRec, thiếu PLY hoặc clip NCore, hoặc thiếu CARLA.
+            CarlaDriveError: Run NuRec thiếu PLY hoặc clip NCore, run khác không có ``Renderer``
+                L2, hoặc thiếu CARLA.
         """
         run_dir = self.workdir.find_run(run_id)
         record = files.load(run_dir / D2S_DIR / RUN_FILE, RunRecord)
-        ply = self.model_ply(run_dir, record)
-        clip_dir = self.clip_dir(record)
+        ply: Optional[Path] = None
+        clip_dir: Optional[Path] = None
+        if any(s.stage_id == "prep.ncore" for s in record.stages):
+            ply = self.model_ply(run_dir, record)
+            clip_dir = self.clip_dir(record)
+        else:
+            try:
+                carla_stage.require_run_renderer(run_dir)
+            except RuntimeError as error:
+                raise CarlaDriveError(str(error)) from None
         root, python = carla_stage.carla_root(), carla_stage.carla_python()
         if not (root / carla_stage.CARLA_SCRIPT).is_file():
             raise CarlaDriveError(f"không thấy CARLA 1.0 ở {root} ({carla_stage.CARLA_ROOT_ENV})")
@@ -113,14 +123,17 @@ class CarlaDrive:
         generation: int,
         run_dir: Path,
         record: RunRecord,
-        ply: Path,
-        clip_dir: Path,
+        ply: Optional[Path],
+        clip_dir: Optional[Path],
         camera: str,
         ratio: float,
         fps: int,
         objects: bool = True,
     ) -> None:
-        """Luồng nền: dựng ``scene.usdz`` nếu cần, bật CARLA, server render và vòng lái."""
+        """Luồng nền: dựng ``scene.usdz``, bật CARLA, server render và vòng lái.
+
+        ``ply`` và ``clip_dir`` là ``None`` với run DriveStudio: server nạp run và dựng file cảnh.
+        """
         assert self.drive_dir is not None
         out = self.drive_dir
 
@@ -130,21 +143,31 @@ class CarlaDrive:
         try:
             # Dựng lại mỗi lần (vài giây): bản đồ, quỹ đạo và xe, người từ box của cảnh.
             usdz = out / carla_stage.SCENE_FILE
-            self._set(generation, "dựng bản đồ, quỹ đạo, xe và người cho CARLA")
-            clip = json.loads((clip_dir / CLIP_FILE).read_text(encoding="utf-8"))
+            usdz.unlink(missing_ok=True)
             split = self.workdir.load_split(record.scene_id, record.split_id)
-            sensors = [clip["sensors"][c] for c in split.cameras if c in clip["sensors"]]
-            run_logged(
-                carla_stage.scene_command(
-                    clip_dir / clip["clip"],
-                    usdz,
-                    sensors,
-                    carla_stage.CarlaParams(objects=objects),
-                    self.workdir.scene_dir(record.scene_id),
-                ),
-                out / "scene.log",
-                should_stop=cancelled,
-            )
+            params = carla_stage.CarlaParams(objects=objects)
+            source: Union[Path, list[str]]
+            if ply is not None and clip_dir is not None:
+                self._set(generation, "dựng bản đồ, quỹ đạo, xe và người cho CARLA")
+                clip = json.loads((clip_dir / CLIP_FILE).read_text(encoding="utf-8"))
+                sensors = [clip["sensors"][c] for c in split.cameras if c in clip["sensors"]]
+                run_logged(
+                    carla_stage.scene_command(
+                        clip_dir / clip["clip"],
+                        usdz,
+                        sensors,
+                        params,
+                        self.workdir.scene_dir(record.scene_id),
+                    ),
+                    out / "scene.log",
+                    should_stop=cancelled,
+                )
+                source, what = ply, f"{ply.parent.name}/{ply.name}"
+            else:
+                source = carla_stage.run_server_args(
+                    run_dir, self.workdir.root, params, list(split.cameras)
+                )
+                what = f"run {run_dir.name} (dựng luôn bản đồ, xe và người)"
             gpu = carla_stage.pick_gpu()
             env = carla_stage.carla_env(gpu)
             with self.lock:
@@ -161,14 +184,14 @@ class CarlaDrive:
                     ),
                 )
             render_port = carla_stage.free_port()
-            self._set(generation, f"nạp {ply.parent.name}/{ply.name} vào server render")
+            self._set(generation, f"nạp {what} vào server render")
             self._keep(
                 generation,
                 "server",
                 carla_stage.start_render_server(
                     carla_stage.carla_python(),
                     usdz,
-                    ply,
+                    source,
                     render_port,
                     env,
                     out / "server.log",
@@ -350,7 +373,7 @@ class CarlaDrive:
         """Thư mục clip NCore của run (kết quả ``prep.ncore`` trong cache)."""
         stage = next((s for s in record.stages if s.stage_id == "prep.ncore"), None)
         if stage is None or not stage.cache_key:
-            raise CarlaDriveError("run không có clip NCore (prep.ncore): chỉ lái được run NuRec")
+            raise CarlaDriveError("run không có clip NCore (prep.ncore)")
         path = self.workdir.cache_dir / stage.cache_key
         if not (path / CLIP_FILE).is_file():
             raise CarlaDriveError(f"không thấy {CLIP_FILE} trong {path}")

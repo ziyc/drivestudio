@@ -4,9 +4,13 @@ Dựng node từ vật giả (box đi thẳng và quay quanh trục z) rồi ki�
 các khung train, bỏ vật quá ít khung hoặc quá ít điểm, ẩn ngoài khoảng xuất hiện nhưng vẫn hiện ở
 khung bị che giữa chừng, vận tốc khớp sai phân, densify giữ nhất quán shape, tên nhóm tham số,
 khôi phục từ state dict khác kích thước và ICC loss.
+
+Ba test gọi ``get_gaussians`` dùng fixture SH bậc 0 trên CPU để không phụ thuộc kernel CUDA
+khi kiểm hình học và loss. Fixture chỉ có hiệu lực trong các test được đánh dấu.
 """
 
 import types
+from typing import Optional
 
 import pytest
 
@@ -16,11 +20,47 @@ pytest.importorskip("pytorch3d")
 from omegaconf import OmegaConf  # noqa: E402
 
 from drive2sim.core.config import load_config  # noqa: E402
-from drive2sim.recon.models.nodes import BezierNodes  # noqa: E402
+from drive2sim.recon.models.nodes import BezierNodes, bezier  # noqa: E402
 from drive2sim.recon.models.nodes import bezier_math as bm  # noqa: E402
 
 NUM_FRAMES = 10
 TIMESTAMPS = torch.linspace(0, 1, NUM_FRAMES)
+
+
+@pytest.fixture
+def cpu_degree_zero_sh(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Thay SH CUDA bằng công thức bậc 0 cho các test hình học và ICC trên CPU.
+
+    Không thay đổi nhánh màu của model: giá trị SH bậc 0 là hệ số DC nhân 1/sqrt(4*pi),
+    độc lập hướng nhìn. Báo lỗi nếu test chuyển sang bậc khác để tránh kiểm sai âm thầm.
+
+    Args:
+        monkeypatch: Fixture khôi phục hàm SH gốc sau mỗi test.
+    """
+
+    def spherical_harmonics_cpu(
+        degree: int,
+        directions: "torch.Tensor",
+        coefficients: "torch.Tensor",
+        masks: Optional["torch.Tensor"] = None,
+    ) -> "torch.Tensor":
+        """Tính màu SH bậc 0 trên CPU bằng hệ số chuẩn hoá của gsplat.
+
+        Args:
+            degree: Bậc SH, chỉ chấp nhận 0 trong fixture này.
+            directions: Hướng nhìn, không ảnh hưởng SH bậc 0.
+            coefficients: Hệ số SH dạng (N, K, 3), cột đầu là DC.
+            masks: Không dùng mask trong các lời gọi đang kiểm.
+
+        Returns:
+            Màu SH trước khi cộng 0,5 và clamp trong get_gaussians.
+        """
+        assert degree == 0, "fixture CPU chỉ hỗ trợ SH bậc 0"
+        assert directions.device.type == coefficients.device.type == "cpu"
+        assert masks is None
+        return coefficients[..., 0, :] * 0.28209479177387814
+
+    monkeypatch.setattr(bezier, "spherical_harmonics", spherical_harmonics_cpu)
 
 
 def make_bezier(frame_infos: list, num_pts: list = None) -> "BezierNodes":
@@ -98,6 +138,7 @@ def test_short_or_sparse_instances_are_skipped() -> None:
     assert valid.all()
 
 
+@pytest.mark.usefixtures("cpu_degree_zero_sh")
 def test_hidden_outside_exist_range_visible_in_gap() -> None:
     info = [False, False, True, True, True, False, False, True, True, False]
     model = make_bezier([info])
@@ -190,6 +231,7 @@ def test_state_dict_round_trip_with_different_sizes() -> None:
     assert torch.equal(fresh.means_at(0.5)[0], source.means_at(0.5)[0])
 
 
+@pytest.mark.usefixtures("cpu_degree_zero_sh")
 def test_icc_loss_zero_for_constant_offset_norm() -> None:
     model = make_bezier([all_frames()])
     with torch.no_grad():
@@ -199,6 +241,7 @@ def test_icc_loss_zero_for_constant_offset_norm() -> None:
     assert model.icc_loss().abs() < 1e-5
 
 
+@pytest.mark.usefixtures("cpu_degree_zero_sh")
 def test_icc_loss_positive_when_offset_norm_changes_and_zero_without_valid() -> None:
     model = make_bezier([[False] * 6 + [True] * 4])
     model.set_cur_frame(8)

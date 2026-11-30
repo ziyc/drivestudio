@@ -37,6 +37,7 @@ from drive2sim.engine.workdir import Workdir, WorkdirError
 from drive2sim.ingest.dispatch import IngestRequestError
 from drive2sim.kaggle.client import KaggleError
 from drive2sim.kaggle.setup import CredentialExistsError
+from drive2sim.sim.renderer import RendererUnavailableError
 from drive2sim.studio.api.carla_drive import CarlaDrive
 from drive2sim.studio.api.colab_watch import ColabWatcher
 from drive2sim.studio.api.events import EventBroker
@@ -56,6 +57,7 @@ from drive2sim.studio.api.routes import (
     environment,
     kaggle,
     libraries,
+    renders,
     report,
     runs,
     scenes,
@@ -145,6 +147,10 @@ def _install_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(EnvironmentMissingError)
     async def env_missing(request: Request, error: EnvironmentMissingError) -> JSONResponse:
         return error_response(422, "env_missing", str(error), {"environment": error.environment})
+
+    @app.exception_handler(RendererUnavailableError)
+    async def level_too_low(request: Request, error: RendererUnavailableError) -> JSONResponse:
+        return error_response(422, "level_too_low", str(error))
 
     @app.exception_handler(SplitExistsError)
     async def conflict_split(request: Request, error: SplitExistsError) -> JSONResponse:
@@ -316,6 +322,7 @@ def create_app(
         scenes,
         approaches,
         runs,
+        renders,
         report,
         benchmarks,
         cache,

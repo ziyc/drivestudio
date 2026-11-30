@@ -48,6 +48,7 @@ data/<scene_id>/
 ├── intrinsics/<camera>.txt
 ├── extrinsics/  ego_pose/  lidar_pose/   # tuỳ dataset, xem bên dưới
 ├── lidar/<khung>.bin
+├── timestamps.txt                 # mốc thời gian (micro giây) của từng khung, một số mỗi dòng
 ├── instances/frame_instances.json, instances_info.json
 ├── dynamic_masks/<khung>_<camera>.png    # nếu script sinh từ box
 ├── manifest.yaml                # tool ghi khi ingest
@@ -64,6 +65,7 @@ Cảnh ingest bằng `d2s kaggle ingest` (mục 9.4) chỉ có file nhỏ trên 
 - `<khung>` là chỉ số 3 chữ số (`000`), `<camera>` là chỉ số camera của DriveStudio cho dataset đó.
 - Cách lưu pose khác nhau giữa các dataset và **được giữ nguyên**, vì các dataset DriveStudio đọc bằng loader riêng (`drive2sim/recon/data/loaders/<dataset>.py`); KITTI-360 và PHENIKAA cùng dùng `standard.StandardPixelSource` và `kitti.KITTILiDARSource`: Waymo, Argoverse, KITTI, nuPlan lưu `ego_pose/<khung>.txt` và `extrinsics/<camera>.txt`; PandaSet lưu `ego_pose/` và `extrinsics/<khung>_<camera>.txt`; nuScenes lưu `extrinsics/<khung>_<camera>.txt` và `lidar_pose/`. Bảng đầy đủ ở `ARCHITECTURE.md` mục 2.2.
 - Nguồn mới không có loader riêng: converter ghi theo đúng khung thư mục của một dataset có sẵn rồi dùng loader của dataset đó (`ARCHITECTURE.md` mục 2.4).
+- `timestamps.txt`: **mọi converter phải ghi** (từ 28/11/2026). Dòng `i` là mốc thời gian của khung `i`, số nguyên micro giây theo đồng hồ của nguồn (không trừ mốc đầu), tăng ngặt; số dòng bằng số khung. Mốc của khung là mốc mà script dùng để chọn dữ liệu cho khung đó: nuScenes là mốc keyframe hoặc mốc nội suy giữa hai keyframe (`--interpolate-n`), Waymo `frame.timestamp_micros`, Argoverse 2 mốc LiDAR (nano giây, làm tròn), PandaSet mốc LiDAR (giây, đổi và làm tròn), nuPlan mốc `lidar_pc`, KITTI mốc OXTS (`pykitti`, đổi sang micro giây theo giờ UTC), KITTI-360, PHENIKAA, PhysicalAI như trước. Cảnh ingest trước ngày này không có file: `scene validate` cảnh báo `timestamps.missing`; ghi bù bằng `d2s scene timestamps <scene_id> --source <thư mục gốc>` khi dữ liệu gốc còn trên máy (chỉ ghi `timestamps.txt` và nâng `source.output_version` từ 1 lên 2 cho 6 converter `drivestudio.<dataset>`, vì đó là khác biệt duy nhất giữa hai phiên bản).
 - **KITTI-360** (`drive2sim/ingest/kitti360.py`, `docs/datasets/kitti360.md`) ghi theo khung KITTI của DriveStudio: xe trùng hệ LiDAR Velodyne (x tới trước, y trái, z lên); `lidar/<khung>.bin` chép nguyên file Velodyne (`float32` x, y, z, cường độ); `ego_pose/<khung>.txt` là ma trận 4×4 Velodyne → world, world là hệ Velodyne ở khung đầu của cảnh; `extrinsics/<camera>.txt` là camera → Velodyne (trục OpenCV), cố định; ảnh `images/<khung>_<camera>.png` chép nguyên PNG của nguồn. Thêm `frame_ids.txt` (số hiệu khung gốc theo thứ tự khung), `timestamps.txt` (micro giây mỗi khung) và `raw_source.json` (`{"raw_dir", "sequence"}`: thư mục KITTI-360 gốc, để `prep.ncore` của Instant NuRec đọc lại dữ liệu gốc; cảnh cũ không có file này thì dùng biến `D2S_KITTI360_ROOT`). Khi nguồn có box 3D, thêm `instances/instances_info.json`, `instances/frame_instances.json` và `dynamic_masks/{all,human,vehicle}/<khung>_<camera>.png` theo đúng định dạng script KITTI của DriveStudio (`docs/datasets/kitti360.md` mục 3.1).
 - **PHENIKAA** (`drive2sim/ingest/phenikaa.py`, `docs/datasets/phenikaa.md`) ghi cùng khung KITTI như KITTI-360, xe (`ego`) là hệ xe của PHENIKAA: `lidar/<khung>.bin` (`float32` x, y, z, cường độ 0–1, hệ xe, đổi từ `.laz`); `ego_pose/<khung>.txt` xe → world, world là hệ xe ở khung đầu; `extrinsics/<camera>.txt` camera → xe (trục OpenCV); ảnh `images/<khung>_<camera>.jpg`: camera mắt cá giữ ảnh gốc (`opencv_fisheye`, 8 số `fx fy cx cy k1..k4` Kannala–Brandt), camera pinhole được khử méo lúc ingest (`opencv_pinhole`, 9 số với méo bằng 0). Thêm `frame_ids.txt`, `timestamps.txt`, `reports/ingest.json` (nguồn, calib, camera bỏ, skew bị bỏ). Khi có nhãn nguồn, `phenikaa_tracking.py` nối box qua các khung, ghi `instances/instances_info.json`, `instances/frame_instances.json` và `dynamic_masks/{all,human,vehicle}/`; ID theo dõi do converter suy ra. Manifest phản ánh box đã xuất.
 - **`intrinsics/<camera>.txt` theo mô hình camera** ghi trong manifest (`cameras[].model`): `opencv_pinhole` là 9 số `fx fy cx cy k1 k2 p1 p2 k3` (như Argoverse, KITTI); `opencv_fisheye` là 8 số `fx fy cx cy k1 k2 k3 k4` (thứ tự của `cv2.fisheye`, `theta_d = θ·(1 + k1·θ² + k2·θ⁴ + k3·θ⁶ + k4·θ⁸)`). Bốn số đầu luôn là `fx fy cx cy` (pixel, ảnh gốc). Hai dạng phân biệt bằng `model`, không bằng số phần tử. Camera mắt cá KITTI-360 (Mei) được khớp sang `opencv_fisheye` trên miền 0–1,45 rad (`drive2sim/core/camera.py`); ngoài miền đó sai số tăng dần. Converter chuyển gần đúng mô hình ống kính như vậy thì ghi vào manifest góc lệch trục lớn nhất mà mô hình mới còn lệch mô hình gốc không quá `FIT_TOLERANCE_PX` (0,5 px), tính từ calib của từng camera: `cameras[].max_angle` (rad, không bắt buộc, trong (0, π]; thêm sau `d2s-manifest/1.1` mà không tăng phiên bản; KITTI-360 ghi từ đầu ra phiên bản 3). Chuỗi 0003: `image_02` 1,678 (96,1 độ), `image_03` 1,615 (92,5 độ). Loader che theo góc nhỏ nhất giữa trường này, vùng đen dò từ ảnh và giới hạn của renderer (3DGUT, 3DGEER: 88 độ, `drive2sim/stages/train/drivestudio.py` `RENDERER_MAX_ANGLE`); không có trường này là không giới hạn ngoài miền đa thức ống kính còn tăng. So sánh manifest giữa hai tài khoản Kaggle (mục 9.4) bỏ qua trường này.
@@ -106,7 +108,7 @@ available:
 - `cameras` xếp đúng thứ tự chỉ số camera của DriveStudio cho dataset đó, vì `images/<khung>_<camera>.jpg` và config dataset dùng chỉ số này; stage train đổi `camera_id` của split sang chỉ số theo thứ tự đó.
 - `source.dataset` chọn loader và config dataset có sẵn của DriveStudio khi train.
 - `source.converter_version`: `<phiên bản drive2sim>+<commit>`; khi mã converter (`drive2sim/ingest/`, `drive2sim/recon/preprocess/`, `drive2sim/core/`) có thay đổi chưa commit thì thêm `.dirty-<hash8>` (8 ký tự hex đầu của sha256 trên diff so với `HEAD` và các file mới chưa theo dõi), ví dụ `0.1.0+2867e48.dirty-5b0e1796`. Trường này nằm trong khoá cache của mọi stage nhận cảnh, nên hai lần ingest bằng hai bản code chưa commit khác nhau không dùng chung cache.
-- `source.output_version` (thêm từ `1.1`, không bắt buộc): phiên bản đầu ra của converter lúc ingest, số nguyên ≥ 1 tăng tay **chỉ khi dữ liệu converter ghi ra đổi** (`drive2sim/ingest/manifest.py`: `KITTI360_OUTPUT_VERSION` hiện là `2` từ lần viết lại khớp Mei; `DRIVESTUDIO_OUTPUT_VERSION` dùng chung cho mọi converter `drivestudio.<dataset>`, hiện là `1`). Manifest `1.0` không có trường này vẫn đọc được và được coi là `1` (riêng `converter_version` ghi commit `188fb9b`, đã có khớp Mei mới, được coi là `2` với KITTI-360). Cảnh có phiên bản khác phiên bản hiện tại của converter là **cảnh cũ**: `scene validate`, Studio, `approach check`, `run start` cảnh báo (không chặn), `kaggle ingest` dùng notebook mới (mục 9.4). Converter không do tool quản lý (cảnh tự làm) không có phiên bản, không bị xét. Trường này không nằm trong khoá cache (mục 5.2) hay tên dataset cảnh trên Kaggle (mục 10.1), để cache và dataset đã có vẫn dùng được.
+- `source.output_version` (thêm từ `1.1`, không bắt buộc): phiên bản đầu ra của converter lúc ingest, số nguyên ≥ 1 tăng tay **chỉ khi dữ liệu converter ghi ra đổi** (`drive2sim/ingest/manifest.py`: `KITTI360_OUTPUT_VERSION` hiện là `3`, `PHENIKAA_OUTPUT_VERSION` là `2`; `DRIVESTUDIO_OUTPUT_VERSION` tách thành dict theo từng dataset DriveStudio: `2` cho 6 converter gốc đã thêm `timestamps.txt` ngày 28/11/2026 gồm `nuscenes`, `waymo`, `argoverse`, `pandaset`, `nuplan`, `kitti`, và `1` cho `physicalai` vốn đã ghi `timestamps.txt` từ đầu). Manifest `1.0` không có trường này vẫn đọc được và được coi là `1` (riêng `converter_version` ghi commit `188fb9b`, đã có khớp Mei mới, được coi là `2` với KITTI-360). Cảnh có phiên bản khác phiên bản hiện tại của converter là **cảnh cũ**: `scene validate`, Studio, `approach check`, `run start` cảnh báo (không chặn), `kaggle ingest` dùng notebook mới (mục 9.4). Riêng với 6 converter `drivestudio.<dataset>` (nuScenes, Waymo, Argoverse 2, PandaSet, nuPlan, KITTI), vì khác biệt duy nhất giữa phiên bản 1 và 2 là `timestamps.txt`, lệnh `d2s scene timestamps` sau khi ghi bù và kiểm tra hợp lệ sẽ nâng `source.output_version` từ 1 lên 2 (chỉ ghi `timestamps.txt` và trường `source.output_version` của manifest), nhờ đó cảnh hết cảnh báo `converter.outdated`. Converter không do tool quản lý (cảnh tự làm) không có phiên bản, không bị xét. Trường này không nằm trong khoá cache (mục 5.2) hay tên dataset cảnh trên Kaggle (mục 10.1), để cache và dataset đã có vẫn dùng được.
 - Thay đổi từ `0.1`: bỏ phần `ncore` (dữ liệu chuẩn không còn là NCore); file `0.x` không đọc được nữa.
 - `cameras[].model` ghi đúng mô hình trong nguồn, nên có thể là `ideal_pinhole` (với nguồn NCore); approach chỉ khai báo nhận ba mô hình chuẩn (mục 10.3), và `ideal_pinhole` được coi là `opencv_pinhole` với hệ số méo bằng 0. Mỗi camera ghi mô hình riêng; một cảnh có thể có cả camera pinhole lẫn mắt cá (KITTI-360). `track` của cảnh là `fisheye` khi có ít nhất một camera thuộc track fisheye. Engine vẫn kiểm từng camera của split với mô hình approach nhận (mục 4.2), nên approach chỉ vẽ pinhole bị khoá trên split có camera mắt cá.
 - Các giá trị trong ví dụ chỉ minh hoạ định dạng.
@@ -159,6 +161,12 @@ Approach khai báo các `strategy` mà codebase của nó hỗ trợ (`requires.
 
 `converter.outdated` (`warning`): cảnh được ingest bằng converter cũ (mục 2.2), `details` là `{"output_version", "current_output_version"}`; cảnh vẫn chạy được.
 
+`timestamps.missing` (`warning`): cảnh chưa có `timestamps.txt` (mục 2.1); cảnh vẫn chạy được, renderer L2 dùng mốc giả nội bộ cho tới khi ghi bù bằng `d2s scene timestamps`.
+
+`timestamps.invalid` (`error`): `timestamps.txt` không đọc được, có dòng không phải số nguyên, số dòng khác `timeline.num_frames`, hoặc mốc không tăng ngặt.
+
+`ingest.camera_skipped`: converter bỏ một camera của nguồn, đọc từ `cameras_skipped` (`{camera: lý do}`) trong `reports/ingest.json` (hiện có ở PHENIKAA). `warning` khi camera có ảnh nhưng thiếu ở một số mốc (lý do dạng `27/200 ảnh`); `info` khi nguồn không có ảnh của camera đó (`không có thư mục ảnh`, `thư mục ảnh rỗng`) hoặc người dùng không chọn nó (`không chọn (--cameras)`). `details` là `{"camera", "reason"}`. `d2s scene ingest` in các mục này sau khi ingest.
+
 ### 3.3 `reports/rig.json`
 
 Sơ đồ camera trên xe và quỹ đạo xe, nhìn từ trên xuống, cho Studio (SPEC mục 8A). Ghi bởi `drive2sim/recon/tools/scene_rig.py` (cần PyTorch): nó dựng `DrivingDataset` của DriveStudio ở chế độ viewer (đọc pose, calib, không đọc ảnh, LiDAR) và lấy pose camera, intrinsics mà loader của dataset đưa cho trainer, **không** tự đọc file pose của từng dataset (mỗi dataset lưu khác nhau), nên sơ đồ đúng bằng dữ liệu train và chạy được với cảnh ingest trên Kaggle. `d2s scene ingest` (và ingest trong Studio) ghi nó sau khi ingest; lỗi ở bước này chỉ là cảnh báo. Cảnh có trước: `d2s scene rig <scene_id>` hoặc nút tạo ở tab Camera của trang cảnh. Notebook ingest trên Kaggle chạy `d2s scene ingest`, và file nằm trong `reports/` nên được tải về cùng file nhỏ (mục 9.4).
@@ -191,7 +199,7 @@ LiDAR chiếu lên ảnh để kiểm tra calib, pose (`drive2sim/recon/tools/li
 
 ### 4.1 File khai báo
 
-`drive2sim/approaches/<approach_id>.yaml`. Approach là danh sách stage chạy lần lượt; các khâu thay thế được cho nhau là *mục cấu hình*, quyết định trước khi chạy (`ARCHITECTURE.md` mục 2.5).
+`drive2sim/approaches/<approach_id>.yaml`. Mỗi file là một **phương pháp** (OmniRe, PVG...), thuộc một **hướng tiếp cận** ghi ở `kind` (SPEC mục 3); tên `approach` trong định danh, file và API được giữ vì lý do lịch sử. Approach là danh sách stage chạy lần lượt; các khâu thay thế được cho nhau là *mục cấu hình*, quyết định trước khi chạy (`ARCHITECTURE.md` mục 2.5).
 
 ```yaml
 schema_version: d2s-approach/0.3
@@ -202,6 +210,7 @@ codebase: drivestudio              # drivestudio | external:<tên>
 level: L1                          # L1 | L2 | L3 | L4
 kind: per_scene                    # per_scene | feed_forward | slam (tuỳ chọn, mặc định per_scene)
 experimental: false                # true: chưa nghiệm thu, Studio gắn nhãn "thử nghiệm" (tuỳ chọn)
+# disabled: "lý do"                # có: approach bị tắt, ẩn và không chạy được (tuỳ chọn)
 dynamics: boxes                    # boxes | time | option | static (tuỳ chọn)
 requires:
   camera_models: [opencv_pinhole, opencv_fisheye, ftheta]   # nhận được với ít nhất một tổ hợp lựa chọn
@@ -272,6 +281,7 @@ Ví dụ trên là dạng đích: stage `init.*` chưa có (ARCHITECTURE mục 4
 - `groups`, và `label`, `help`, `labels`, `descriptions`, `group` của mục cấu hình, và `preset_help` chỉ dùng để hiển thị (thêm từ `0.2`; file `0.1` vẫn đọc được). Studio hiện các mục cấu hình theo nhóm; giải thích của mục cấu hình, của từng lựa chọn, của preset và lý do một lựa chọn bị khoá nằm trong icon (i), không hiện thành dòng chữ trên trang. Thuật toán phụ trợ (FastGS, và sau này các thuật toán tăng tốc khác) đặt mỗi thuật toán thành một mục cấu hình bật/tắt riêng trong nhóm `speedup`; tổ hợp chưa có file config thì khai báo trong `constraints`. Viết tiếng Việt như `reason` của ràng buộc. Thêm approach hay lựa chọn mới không cần sửa Studio: thiếu các trường này thì Studio hiện tên mục cấu hình và giá trị thô.
 - `kind` (tuỳ chọn, thêm sau `0.3` mà không tăng phiên bản; mặc định `per_scene`): loại phương pháp, chỉ để Studio chia nhóm danh sách approach ở trang Chạy mới; engine không đọc. `per_scene`: train riêng cho từng cảnh (OmniRe, PVG, Street Gaussians, DeformableGS, BezierGS); `feed_forward`: suy ra cảnh bằng một lần chạy model đã học sẵn, không train theo cảnh (Instant NuRec); `slam`: vừa ước lượng pose camera vừa dựng bản đồ (MCGS-SLAM). Loại này khác `codebase`: `codebase` nói code chạy ở môi trường nào, `kind` nói method hoạt động ra sao.
 - `experimental` (tuỳ chọn, thêm sau `0.3` mà không tăng phiên bản; mặc định `false`): `true` khi approach đã nối vào tool nhưng chưa nghiệm thu, tức chưa có run train và eval đầy đủ chạy xong trên GPU (hiện là XSIM). Studio gắn nhãn "thử nghiệm" ở trang Chạy mới, `d2s approach list` ghi thêm cột. Chỉ để hiển thị; engine không đọc, run vẫn tạo và chạy bình thường. Bỏ trường này khi approach đã nghiệm thu.
+- `disabled` (tuỳ chọn, thêm sau `0.3` mà không tăng phiên bản; mặc định không có): lý do approach bị tắt trong tool (hiện là XSIM, từ 28/11/2026). Approach bị tắt: không có trong danh sách (`list_approach_ids` mặc định bỏ; `GET /api/approaches`, `d2s approach list`, Trợ lý); `resolve` từ chối nên `approach check`, `run start` và `POST /api/runs`, `POST /api/approaches/{id}/check` trả lỗi `invalid_request` (mã thoát `2`); `GET /api/approaches/{id}`, `GET /api/approaches/{id}/environment` trả `400`; run đã có không chạy tiếp (`execute_run`, `POST /api/runs/{id}/resume`), không xuất lại (`POST /api/runs/{id}/export`, `d2s export`, kiểm trước khi sửa `run.json`), không đẩy lên Kaggle, Colab (`require_remote_codebase`); môi trường riêng chỉ approach bị tắt dùng (`xsim`) không cài qua `POST /api/environment/install`. Code, file approach và run cũ được giữ: run cũ vẫn xem, tải về được. Bỏ trường này để bật lại.
 - `dynamics` (tuỳ chọn, thêm sau `0.3` mà không tăng phiên bản): cách approach dựng vật chuyển động (xe, người), Studio hiện thành nhãn trên thẻ approach ở trang Chạy mới. `boxes`: xe, người là node riêng đi theo box 3D của cảnh (OmniRe, Street Gaussians, BezierGS, XSIM); `time`: Gaussian đổi theo thời gian, không cần box, không tách riêng từng vật (PVG, DeformableGS); `option`: tuỳ một mục cấu hình, mặc định tắt (Instant NuRec, `include_dynamic`); `static`: bản đồ tĩnh (MCGS-SLAM). Chỉ để hiển thị; điều kiện về box vẫn do `requires.cuboids` quyết định, và Studio làm mờ approach có `cuboids: required` khi cảnh không có box (`available.cuboids: none`), cùng quy tắc với kiểm tra lúc tạo run.
 - `retired_options` (tuỳ chọn, thêm sau `0.3` mà không tăng phiên bản): mục cấu hình đã gỡ khỏi approach, cùng dạng với `options`. Engine không đọc; Studio dùng nhãn và `default` cũ để hiện cấu hình của run cũ còn ghi mục đó (ẩn khi run dùng giá trị mặc định). Tên không được trùng mục trong `options`. Ví dụ `omnire.yaml` giữ `densify` (MCMC, gỡ 19/11/2026). Ô cấu hình trên Studio luôn hiện `renderer` đầu tiên, kể cả khi là mặc định, trừ khi preset của run đã đặt renderer.
 - **Loại camera (track).** Approach không ghi track. Track suy ra từ mô hình camera: `opencv_pinhole`, `ideal_pinhole` là track `pinhole`; `opencv_fisheye`, `ftheta` là track `fisheye`. `requires.camera_models` là mọi mô hình approach nhận với **ít nhất một** tổ hợp lựa chọn. Lựa chọn chỉ nhận một phần thì ghi trong `camera_models` của mục cấu hình đó, mỗi lựa chọn một danh sách, chỉ dùng mô hình có trong `requires.camera_models` (thêm từ `0.3`). Ví dụ OmniRe: 3DGS gốc chỉ vẽ pinhole, 3DGUT và 3DGEER vẽ thêm fisheye, F-theta (`drive2sim/recon/trainers/base.py`, `camera_rasterization_kwargs`). Vậy track của từng preset suy ra từ lựa chọn của preset đó: `paper` chỉ pinhole, `geer` cả hai. API Studio (`GET /api/approaches`) và `d2s approach list`, `show` trả thêm `camera_support`: `{"tracks", "camera_models", "default": {...}, "presets": {tên: {...}}}` (`resolve.camera_support`). File `0.1`, `0.2` có trường `track` vẫn đọc được; trường đó bị bỏ qua.
@@ -316,6 +326,8 @@ class Stage(ABC):                      # lớp gốc; lớp con khai báo thuộ
     inputs: dict[str, str]             # tên đầu vào → loại artifact, hoặc "scene" / "split"
     optional_inputs: frozenset[str]    # tên trong inputs có thể thiếu (mặc định rỗng)
     outputs: dict[str, str]            # tên đầu ra → loại artifact
+    keep_outputs: bool                 # mặc định False; True: chạy lại không xoá kết quả cũ (render.novel)
+    affects_run_status: bool           # mặc định True; False: lỗi/huỷ không đổi run đã xong thành failed/cancelled
     Params: type[pydantic.BaseModel]
 
     def run(self, ctx: StageContext, inputs: dict[str, Path], params: BaseModel) -> dict[str, Path]:
@@ -338,6 +350,8 @@ Stage đăng ký bằng `@register_stage("<stage_id>")`. Engine lo cache, file `
 - `inputs` của `run` chỉ chứa artifact: tên đầu vào → thư mục của artifact. Cảnh và split đọc từ `ctx`. Khai báo `"scene"` hoặc `"split"` trong `inputs` của lớp nghĩa là kết quả phụ thuộc cảnh hoặc split, nên `scene_id` hoặc `split_id` vào khoá cache.
 - Decorator kiểm tra khai báo ngay lúc import và từ chối: tên lớp sai mẫu `<Nhóm><Tên>Stage`; `version` sai dạng `MAJOR.MINOR.PATCH`; `cacheable` khác quy tắc của nhóm (`true` với `prep`, `init`; `false` với nhóm khác, mục 5.2); loại artifact không có trong bảng mục 5.4; không có **đúng một** đầu ra (thư mục kết quả của stage là một artifact, `artifact.json` có một `artifact_type`); `Params` không phải lớp Pydantic; `stage_id` đã được lớp khác đăng ký.
 - Cài trong `drive2sim/engine/stage.py` (interface) và `drive2sim/engine/registry.py` (đăng ký, nạp mọi stage trong `drive2sim/stages/`).
+- `keep_outputs` (chỉ cho stage không cache): `reset_stage` (chạy lại một stage, `d2s export`, `d2s render`) chỉ xoá `done` và đặt lại thời gian, VRAM, không xoá thư mục stage, để stage ghi lần chạy mới vào thư mục con riêng mà các lần trước còn nguyên. `insert_stage` (model của run đổi) vẫn xoá cả thư mục. Hiện chỉ `render.novel` dùng.
+- `affects_run_status` (mặc định `True`): đặt `False` cho stage phụ chạy trên run đã train xong (hiện chỉ `render.novel`). Khi stage này lỗi hoặc bị huỷ, bản thân stage vẫn ghi `status` (`failed` / `cancelled`) và `error`, nhưng trạng thái của cả run được tính lại từ các stage còn lại (mục 6.2).
 - `optional_inputs`: đầu vào artifact có thể thiếu. Nếu không stage nào phía trước tạo ra loại artifact đó, engine bỏ qua thay vì báo lỗi, và `inputs` của `run` không có tên đó. Ví dụ `train.drivestudio` nhận `masks` và `smpl` khi approach có `prep.masks_segformer`, `prep.smpl`; thiếu thì tắt `load_sky_mask`, `load_smpl` của DriveStudio.
 
 ### 5.2 Nơi ghi kết quả
@@ -422,6 +436,7 @@ runs/<scene_id>/<approach_id>/<run_id>/
         │   └── done
         ├── eval.standard/               # summary.json, frames.jsonl, artifact.json, done
         ├── export.ply_world/            # scene.ply, scene.json, cameras.json, artifact.json, done
+        ├── render.novel/<render_id>/    # mỗi lần render quỹ đạo mới (L2): novel.mp4, trajectory.json, novel.json, log.txt; xoá lần render thì xoá cả log.txt; lần render lỗi/huỷ bị xoá thư mục thì chép log sang render.novel/failed-<render_id>.log
         └── eval.ply/                    # ply_gap.json, background/scene.ply, artifact.json, done
 ```
 
@@ -484,7 +499,7 @@ Huỷ run (`d2s run cancel`, `POST /api/runs/{run_id}/cancel`) chỉ ghi file `c
 }
 ```
 
-- `status` lấy một trong: `pending`, `running`, `succeeded`, `failed`, `cancelled`.
+- `status` lấy một trong: `pending`, `running`, `succeeded`, `failed`, `cancelled`. Quy tắc tính khi một stage dừng vì lỗi hoặc huỷ: với stage thường (`affects_run_status = True`), cả run chuyển sang `failed`/`cancelled`; với stage phụ (`affects_run_status = False`, ví dụ `render.novel`), stage đó vẫn ghi `failed`/`cancelled` và `error`, còn `status` của run được tính lại từ các stage còn lại — mọi stage khác đều `succeeded` thì run giữ `succeeded` (và sự kiện `status`/`done` phát trạng thái này), không thì giữ `failed`/`cancelled`.
 - `approach.options` ghi lựa chọn đã quyết định cho mọi mục cấu hình, kể cả mục để `auto`. Studio lọc và so sánh run theo trường này.
 - `stages[].params` ghi tham số đã gộp và đã điền mặc định của từng stage. `d2s run resume` chạy tiếp theo đúng các tham số này, không đọc lại file approach (file có thể đã bị sửa).
 - `stages[].error` chỉ có khi stage `failed`, cùng hình dạng lỗi với API (mục 11.3). Traceback đầy đủ nằm trong `d2s/log.txt`.
@@ -575,10 +590,10 @@ Các giá trị trong ví dụ chỉ minh hoạ định dạng. Trường nào k
 
 ### 6.5 Benchmark: `benchmarks/<tên>.yaml` và kết quả
 
-Benchmark so các run đã có kết quả (thiết kế ở báo cáo tuần 03 mục 4.2, yêu cầu R1–R8). File định nghĩa nằm trong thư mục làm việc, do người viết tay; mỗi mục là một nhóm run được xếp hạng với nhau. `bench_track` là track của benchmark (`A` dựng từng cảnh, `B` quãng đường dài, `C` feed-forward), **không phải** loại camera pinhole hay fisheye. Track `A` bắt buộc có `cell`: `A-LB` (có LiDAR và box), `A-L` (chỉ LiDAR), `A-0` (không cả hai); track khác không có `cell`. Mọi run trong một mục phải cùng cảnh và split.
+Benchmark so các run đã có kết quả (thiết kế ở báo cáo tuần 03 mục 4.2, yêu cầu R1–R8). File định nghĩa nằm trong thư mục làm việc, do người viết tay hoặc do nút "Lưu thành benchmark" của trang So sánh ghi (`POST /api/benchmarks/{name}/entries`, mục 11.1; `engine/benchmark.py`, `save_entry`): nhóm mới cùng `bench_track`, `cell`, `scene_id`, `split_id` với một nhóm đã có thì thay nhóm đó ở đúng vị trí, không thì thêm vào cuối; `calibration` và các nhóm khác giữ nguyên. File được ghi lại từ schema nên **chú thích viết tay bị mất**. Mỗi mục là một nhóm run được xếp hạng với nhau. `bench_track` là track của benchmark (`A` dựng từng cảnh, `B` quãng đường dài, `C` feed-forward), **không phải** loại camera pinhole hay fisheye. Track `A` bắt buộc có `cell`: `A-LB` (có LiDAR và box), `A-L` (chỉ LiDAR), `A-0` (không cả hai); track khác không có `cell`. Mọi run trong một mục phải cùng cảnh và split.
 
 ```yaml
-schema_version: d2s-benchmark/0.2
+schema_version: d2s-benchmark/0.3
 calibration:                      # tuỳ chọn: một cấu hình train lặp theo seed, đo σ của PSNR
   scene_id: kitti360_drive-0003
   split_id: every10_front2
@@ -589,13 +604,27 @@ entries:
     scene_id: kitti360_drive-0003
     split_id: every10_front2
     runs: [20261124-101500-pvg-a1b2, 20261124-103000-deformablegs-c3d4]
+studies:                          # tuỳ chọn, từ 0.3: chuỗi run chỉ khác nhau một yếu tố
+  - name: do-dai-duong-omnire
+    kind: scalability             # scalability | sensitivity
+    variable: distance_m          # distance_m, num_cameras, calib_rot_deg, calib_trans_m tự đọc từ run
+    unit: m
+    points:
+      - {run: 20261201-090000-omnire-aaaa}
+      - {run: 20261201-100000-omnire-bbbb}
+  - name: so-iteration
+    kind: sensitivity
+    variable: train_iters         # biến khác: mọi điểm phải ghi value
+    points:
+      - {run: 20261201-110000-omnire-cccc, value: 7000}
+      - {run: 20261201-120000-omnire-dddd, value: 30000}
 ```
 
 `d2s benchmark <file> [--out <kết quả.json>]` đọc các file kết quả đã có của run (không chạy GPU) và ghi `d2s-benchresult`:
 
 ```json
 {
-  "schema_version": "d2s-benchresult/0.4",
+  "schema_version": "d2s-benchresult/0.5",
   "tie_threshold_db": 0.3,
   "tie_threshold_source": "default",
   "warnings": [],
@@ -625,6 +654,25 @@ entries:
       ],
       "warnings": []
     }
+  ],
+  "studies": [
+    {
+      "name": "do-dai-duong-omnire",
+      "kind": "scalability",
+      "variable": "distance_m",
+      "unit": "m",
+      "points": [
+        {"value": 120.0, "value_source": "run",
+         "row": {"run_id": "20261201-090000-omnire-aaaa", "approach_id": "omnire", "rank": 1,
+                 "tied_with_best": false, "psnr": 26.1, "train_time_s": 1500, "peak_vram_mb": 5200,
+                 "distance_m": 120.0, "train_s_per_100m": 1250.0}},
+        {"value": 480.0, "value_source": "run",
+         "row": {"run_id": "20261201-100000-omnire-bbbb", "approach_id": "omnire", "rank": 2,
+                 "tied_with_best": false, "psnr": 24.9, "train_time_s": 5400, "peak_vram_mb": 13800,
+                 "distance_m": 480.0, "train_s_per_100m": 1125.0}}
+      ],
+      "warnings": []
+    }
   ]
 }
 ```
@@ -641,6 +689,8 @@ Các con số trong ví dụ chỉ minh hoạ định dạng. Quy tắc:
 - **R8**: `train_time_s`, `recon_time_s` (tổng thời gian dựng cảnh tới khi xuất xong `scene.ply`), `peak_vram_mb`, `render_fps`, `gpu`. Chỉ so được giữa run cùng loại GPU; khác GPU thì bước phân xử thời gian train không chạy.
 - Trường để trống nghĩa là **chưa đo**. Chưa đo: KID khi lệch làn (R2, hoãn), PSNR quanh chỗ nối chunk (R6). Chủ ý **không đo**: `ghost_ratio` (chưa có định nghĩa, chỉ có nghĩa với method tách lớp nền và vật động), `static_psnr` như tiêu chí xếp hạng (R3 dùng PSNR nền tĩnh nhưng chỉ để tính export gap), ATE tự tính (chỉ method tự ước lượng pose có; ghi số do method báo), "kết quả xác định" (thay bằng một lần đo dao động theo seed để đặt ngưỡng hoà). Lý do ở ARCHITECTURE mục 2.17.
 - `warnings` nêu khi nhóm không so được trực tiếp: run chưa có kết quả, GPU khác nhau (thời gian, VRAM, FPS), protocol không so được, các run ngang nhau mà không phân xử được.
+- **Study** (từ `d2s-benchmark/0.3`, `d2s-benchresult/0.5`; ARCHITECTURE mục 2.17): một chuỗi run chỉ khác nhau đúng một yếu tố, để xem metric thay đổi theo yếu tố đó; không xếp hạng, không có người thắng. `kind: scalability` xét chi phí khi cảnh lớn dần (thường `distance_m`; dòng có thêm `train_s_per_100m`, `ply_mb_per_100m` như track B); `kind: sensitivity` xét chất lượng nhạy với một yếu tố đầu vào. Các run của study có thể thuộc split khác nhau (scalability dùng các split cùng cảnh, đoạn khung dài dần), mỗi run một điểm, ít nhất hai điểm. `variable` là tên biến chữ thường; bốn biến engine tự đọc từ run khi điểm không ghi `value` (`value_source: run`): `distance_m` (quãng đường qua các khung test của camera đã train, cần `frames.jsonl`), `num_cameras` (số camera đã train của split, bỏ camera chỉ test), `calib_rot_deg`, `calib_trans_m` (tham số cùng tên của `train.drivestudio`, run không đặt là 0). Biến khác thì mọi điểm phải ghi `value` (`value_source: file`). Điểm trong kết quả xếp theo `value` tăng dần, `row` cùng trường với một dòng của nhóm (`rank` là thứ tự theo `value`, `tied_with_best` luôn `false`). `warnings` của study nêu khi các điểm khác nhau ở **thứ khác ngoài biến** (approach, cấu hình, GPU, số iteration, cỡ ảnh lúc train trừ khi biến là `resolution`, cảnh), có run chạy thử nhanh, run chưa có kết quả, hay hai điểm cùng giá trị: khi đó chênh lệch không chắc là do biến. Lỗi (không dựng được kết quả): run không có, hoặc biến tự đọc chưa đọc được ở một run (ví dụ chưa có `frames.jsonl`) mà điểm không ghi `value`.
+- File định nghĩa cần ít nhất một mục `entries` hoặc `studies`; tên study không trùng trong file. Trang So sánh ghi study bằng nút "Lưu thành study" (`POST /api/benchmarks/{name}/studies`, mục 11.1; `save_study`): study cùng tên thì thay ở đúng vị trí; nhóm, `calibration` và study khác giữ nguyên.
 
 ## 7. Gói xem trước
 
@@ -702,8 +752,9 @@ class CameraSpec:                  # cùng trường với một camera trong ma
     model: str                     # opencv_pinhole | opencv_fisheye | ftheta
     width: int
     height: int
-    intrinsics: dict
-    shutter: str
+    intrinsics: dict               # fx, fy, cx, cy; opencv_fisheye thêm k1..k4; ftheta: calib F-theta
+    shutter: str                   # GLOBAL | ROLLING_TOP_TO_BOTTOM | ...; như manifest
+    source_camera_id: str | None = None   # camera của cảnh lấy chỉnh màu, bầu trời (L2)
 
 @dataclass
 class ActorState:
@@ -713,6 +764,10 @@ class ActorState:
     visible: bool = True
 
 class Renderer(Protocol):              # L2
+    world_frame: str                   # hệ của mọi pose vào, ra; dòng DriveStudio: drivestudio_world
+    timeline_us: list[int]             # timestamp của từng khung của cảnh, tăng dần
+
+    def camera(self, camera_id: str) -> CameraSpec: ...   # camera đã train, đúng kích thước đã train
     def render(self, camera: CameraSpec, T_camera_world_start: np.ndarray,
                T_camera_world_end: np.ndarray, timestamp_us: int,
                actors: list[ActorState] | None = None,
@@ -729,6 +784,11 @@ class ActorEditor(Protocol):           # L3
 
 - `T_camera_world` đưa điểm từ camera sang `world` (quy ước mục 1), tương ứng `camtoworlds` của DriveStudio.
 - **L2:** approach cung cấp `Renderer`. Khi `actors` là `None`, render theo quỹ đạo đã dựng.
+- **Hệ của pose ở L2** (ARCHITECTURE mục 2.20): pose đi vào, ra `Renderer` ở hệ ghi trong `world_frame`, là hệ world gốc của run (`drivestudio_world` cho `codebase: drivestudio`, như `cameras.json` mục 7), chưa phải hệ `world` theo quy ước NCore ở mục 1. Đổi sang hệ NCore là việc của L4.
+- **Thời gian:** `timestamp_us` được đổi sang khung gần nhất trong `timeline_us`; không nội suy giữa hai khung. `timeline_us` lấy từ `timestamps.txt` của cảnh (mục 2.1), cắt theo đoạn khung của run. Cảnh cũ chưa có file này: renderer dùng dòng thời gian giả 10 Hz (`khung × 100000`) **chỉ ở bên trong**, đặt `synthetic_timeline = True`, và `d2s render novel`, Studio báo cảnh báo kèm lệnh `d2s scene timestamps`; mốc giả không bao giờ được ghi ra file (mục 8.1).
+- **Camera:** `source_camera_id` chọn camera của cảnh có chỉnh màu (`AffineTransform`) và bầu trời được dùng; `None` là camera đầu của split. `camera(id)` trả mô hình, kích thước, K, hệ số méo của camera đó như lúc train; đổi `model`, `width`, `height`, `intrinsics` để render bằng camera khác. Mô hình camera không vẽ được với renderer của run (fisheye, F-theta cần 3DGUT hoặc 3DGEER, ARCHITECTURE mục 2.15) làm `render` ném `ValueError` có lý do.
+- **Rolling shutter:** `T_camera_world_end` chỉ có tác dụng khi `shutter` khác `GLOBAL` và renderer là 3DGUT hoặc 3DGEER; với 3DGS, pose ở giữa hai pose được dùng.
+- **Đầu ra:** `rgb` `uint8[H,W,3]`, pixel ngoài vùng tia hợp lệ của ống kính là đen. `depth` chỉ có khi renderer của run trả độ sâu; không có thì `render` ném `ValueError`. `actors` khác `None` ở L2 ném `NotImplementedError`.
 - **L3:** approach cung cấp thêm `ActorEditor`. Với dòng DriveStudio, actor rigid sửa được qua `instances_trans`, `instances_quats`, `instances_fv` của RigidNodes.
 - **L4:** `Renderer` xử lý đúng `actors` trong từng yêu cầu mà không giữ trạng thái giữa các yêu cầu, như yêu cầu của `DynamicObject` trong proto.
 
@@ -741,6 +801,29 @@ class ActorEditor(Protocol):           # L3
 | `frame_start_us`, `frame_end_us` | `timestamp_us` lấy ở giữa; pose đầu và cuối dùng cho rolling shutter |
 | `dynamic_objects` | `actors` |
 | `get_dynamic_objects` | `list_actors` + `get_trajectory` |
+
+### 8.1 `trajectory.json`: quỹ đạo camera cho render L2
+
+Stage `render.novel` ghi quỹ đạo đã render vào `render.novel/<render_id>/trajectory.json`; `d2s render novel --trajectory <file>` và tham số `trajectory_file` đọc file cùng định dạng (viết tay hoặc lấy từ lần render trước).
+
+`<render_id>` có dạng `YYYYMMDD-HHMMSS-<4 hex>` (giờ UTC lúc gửi). Cạnh đó, `novel.json` ghi: `render_id`, `name` (nhãn người dùng đặt, có thể rỗng), `created_utc`, `params` (tham số stage của lần render), `num_frames`, `width`, `height`, `model`, `camera`, `render_ms_mean`, `peak_vram_mb`, `synthetic_timeline`, `warnings`.
+
+```json
+{
+  "schema_version": "d2s-trajectory/0.1",
+  "frame": "drivestudio_world",
+  "camera": {"source_camera_id": "CAM_FRONT", "model": "opencv_pinhole", "width": 800, "height": 450},
+  "fps": 10,
+  "poses": [
+    {"frame": 0, "timestamp_us": 1532402927647951, "T_camera_world": {"translation": [1.0, 0.0, 0.0], "rotation_wxyz": [1.0, 0.0, 0.0, 0.0]}},
+    {"frame": 1, "timestamp_us": 1532402927747951, "T_camera_world": {"translation": [1.0, 0.0, 0.9], "rotation_wxyz": [1.0, 0.0, 0.0, 0.0]}}
+  ]
+}
+```
+
+- `frame` phải trùng `world_frame` của renderer của run; khác thì báo lỗi.
+- `camera`: camera ảo; `model`, `width`, `height` để trống thì lấy của `source_camera_id` như lúc train. `fov_deg` (tuỳ chọn) đặt góc nhìn khi đổi mô hình camera, như `prepare_novel_view_render_data` của DriveStudio.
+- `poses` theo thứ tự phát. `frame` (bắt buộc) là chỉ số khung của **run** (0 là khung đầu của đoạn khung run đã train); renderer dùng nó để chọn thời điểm. `timestamp_us` chỉ có khi cảnh có `timestamps.txt` (mốc thật); cảnh cũ chưa có file thì bỏ trường này, không ghi mốc giả. Khi đọc file có cả hai trường, `frame` được dùng và `timestamp_us` chỉ để đối chiếu. `frame` không cần tăng dần (đứng yên một chỗ và quay camera là hợp lệ).
 
 ## 9. Worker, Kaggle và Colab
 
@@ -939,11 +1022,12 @@ Lệnh có dạng `d2s <nhóm> <hành động> [tuỳ chọn]`. Tuỳ chọn dà
 
 | Lệnh | Việc |
 |---|---|
-| `d2s source inspect <thư mục>` | Xem trước thư mục dữ liệu gốc: nhận ra dataset, báo có gì, gợi ý lệnh ingest; không ghi gì |
+| `d2s source inspect <thư mục> [--calib DIR]` | Xem trước thư mục dữ liệu gốc: nhận ra dataset, báo có gì (PHENIKAA: camera có ảnh, số mốc có ảnh của từng camera, LiDAR, box đọc từ đĩa), chỉ in lệnh ingest khi không còn lỗi; khi thiếu calib, `suggested_args` chỉ ra `--calib` cần bổ sung; không ghi gì |
 | `d2s scene ingest <nguồn> [--source-type <dataset>] [--version <phiên bản>] [--sequence <chuỗi gốc>] [--scene <scene_id>] [--interpolate-n <N>] [--workers <N>] [--start-frame <số hiệu>] [--num-frames <N>] [--cameras <id,...>] [--max-gap <N>]` | Chuyển một chuỗi của nguồn sang `data/<scene_id>/`, ghi manifest và báo cáo kiểm tra; bỏ `--source-type` thì tự nhận dạng như `source inspect`. `scene_id` mặc định `<dataset>_<chuỗi gốc>`. Mã thoát `1` nếu báo cáo có lỗi. Hỗ trợ nuScenes, Waymo, Argoverse 2, PandaSet, KITTI, nuPlan, PhysicalAI, KITTI-360; phiên bản và chuỗi được tự chọn khi chỉ có một. Bốn tuỳ chọn cuối chỉ dùng cho KITTI-360: số hiệu khung gốc nhỏ nhất, số khung tối đa (mặc định cả đoạn liền nhau dài nhất), camera cần ghi, khoảng cách lớn nhất giữa hai khung liền nhau (mặc định 5) |
 | `d2s scene validate <scene_id>` | Kiểm tra lại, ghi `validation.json`; cảnh ingest bằng converter cũ có mục cảnh báo `converter.outdated` (mục 3.2) |
 | `d2s scene list` / `d2s scene show <scene_id>` | Liệt kê cảnh; xem manifest và báo cáo |
 | `d2s scene delete <scene_id>` | Xoá dữ liệu chuẩn, split, cache và run của cảnh; hỏi xác nhận |
+| `d2s scene timestamps <scene_id> [--source <thư mục gốc>] [--force]` | Ghi bù `timestamps.txt` (mục 2.1) cho cảnh ingest trước 28/11/2026, bằng script tiền xử lý của dataset chỉ chạy bước mốc thời gian, kiểm tra hợp lệ trước khi chép vào cảnh rồi kiểm tra lại; cần dữ liệu gốc trên máy (`--source`, cảnh có `raw_source.json` thì lấy từ đó); `--force` ghi đè file đã có (kể cả khi file cũ hỏng); chỉ ghi `timestamps.txt` và trường `source.output_version` của manifest |
 | `d2s scene rig <scene_id>` | Ghi `reports/rig.json` (mục 3.3) cho cảnh đã ingest, rồi kiểm tra lại; cần PyTorch |
 | `d2s scene lidar-check <scene_id>` | Chiếu LiDAR lên ảnh, ghi `reports/lidar_check.json`, `reports/lidar_overlay/` (mục 3.4) rồi kiểm tra lại; mã thoát 1 khi có cảnh báo `projection.*`; cần PyTorch và ảnh trên máy |
 | `d2s split create <scene_id> --strategy every_nth_frame:8 [--cameras <id,...>] [--frame-range <đầu>,<cuối>] [--test-only-cameras <id,...>] [--split <split_id>]` | Tạo split; mặc định mọi camera và cả cảnh, tên theo mục 10.1. `--test-only-cameras` (từ `d2s-split/0.2`) là camera chỉ test, không train (mục 3.1), phải nằm trong cảnh; nên đặt `--split` riêng vì tên mặc định trùng split cùng camera mà train hết. API Studio (`POST .../splits`) chưa nhận trường này |
@@ -963,6 +1047,8 @@ Lệnh có dạng `d2s <nhóm> <hành động> [tuỳ chọn]`. Tuỳ chọn dà
 | `d2s benchmark <file.yaml> [--out <file.json>]` | Bảng benchmark theo file định nghĩa (mục 6.5): xếp hạng từng nhóm run, chọn run thắng, liệt kê đoạn đường hỏng; chỉ đọc file kết quả của run, không chạy GPU |
 | `d2s pack <run_id>... --output <file.tar> [--dry-run]` | Gói đầy đủ các run đã chọn, gồm mọi checkpoint, cảnh chuẩn và cache được tham chiếu. `--dry-run` chỉ kiểm kê đường dẫn và dung lượng. Không ghi đè file có sẵn, không gói run đang chạy. Kèm mô hình SMPL cần thiết tại smpl_models/SMPL_NEUTRAL.pkl; bỏ view/viewer tạm có thể dựng lại và thông tin đăng nhập; không lấy dữ liệu gốc ngoài cảnh chuẩn. |
 | `d2s export ply <run_id>` / `d2s export preview <run_id>` | Chạy lại stage export cho một run |
+| `d2s render novel <run_id> [--name <nhãn>] [--camera <camera_id>] [--shift-right <m>] [--shift-up <m>] [--yaw <độ>] [--pitch <độ>] [--trajectory <file>] [--model opencv_pinhole\|opencv_fisheye\|ftheta] [--fov <độ>] [--size <rộng>x<cao>] [--frames <đầu>,<cuối>] [--fps <số>]` | Chạy `render.novel` (L2, ARCHITECTURE mục 2.20): video theo quỹ đạo mới vào `render.novel/<render_id>/`, các lần render trước giữ nguyên; in `render_id`. Mặc định quỹ đạo của camera `--camera` (camera đầu của split) qua mọi khung; `--shift-right`, `--shift-up` dời camera theo trục phải và trục lên của chính nó (mét), `--yaw` (dương quay trái), `--pitch` (dương ngẩng lên) xoay quanh tâm camera; `--trajectory` đọc `trajectory.json` (mục 8.1) thay cho các tuỳ chọn dời, xoay. Approach dưới L2 hoặc run chưa có checkpoint trên máy (run Kaggle, Colab chưa `pull`): mã thoát `3` |
+| `d2s render list <run_id>` / `d2s render delete <run_id> <render_id>` | Liệt kê các lần render quỹ đạo mới của run (nội dung `novel.json`); xoá một lần render, hỏi xác nhận |
 | `d2s cache list [--scene <scene_id>]` / `d2s cache gc [--scene <scene_id>]` | Xem, dọn cache |
 | `d2s libraries list` / `d2s libraries install <id>... [--all] [--skip <id,...>]` | Bảng thư viện của máy này (như trang Thư viện, `drive2sim/engine/libraries.py`): trạng thái từng mục; cài các mục đã chọn, hoặc `--all` mọi mục còn thiếu trừ mục `bulk: False` (Waymo, nuPlan) và mục cài tay, như nút **Cài tất cả**. Log ra stderr và `<thư mục làm việc>/logs/install-<mục>.log`, bảng kết quả (`installed`, `present`, `skipped` kèm lý do, `failed`) ra stdout; mã thoát `1` khi có mục lỗi. Bộ cài một lệnh (`envs/install.sh --full`) gọi `--all` |
 | `d2s studio [--port <số>] [--kaggle-watch-minutes <phút>] [--colab-watch-minutes <phút>]` | Bật Studio. Studio cứ `--kaggle-watch-minutes` phút (mặc định 5; `0` để tắt) hỏi trạng thái notebook của các run đã đẩy lên Kaggle mà chưa tải kết quả lần đẩy mới nhất; notebook xong (thành công, lỗi, huỷ) thì tự xếp việc `kaggle_pull` như nút "Tải kết quả về". Không có run nào cần theo dõi thì không gọi Kaggle; hỏi lỗi thì khoảng chờ nhân đôi, tối đa 1 giờ. `--colab-watch-minutes` (mặc định 5) làm như vậy với job trên Colab (việc `colab_pull` khi job `succeeded`, `failed` hoặc `died`; phiên mất thì thôi theo dõi run đó) |
@@ -1067,8 +1153,10 @@ Route đã có (`drive2sim/studio/api/routes/`):
 | `GET /api/studio` | `{"workdir", "demo"}`: thư mục làm việc, và `demo` là `true` khi đó là thư mục dữ liệu mẫu (có file `DEMO`, do `drive2sim/scripts/make_demo.py` tạo); Studio hiện nhãn "Dữ liệu mẫu" | |
 | `GET /api/report` | Bảng so sánh (lọc `scene_id`, `split_id`, `run_id` lặp lại được); mỗi dòng có `train_params` (như `GET /api/runs`), `preset` (tên preset của run, hoặc `null`), metric của `summary.json`, `avg_error` (chỉ số gộp của Mip-NeRF: trung bình nhân của `10^(−PSNR/10)`, `√(1 − SSIM)`, LPIPS; thấp là tốt), cờ `quick`, `num_iters`, `train_resolution` (cỡ ảnh lúc train và đánh giá, `render_resolution` của `summary.json`, ví dụ `800x450`), `source_resolution` (cỡ ảnh gốc của camera trong split theo manifest, ví dụ `1600x900`; nhiều cỡ nối bằng ` / `), `train_images`, `test_images` (số ảnh, tức cặp khung–camera, của phần train và test trong split), `test_every` (N của split `every_nth_frame:N`, `null` với split khác), `train_time_s` (train thực), `recon_time_s` (tổng thời gian các stage từ đầu tới khi xuất xong `scene.ply`, stage dùng lại cache tính thời gian gốc), `render_fps`, `num_gaussians` (cả model), `ply_gaussians` và `ply_size_mb` (của `scene.ply`), `preview_gaussians` và `preview_size_mb` (tổng mọi file của gói xem trước), `occupied_psnr`, `gpu`, `software` (phiên bản PyTorch và gsplat từ `env.json`, ví dụ `PyTorch 2.4.1+cu121, gsplat 1.5.3`), và `stage_times` (`stage_id` → `{"seconds", "reused"}`, stage dùng lại cache tính thời gian gốc; không có trong CSV); `?format=csv` để xuất | `report` |
 | `GET /api/benchmarks`, `GET /api/benchmarks/{name}` | Liệt kê file định nghĩa `benchmarks/<tên>.yaml` trong thư mục làm việc (`{items: [{name}], total}`, rỗng khi chưa có thư mục); xem một benchmark: trả `d2s-benchresult` (mục 6.5) do `run_benchmark` dựng, giống `d2s benchmark` nhưng không ghi file. Chỉ đọc file kết quả, không chạy GPU, tính lại mỗi lần gọi. `name` không có đuôi `.yaml`, chỉ gồm chữ, số, `_`, `-`, `.` và không bắt đầu bằng `.` (sai thì `400`); không có file thì `404`; file sai schema hoặc run không hợp lệ thì `400` kèm thông báo | `benchmarks` |
-| `POST /api/sources/inspect` | Thân `{"path"}`; kết quả nhận dạng như `source inspect --json`; `404` nếu không có thư mục | `source inspect` |
-| `POST /api/sources/ingest` | Thân `path`, `source_type`, `version`, `sequence`, `scene_id`, `interpolate_n`; Studio cho nhập tên ngắn, chuẩn hoá ký tự như tên mặc định và thêm tiền tố dataset nếu thiếu, hiển thị tên đầy đủ rồi gửi `scene_id`; chọn chuỗi và kiểm tra `scene_id` ngay (`400` nếu yêu cầu sai, `409` nếu tên cảnh đã tồn tại hoặc đang được nạp), rồi ingest nền; trả `202` kèm việc. Lỗi kiểm tra không tạo job; có thể sửa tên và gửi lại | `scene ingest` |
+| `POST /api/benchmarks/{name}/entries` | Thân là một mục `entries` (`{bench_track, cell?, scene_id, split_id, runs}`, mục 6.5); ghi vào `benchmarks/<name>.yaml` (tạo nếu chưa có; nhóm cùng track, ô, cảnh, split thì thay). Trả `{name, path, replaced, entries}`. Tên sai, thân sai schema (thiếu `cell` ở track A), run không có hoặc không thuộc cảnh, split: `400`, không ghi gì | viết tay file định nghĩa |
+| `POST /api/benchmarks/{name}/studies` | Thân là một mục `studies` (`{name, kind, variable, unit?, points: [{run, value?}]}`, mục 6.5); ghi vào `benchmarks/<name>.yaml` (tạo nếu chưa có; study cùng tên thì thay). Trả `{name, path, replaced, studies}`. Tên sai, thân sai schema, run không có, biến không đọc được từ run mà điểm thiếu `value`: `400`, không ghi gì | viết tay file định nghĩa |
+| `POST /api/sources/inspect` | Thân `{"path", "calib"?}` (`calib`: thư mục calib PHENIKAA khi không nằm cạnh các chuỗi); kết quả nhận dạng như `source inspect --json`, gồm `errors` làm ingest hỏng và `suggested_args`; `404` nếu không có thư mục | `source inspect` |
+| `POST /api/sources/ingest` | Thân `path`, `source_type`, `version`, `sequence`, `scene_id`, `interpolate_n`, và như tuỳ chọn cùng tên của `scene ingest`: `calib` (PHENIKAA), `cameras` (danh sách, KITTI-360 và PHENIKAA), `start_frame`, `num_frames` (KITTI-360); Studio hiện các ô này theo dataset nhận ra và khoá nút Nạp khi calib đã sửa mà chưa kiểm tra lại hoặc kết quả nhận dạng còn `errors` (trừ nuScenes thiếu `sweeps/` khi tắt nội suy); Studio cho nhập tên ngắn, chuẩn hoá ký tự như tên mặc định và thêm tiền tố dataset nếu thiếu, hiển thị tên đầy đủ rồi gửi `scene_id`; chọn chuỗi và kiểm tra `scene_id` ngay (`400` nếu yêu cầu sai, `409` nếu tên cảnh đã tồn tại hoặc đang được nạp), rồi ingest nền; trả `202` kèm việc. Lỗi kiểm tra không tạo job; có thể sửa tên và gửi lại | `scene ingest` |
 | `GET /api/jobs`, `GET /api/jobs/{job_id}` | Việc nền (ingest, đẩy và tải Kaggle, Colab): `job_id`, `kind` (`ingest`, `kaggle_push`, `kaggle_pull`, `colab_push`, `colab_pull`, `colab_update`, `colab_session`, `drive_pull`), `label`, `status` (`queued`, `running`, `succeeded`, `failed`), `result` (`scene_id` hoặc `run_id`; `drive_pull` là thư mục đã tải), `error`, `progress` (`null` hoặc `{"done", "total", "detail", "at", "first"}` với việc biết tiến độ, hiện là `drive_pull` tính theo byte; `first` là phần đã có lúc bắt đầu, giao diện tính tốc độ và thời gian còn lại từ `started_at`, `at` và phần làm thêm), `created_at`, `started_at`, `finished_at`; giữ trong bộ nhớ tới khi tắt Studio. Tắt Studio (Ctrl+C) thoát ngay: lệnh `kaggle`, `colab` đang chạy bị dừng (việc thành `failed`, lỗi "dừng vì tắt Studio"; tải dở không ghép gì vào run), run đang chạy trên máy bị huỷ như nút huỷ (chạy tiếp được), ingest đang chạy vẫn chờ xong | |
 | `GET /api/kaggle/{run_id}` | `kaggle.json` của run cộng `status` của notebook | `kaggle status` |
 | `POST /api/kaggle/{run_id}/push`, `POST /api/kaggle/{run_id}/pull` | Đẩy, tải ở nền; trả `202` kèm việc | `kaggle push`, `kaggle pull` |
@@ -1086,6 +1174,9 @@ Route đã có (`drive2sim/studio/api/routes/`):
 | `POST /api/runs/{run_id}/cancel` | Ghi yêu cầu huỷ (mục 6.1); trả `run.json` hiện tại | `run cancel` |
 | `DELETE /api/runs/{run_id}` | `{"removed": [...]}`; `409` khi run đang chạy | `run delete` |
 | `POST /api/runs/{run_id}/export` | Thân `{"kind": "ply" \| "preview"}`; đặt lại stage export rồi xếp run vào hàng đợi | `export ply`, `export preview` |
+| `GET /api/runs/{run_id}/renders` | Các lần render quỹ đạo mới của run, mới nhất trước: nội dung `novel.json` kèm `video_url` (`/files/...novel.mp4`) và `trajectory_url` (`/files/...trajectory.json`) cho viewer phát lại | `render list` |
+| `POST /api/runs/{run_id}/renders` | Thân `{"name": "...", "params": {...}}` với `params` cùng tên tham số của `render.novel` (`camera`, `shift_right_m`, `shift_up_m`, `yaw_deg`, `pitch_deg`, `model`, `fov_deg`, `width`, `height`, `frames`, `fps`); tạo `render_id`, đặt lại stage rồi xếp run vào hàng đợi; trả `{"render_id"}` (`202`). Approach dưới L2 hoặc run chưa có checkpoint trên máy (run Kaggle, Colab chưa `pull`): `422 level_too_low`; run đang chạy hoặc đang render: `409` | `render novel` |
+| `DELETE /api/runs/{run_id}/renders/{render_id}` | Xoá một lần render; `409` khi run đang chạy | `render delete` |
 | `GET /api/cache`, `POST /api/cache/gc` | Liệt kê (kèm `size_bytes`, `used_by`); dọn, thân `scene_id`, `dry_run` | `cache list`, `cache gc` |
 | `GET /files/<đường dẫn>` | File trong `D2S_WORKDIR`; đường dẫn ra ngoài thư mục làm việc trả `404` | |
 
@@ -1113,6 +1204,7 @@ Mọi lỗi trả về cùng một hình dạng, HTTP status theo loại:
 | 404 | `not_found` | `scene_id`, `run_id`... không tồn tại | 1 |
 | 409 | `conflict` | Đối tượng đã tồn tại, hoặc run đang chạy mà bị yêu cầu xoá | 1 |
 | 422 | `blocked` | Không thoả điều kiện dữ liệu hoặc `constraints` (mục 4.2) | 3 |
+| 422 | `level_too_low` | Tính năng cần mức năng lực cao hơn mức của file approach hiện tại, ví dụ `render novel` (L2) với approach L1 (mục 8) | 3 |
 | 500 | `internal` | Lỗi không lường trước; `message` không lộ traceback, traceback vào log | 1 |
 | 502 | `kaggle_failed` | Lệnh `kaggle` lỗi: chưa cài, chưa có khoá API, commit chưa push, notebook trước còn chạy, vẫn bị giới hạn 429 sau 3 lần chờ (60, 180, 600 s) | 1 |
 | 502 | `colab_failed` | Lệnh `colab` lỗi: chưa cài, chưa đăng nhập, commit chưa push, thiếu file SMPL, VM đang chạy job khác, phiên đã mất | 1 |
@@ -1194,6 +1286,7 @@ Cảnh ảo được dựng lại ở `<workdir>/.runtime/<run_id>/scene_view/00
 `prep.ncore` tạo bản mask hiệu lực ở thư mục output của stage rồi truyền `--ego-masks` cho
 converter. `train.nurec_refine` ghi `train_views.json` (sensor → chỉ số khung clip → tên mask)
 và truyền `--views-json` cho exporter để giữ đúng từng cặp train, kể cả split trộn camera.
+Với `fixer: true` (mặc định tắt), stage ghi thêm `fixer.json` và thư mục `fixer_views/` (`render/`, `fixed/`: ảnh góc lệch làn trước và sau Fixer, `render/views.npz`, `render/pseudo.json`); `refine.json` có mục `fixer`. Xem docs/methods/fixer.md.
 
 Trạng thái editor thêm `draft_coverage` và `revision` (SHA-256) cho mỗi camera. Route mutation
 nhận query `revision` không bắt buộc cho client cũ; revision khác hiện tại trả HTTP 409 theo

@@ -158,7 +158,8 @@ if __name__ == "__main__":
             "calib",
             "pose",
             "dynamic_masks",
-            "objects"
+            "objects",
+            "timestamps",  # drive2sim: ghi timestamps.txt mặc định cho mọi converter
         ],
     )
     args = parser.parse_args()
@@ -259,7 +260,12 @@ if __name__ == "__main__":
         raise ValueError(f"Unknown dataset {args.dataset}, please choose from waymo, pandaset, argoverse, nuscenes, kitti, nuplan, physicalai")
 
     if args.scene_ids is not None and args.workers == 1:
-        for scene_id in args.scene_ids:
-            dataset_processor.convert_one(scene_id)
+        # drive2sim: giữ đúng nhánh nội suy của nuScenes khi workers == 1
+        if args.dataset == "nuscenes" and args.interpolate_N > 0:
+            for scene_id in args.scene_ids:
+                dataset_processor.convert_one_interpolated(scene_id)
+        else:
+            for scene_id in args.scene_ids:
+                dataset_processor.convert_one(scene_id)
     else:
         dataset_processor.convert()

@@ -84,6 +84,9 @@ def make_processed_scene(scene_dir: Path, frames: int = 3, cameras: int = 6) -> 
     info = {"0": {"class_name": "human.pedestrian.adult"}}  # một người ở khung 0
     (scene_dir / "instances" / "instances_info.json").write_text(json.dumps(info))
     (scene_dir / "instances" / "frame_instances.json").write_text(json.dumps({"0": [0]}))
+    (scene_dir / "timestamps.txt").write_text(
+        "".join(f"{1_000_000 + t * 100_000}\n" for t in range(frames))
+    )
     return scene_dir
 
 
@@ -229,7 +232,7 @@ def test_build_manifest(tmp_path: Path) -> None:
     assert manifest.lidars == ["LIDAR_TOP"] and manifest.available.lidar
     assert manifest.available.cuboids == "gt"
     assert manifest.source.converter_version.count("+") == 1
-    assert manifest.source.output_version == DRIVESTUDIO_OUTPUT_VERSION
+    assert manifest.source.output_version == DRIVESTUDIO_OUTPUT_VERSION["nuscenes"]
     assert manifest.track == "pinhole" and manifest.cameras[0].model == "opencv_pinhole"
     # PhysicalAI giữ ảnh F-theta gốc: cảnh thuộc track fisheye.
     fisheye = build_manifest(

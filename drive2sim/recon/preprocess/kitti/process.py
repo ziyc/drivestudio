@@ -9,6 +9,11 @@ from PIL import Image
 
 from drive2sim.recon.preprocess.kitti.trackletparser import parseXML
 from drive2sim.recon.preprocess.multiprocess import track_parallel_progress
+# drive2sim: hàm thuần lấy mốc thời gian khung và ghi timestamps.txt
+from drive2sim.recon.preprocess.timestamps import (
+    kitti_frame_timestamps_us as frame_timestamps_us,
+    write_timestamps,
+)
 from drive2sim.recon.utils.geometry import get_corners, project_camera_points_to_image
 from drive2sim.recon.utils.visualization import color_mapper, dump_3d_bbox_on_image
 
@@ -38,7 +43,8 @@ class KittiProcessor(object):
             "lidar",
             "calib",
             "dynamic_masks",
-            "objects"
+            "objects",
+            "timestamps",  # drive2sim: ghi timestamps.txt mặc định
         ],
         prefix: str = "2011_09_26",
         process_id_list: List[str] = None,
@@ -88,9 +94,19 @@ class KittiProcessor(object):
             self.save_pose(kitti_data, scene_name)
         if "lidar" in self.process_keys:
             self.save_lidar(kitti_data, scene_name)
-            
-        tracklet_file = os.path.join(basedir, 'tracklet_labels.xml')
-        tracklets = parseXML(tracklet_file)
+        # drive2sim: ghi timestamps.txt (µs theo giờ UTC từ pykitti OXTS)
+        if "timestamps" in self.process_keys:
+            write_timestamps(
+                f"{self.save_dir}/{scene_name}/timestamps.txt",
+                frame_timestamps_us(kitti_data),
+            )
+
+        # drive2sim: chỉ đọc tracklet_labels.xml khi cần dynamic_masks hoặc objects
+        if "dynamic_masks" in self.process_keys or "objects" in self.process_keys:
+            tracklet_file = os.path.join(basedir, 'tracklet_labels.xml')
+            tracklets = parseXML(tracklet_file)
+        else:
+            tracklets = []
         if "dynamic_masks" in self.process_keys:
             self.save_dynamic_mask(kitti_data, tracklets, scene_name, class_valid='all')
             self.save_dynamic_mask(kitti_data, tracklets, scene_name, class_valid='human')
@@ -398,11 +414,16 @@ class KittiProcessor(object):
         else:
             id_list = self.process_id_list
         for scene_name in id_list:
-            os.makedirs(f"{self.save_dir}/{scene_name}/images", exist_ok=True)
-            os.makedirs(f"{self.save_dir}/{scene_name}/extrinsics", exist_ok=True)
-            os.makedirs(f"{self.save_dir}/{scene_name}/intrinsics", exist_ok=True)
-            os.makedirs(f"{self.save_dir}/{scene_name}/sky_masks", exist_ok=True)
-            os.makedirs(f"{self.save_dir}/{scene_name}/ego_pose", exist_ok=True)
+            # drive2sim: tạo thư mục cảnh ngay cả khi chỉ chạy bước timestamps
+            os.makedirs(f"{self.save_dir}/{scene_name}", exist_ok=True)
+            if "images" in self.process_keys:
+                os.makedirs(f"{self.save_dir}/{scene_name}/images", exist_ok=True)
+                os.makedirs(f"{self.save_dir}/{scene_name}/sky_masks", exist_ok=True)
+            if "calib" in self.process_keys:
+                os.makedirs(f"{self.save_dir}/{scene_name}/extrinsics", exist_ok=True)
+                os.makedirs(f"{self.save_dir}/{scene_name}/intrinsics", exist_ok=True)
+            if "pose" in self.process_keys:
+                os.makedirs(f"{self.save_dir}/{scene_name}/ego_pose", exist_ok=True)
             if "lidar" in self.process_keys:
                 os.makedirs(f"{self.save_dir}/{scene_name}/lidar", exist_ok=True)
             if "dynamic_masks" in self.process_keys:

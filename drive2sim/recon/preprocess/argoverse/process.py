@@ -11,6 +11,11 @@ from tqdm import tqdm
 from av2.datasets.sensor.constants import RingCameras, StereoCameras
 from av2.datasets.sensor.sensor_dataloader import SensorDataloader, SynchronizedSensorData
 from drive2sim.recon.preprocess.multiprocess import track_parallel_progress
+# drive2sim: hàm thuần lấy mốc thời gian khung và ghi timestamps.txt
+from drive2sim.recon.preprocess.timestamps import (
+    argoverse_frame_timestamps_us as frame_timestamps_us,
+    write_timestamps,
+)
 from drive2sim.recon.utils.visualization import dump_3d_bbox_on_image, color_mapper
 
 AV2_LABELS = [
@@ -64,7 +69,8 @@ class ArgoVerseProcessor(object):
             "calib",
             "pose",
             "dynamic_masks",
-            "objects"
+            "objects",
+            "timestamps",  # drive2sim: ghi timestamps.txt mặc định
         ],
         process_id_list=None,
         workers=64,
@@ -170,10 +176,14 @@ class ArgoVerseProcessor(object):
         
         # process each frame
         num_frames = len(lidar_indices)
+        # drive2sim: thu thập datum theo đúng thứ tự khung đã lọc để ghi timestamps.txt
+        timestamps_us = []
         for frame_idx, lidar_idx in tqdm(
             enumerate(lidar_indices), desc=f"File {scene_idx}", total=num_frames, dynamic_ncols=True
         ):  
             datum = self.av2loader[lidar_idx]
+            if "timestamps" in self.process_keys:
+                timestamps_us.extend(frame_timestamps_us([datum]))
             if "images" in self.process_keys:
                 self.save_image(datum, scene_idx, frame_idx)
             if "calib" in self.process_keys:
@@ -189,6 +199,9 @@ class ArgoVerseProcessor(object):
                 self.save_dynamic_mask(datum, scene_idx, frame_idx, class_valid='all')
                 self.save_dynamic_mask(datum, scene_idx, frame_idx, class_valid='human')
                 self.save_dynamic_mask(datum, scene_idx, frame_idx, class_valid='vehicle')
+        # drive2sim: ghi timestamps.txt (µs, làm tròn từ sweep.timestamp_ns)
+        if "timestamps" in self.process_keys:
+            write_timestamps(f"{self.save_dir}/{str(scene_idx).zfill(3)}/timestamps.txt", timestamps_us)
                 
         # sort and save objects info
         if "objects" in self.process_keys:
@@ -570,3 +583,6 @@ class ArgoVerseProcessor(object):
                 os.makedirs(f"{self.save_dir}/{str(i).zfill(3)}/instances", exist_ok=True)
             if "objects_vis" in self.process_keys:
                 os.makedirs(f"{self.save_dir}/{str(i).zfill(3)}/instances/debug_vis", exist_ok=True)
+            # drive2sim: đảm bảo thư mục cảnh tồn tại khi chỉ chạy bước timestamps
+            if "timestamps" in self.process_keys:
+                os.makedirs(f"{self.save_dir}/{str(i).zfill(3)}", exist_ok=True)

@@ -9,6 +9,11 @@ from pandaset import DataSet as PandaSet, geometry
 from pandaset.sequence import Sequence
 
 from drive2sim.recon.preprocess.multiprocess import track_parallel_progress
+# drive2sim: hàm thuần lấy mốc thời gian khung và ghi timestamps.txt
+from drive2sim.recon.preprocess.timestamps import (
+    pandaset_frame_timestamps_us as frame_timestamps_us,
+    write_timestamps,
+)
 from drive2sim.recon.utils.visualization import color_mapper, dump_3d_bbox_on_image
 
 PANDA_LABELS = [
@@ -58,7 +63,8 @@ class PandaSetProcessor(object):
             "calib",
             "pose",
             "dynamic_masks",
-            "objects"
+            "objects",
+            "timestamps",  # drive2sim: ghi timestamps.txt mặc định
         ],
         process_id_list=None,
         workers=64,
@@ -103,6 +109,12 @@ class PandaSetProcessor(object):
         """
         scene_data = self.pandaset[scene_idx]
         scene_data.load()
+        # drive2sim: ghi timestamps.txt (µs, từ mốc LiDAR tính bằng giây)
+        if "timestamps" in self.process_keys:
+            write_timestamps(
+                f"{self.save_dir}/{str(scene_idx).zfill(3)}/timestamps.txt",
+                frame_timestamps_us(scene_data),
+            )
         num_frames = sum(1 for _ in scene_data.timestamps)
         for frame_idx in tqdm(range(num_frames), desc=f"File {scene_idx}", total=num_frames, dynamic_ncols=True):
             if "images" in self.process_keys:
@@ -601,3 +613,6 @@ class PandaSetProcessor(object):
                 os.makedirs(f"{self.save_dir}/{str(i).zfill(3)}/instances", exist_ok=True)
             if "objects_vis" in self.process_keys:
                 os.makedirs(f"{self.save_dir}/{str(i).zfill(3)}/instances/debug_vis", exist_ok=True)
+            # drive2sim: đảm bảo thư mục cảnh tồn tại khi chỉ chạy bước timestamps
+            if "timestamps" in self.process_keys:
+                os.makedirs(f"{self.save_dir}/{str(i).zfill(3)}", exist_ok=True)

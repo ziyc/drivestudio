@@ -224,3 +224,5 @@ models/
 /.vast.env
 /.venv-waymo/
 .vast_pulled*
+# kế hoạch làm việc nội bộ (XSIM, L2 renderer, ...): chỉ giữ ở máy
+/docs/drive2sim/*_PLAN.md

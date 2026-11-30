@@ -572,3 +572,28 @@ def test_physicalai_body_override_preserves_per_frame_sensor_mask(tmp_path: Path
     set_state(tmp_path, "front", "none")
     camera.load_egocar_mask()
     assert camera.invalid_masks[:, 0, 0].all() and not camera.invalid_masks[:, 15, 5].any()
+
+
+def test_viewer_mode_skips_missing_images_folder(tmp_path: Path) -> None:
+    import shutil
+
+    scene = make_scene(tmp_path / "scene")
+    shutil.rmtree(scene / "images")
+    config = OmegaConf.create(
+        {
+            "cameras": [0, 1],
+            "downscale": 1,
+            "downscale_when_loading": [2, 2],
+            "undistort": False,
+            "test_image_stride": 0,
+            "load_sky_mask": False,
+            "load_dynamic_mask": False,
+            "load_objects": False,
+            "load_smpl": False,
+            "viewer": True,
+            "sampler": {"buffer_downscale": 1, "buffer_ratio": 0.0, "start_enhance_weight": 1},
+        }
+    )
+    loaded = StandardPixelSource("kitti360", config, str(scene), 0, 2)
+    assert loaded.camera_data[0].images is None
+    assert loaded.camera_data[1].camera_model == "fisheye"

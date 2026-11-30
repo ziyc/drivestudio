@@ -5,10 +5,14 @@
 // - Cột "chưa đo" là dấu –; R3 "n/a" khi method không xuất được .ply (khác chưa đo); R3 kèm † khi
 //   .ply chưa phải nền tĩnh (PVG, DeformableGS), lúc đó R3 không phân xử. Export gap ở tooltip.
 // - Cột chi phí mỗi 100 m, ATE chỉ hiện ở track B; PSNR pinhole và fisheye chỉ hiện khi có số.
-import { AlertTriangle, Trophy } from "lucide-react";
+// - Mỗi nhóm có link mở trang So sánh với đúng cảnh, split và các run của nhóm (biểu đồ, video).
+// - Study (scalability, sensitivity): bảng metric theo biến và ba đường PSNR, VRAM, thời gian
+//   train; giá trị đọc từ run có dấu *; cảnh báo khi các điểm khác nhau ở thứ khác ngoài biến.
+import { AlertTriangle, BarChart3, Trophy } from "lucide-react";
 import type { ReactNode } from "react";
 import { useApi } from "../api/client";
-import type { BenchmarkGroup, BenchmarkResult, BenchmarkRunRow } from "../api/generated/benchresult";
+import type { BenchmarkGroup, BenchmarkResult, BenchmarkRunRow, StudyResult } from "../api/generated/benchresult";
+import { LineChart, type Point } from "../components/charts";
 import type { List } from "../api/types";
 import { duration, Empty, ErrorBox, fixed, InfoTip, Loading, PageHead, Panel } from "../components/ui";
 import { useI18n } from "../i18n";
@@ -87,6 +91,15 @@ function GroupTable({ group }: { group: BenchmarkGroup }) {
           ) : (
             <span className="faint">{t("benchmark.group.no_winner")}</span>
           )}
+          <span className="grow" />
+          <a
+            className="btn sm"
+            href={href({ page: "compare", sceneId: group.scene_id, splitId: group.split_id, runIds: rows.map((r) => r.run_id) })}
+            title={t("benchmark.group.compare_help")}
+          >
+            <BarChart3 size={15} />
+            {t("benchmark.group.compare")}
+          </a>
         </div>
         {(group.warnings ?? []).length > 0 && (
           <div className="alert warn" role="status">
@@ -178,6 +191,96 @@ function GroupTable({ group }: { group: BenchmarkGroup }) {
   );
 }
 
+function StudyPanel({ study }: { study: StudyResult }) {
+  const { t } = useI18n();
+  const unit = study.unit ? ` (${study.unit})` : "";
+  const xLabel = `${study.variable}${unit}`;
+  const scalability = study.kind === "scalability";
+  const series = (pick: (row: BenchmarkRunRow) => number | null | undefined): Point[] =>
+    study.points.flatMap((p) => {
+      const y = pick(p.row);
+      return y == null ? [] : [{ x: p.value, y, label: p.row.run_id }];
+    });
+  const charts = [
+    { key: "psnr", title: "PSNR (dB)", points: series((r) => r.psnr) },
+    { key: "vram", title: t("benchmark.study.vram"), points: series((r) => (r.peak_vram_mb == null ? null : r.peak_vram_mb / 1024)) },
+    { key: "time", title: t("benchmark.study.train_min"), points: series((r) => (r.train_time_s == null ? null : r.train_time_s / 60)) },
+    // Đường cần ít nhất hai giá trị khác nhau của biến; mọi điểm cùng giá trị thì chỉ xem bảng.
+  ].filter((c) => new Set(c.points.map((p) => p.x)).size >= 2);
+  const cell = (value: number | null | undefined, digits = 2): ReactNode =>
+    value == null ? <span className="faint">–</span> : fixed(value, digits);
+
+  return (
+    <Panel title={`${t(`benchmark.study.kind.${study.kind}`)} · ${study.name}`} sub={t("benchmark.study.sub", { variable: xLabel, count: study.points.length })} info={t("benchmark.study.info")}>
+      <div className="stack" style={{ gap: 10 }}>
+        {(study.warnings ?? []).length > 0 && (
+          <div className="alert warn" role="status">
+            <AlertTriangle size={20} />
+            <ul>
+              {(study.warnings ?? []).map((warning) => (
+                <li key={warning}>{warning}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+        <div className="table-wrap">
+          <table className="centered">
+            <thead>
+              <tr>
+                <th className="num">{xLabel}</th>
+                <th>{t("runs.table.run")}</th>
+                <th>{t("benchmark.col.approach")}</th>
+                <th className="num">PSNR</th>
+                <th className="num">SSIM</th>
+                <th className="num">LPIPS</th>
+                <th className="num">{t("benchmark.col.train")}</th>
+                <th className="num">VRAM</th>
+                <th className="num">{t("benchmark.study.ply_gaussians")}</th>
+                <th className="num">.ply MB</th>
+                {scalability && <th className="num">{t("benchmark.col.train_100m")}</th>}
+                <th>GPU</th>
+              </tr>
+            </thead>
+            <tbody>
+              {study.points.map((p) => (
+                <tr key={p.row.run_id}>
+                  <td className="num">
+                    {p.value}
+                    {p.value_source === "run" && <span className="faint" title={t("benchmark.study.from_run")}>*</span>}
+                  </td>
+                  <td>
+                    <a href={href({ page: "run", runId: p.row.run_id })}>{p.row.run_id}</a>
+                  </td>
+                  <td>{p.row.approach_id}</td>
+                  <td className="num">{cell(p.row.psnr)}</td>
+                  <td className="num">{cell(p.row.ssim, 3)}</td>
+                  <td className="num">{cell(p.row.lpips, 3)}</td>
+                  <td className="num">{duration(p.row.train_time_s)}</td>
+                  <td className="num">{p.row.peak_vram_mb == null ? <span className="faint">–</span> : `${fixed(p.row.peak_vram_mb / 1024, 1)} GB`}</td>
+                  <td className="num">{p.row.ply_gaussians == null ? <span className="faint">–</span> : p.row.ply_gaussians.toLocaleString()}</td>
+                  <td className="num">{cell(p.row.ply_size_mb, 1)}</td>
+                  {scalability && <td className="num">{cell(p.row.train_s_per_100m, 0)}</td>}
+                  <td>{p.row.gpu ?? <span className="faint">–</span>}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {charts.length > 0 && (
+          <div className="grid-2">
+            {charts.map((c) => (
+              <figure key={c.key} className="stack" style={{ gap: 4 }}>
+                <figcaption className="small muted">{c.title}</figcaption>
+                <LineChart points={c.points} label={`${c.title} · ${xLabel}`} xLabel={xLabel} />
+              </figure>
+            ))}
+          </div>
+        )}
+      </div>
+    </Panel>
+  );
+}
+
 export function BenchmarkPage({ name }: { name?: string }) {
   const { t } = useI18n();
   const list = useApi<List<Definition>>("/api/benchmarks");
@@ -232,6 +335,9 @@ export function BenchmarkPage({ name }: { name?: string }) {
           )}
           {result.data.groups.map((group, index) => (
             <GroupTable key={`${group.bench_track}-${group.cell}-${group.scene_id}-${group.split_id}-${index}`} group={group} />
+          ))}
+          {(result.data.studies ?? []).map((study) => (
+            <StudyPanel key={study.name} study={study} />
           ))}
         </>
       )}

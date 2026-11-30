@@ -23,6 +23,11 @@ from waymo_open_dataset.utils import box_utils
 from waymo_open_dataset.utils.frame_utils import parse_range_image_and_camera_projection
 
 from drive2sim.recon.preprocess.multiprocess import track_parallel_progress
+# drive2sim: hàm thuần lấy mốc thời gian khung và ghi timestamps.txt
+from drive2sim.recon.preprocess.timestamps import (
+    waymo_frame_timestamps_us as frame_timestamps_us,
+    write_timestamps,
+)
 from drive2sim.recon.preprocess.waymo.utils import (
     parse_range_image_flow_and_camera_projection,
     convert_range_image_to_point_cloud_flow,
@@ -78,7 +83,8 @@ class WaymoProcessor(object):
             "calib",
             "pose",
             "dynamic_masks",
-            "objects"
+            "objects",
+            "timestamps",  # drive2sim: ghi timestamps.txt mặc định
         ],
         process_id_list=None,
         workers=64,
@@ -138,6 +144,8 @@ class WaymoProcessor(object):
         pathname = self.tfrecord_pathnames[file_idx]
         dataset = tf.data.TFRecordDataset(pathname, compression_type="")
         num_frames = sum(1 for _ in dataset)
+        # drive2sim: chỉ giữ mốc thời gian (số nguyên µs), không giữ cả Frame trong RAM
+        timestamps_us = []
         for frame_idx, data in enumerate(
             tqdm(dataset, desc=f"File {file_idx}", total=num_frames, dynamic_ncols=True)
         ):
@@ -148,6 +156,8 @@ class WaymoProcessor(object):
                 and frame.context.stats.location not in self.selected_waymo_locations
             ):
                 continue
+            if "timestamps" in self.process_keys:
+                timestamps_us.append(int(frame.timestamp_micros))
             if "images" in self.process_keys:
                 self.save_image(frame, file_idx, frame_idx)
             if "calib" in self.process_keys:
@@ -160,8 +170,14 @@ class WaymoProcessor(object):
                 self.save_dynamic_mask(frame, file_idx, frame_idx, class_valid='all')
                 self.save_dynamic_mask(frame, file_idx, frame_idx, class_valid='human')
                 self.save_dynamic_mask(frame, file_idx, frame_idx, class_valid='vehicle')                
-            if frame_idx == 0:
+            if frame_idx == 0 and any(k != "timestamps" for k in self.process_keys):
                 self.save_interested_labels(frame, file_idx)
+        # drive2sim: ghi timestamps.txt (µs)
+        if "timestamps" in self.process_keys:
+            write_timestamps(
+                f"{self.save_dir}/{str(file_idx).zfill(3)}/timestamps.txt",
+                frame_timestamps_us(timestamps_us),
+            )
         if "objects" in self.process_keys:
             instances_info, frame_instances = self.save_objects(dataset)
             
@@ -571,3 +587,6 @@ class WaymoProcessor(object):
                 os.makedirs(f"{self.save_dir}/{str(i).zfill(3)}/dynamic_masks", exist_ok=True)
             if "objects" in self.process_keys:
                 os.makedirs(f"{self.save_dir}/{str(i).zfill(3)}/instances", exist_ok=True)
+            # drive2sim: đảm bảo thư mục cảnh tồn tại khi chỉ chạy bước timestamps
+            if "timestamps" in self.process_keys:
+                os.makedirs(f"{self.save_dir}/{str(i).zfill(3)}", exist_ok=True)

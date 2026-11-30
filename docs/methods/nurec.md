@@ -17,6 +17,8 @@ Instant NuRec (NVIDIA, `nvidia/instant-nurec`, commit `f2ecafc`) dựng cảnh 3
 | `eval.ncore` | Xuất pose, ảnh thật, mask thân xe của các khung test từ clip; vẽ PLY bằng gsplat (3DGUT cho mắt cá); PSNR, SSIM trên vùng hợp lệ (ngoài mask, alpha > 0,9), LPIPS (alex, torchmetrics) với pixel ngoài vùng hợp lệ lấy theo ảnh thật → `summary.json` |
 | `export.nurec_ply` | Đổi PLY từ hệ world của clip NCore (rig FLU ở khung đầu, gốc ở `image_00`) sang hệ world của DriveStudio (Velodyne ở khung đầu của split): `extrinsics/0.txt · R(FLU→camera)`. PLY của NuRec chỉ có SH bậc 0 nên chỉ xoay vị trí và quaternion |
 
+Bước tối ưu tiếp (`train.nurec_refine`) có vòng Fixer tuỳ chọn (`fixer`, mặc định tắt): render góc lệch làn, vá bằng Fixer của NVIDIA, tối ưu thêm trên ảnh vá. Xem `docs/methods/fixer.md`.
+
 ## Giới hạn
 
 - Chỉ có đường KITTI-360 (như Fisheye Fusion Lab); dataset khác bị khoá ở `prep.ncore`.
