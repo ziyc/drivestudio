@@ -531,6 +531,9 @@ pre.log {
   --panel: rgba(16, 22, 30, 0.62); --raised: rgba(255, 255, 255, 0.1); --sunken: rgba(0, 0, 0, 0.28);
   --line: rgba(255, 255, 255, 0.12); --line-strong: rgba(255, 255, 255, 0.24);
   --text: #e9eef5; --muted: #b3bfcc; --faint: #8a97a7;
+  /* Lớp kính luôn tối: dùng cùng bảng màu nhấn tối, không kế thừa màu của trang sáng. */
+  --accent: #3eb8c2; --accent-ink: #5fcbd4; --accent-soft: #15302f; --on-accent: #0f1a1c;
+  --info: #3db7e0; --stop: #ff6b6b; --warn: #ffb454; --go: #3fc48f;
   color-scheme: dark; color: var(--text);
   background: rgba(12, 17, 24, 0.58); border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 12px;
   backdrop-filter: blur(14px) saturate(1.2); -webkit-backdrop-filter: blur(14px) saturate(1.2);
@@ -712,6 +715,19 @@ th button.sorted .sort-icon { color: var(--accent-ink); opacity: 1; }
 .lidar-tag { font-size: 0.72em; padding: 0 6px; color: var(--info); border-color: color-mix(in srgb, var(--info) 40%, var(--line)); flex: none; }
 .vpanel .segmented { flex-wrap: nowrap; }
 .vpanel .segmented button { padding-left: 9px; padding-right: 9px; }
+/* Hai cột giữ nhãn quỹ đạo trên một dòng, cùng màu chọn với nhóm chế độ xem. */
+.viewer-camera-path .segmented { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
+.viewer-camera-path .segmented button { min-height: 38px; white-space: nowrap; }
+.vpanel .segmented button[aria-pressed="true"] { background: var(--accent-soft); box-shadow: 0 0 0 1px var(--accent); }
+.viewer-trajectory { display: grid; gap: 10px; min-width: 0; }
+.viewer-trajectory select { width: 100%; min-width: 0; }
+.viewer-trajectory select:disabled { color: var(--faint); cursor: not-allowed; }
+.viewer-trajectory .alert { padding: 10px; gap: 8px; font-size: 13.5px; line-height: 1.6; }
+.viewer-trajectory .alert svg { width: 18px; height: 18px; }
+.viewer-trajectory .btn { width: 100%; height: auto; min-height: 33px; white-space: normal; padding: 6px 10px; }
+.viewer-trajectory-status { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13.5px; }
+.viewer-trajectory-status svg { flex: none; color: var(--info); }
+
 
 /* ------------------------------------------------------------------ minh hoạ, hero */
 

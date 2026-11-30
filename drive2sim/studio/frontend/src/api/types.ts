@@ -135,6 +135,7 @@ export interface NovelRenderItem {
   synthetic_timeline: boolean;
   warnings: string[];
   video_url: string;
+  trajectory_url: string;
 }
 
 /** Khung của một camera trong khung ghép của video đánh giá (pixel của khung ghép). */

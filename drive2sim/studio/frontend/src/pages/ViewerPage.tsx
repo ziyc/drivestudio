@@ -6,15 +6,17 @@
 //   DriveStudio (viser, POST /api/runs/{id}/gpu-viewer) và trang nhúng nó; viewer vẽ từ checkpoint
 //   bằng renderer gốc nên đủ mọi phần của model.
 // File kéo thả (.ply, .spz, .splat, .ksplat, .sog) chỉ đọc trong trình duyệt, không gửi lên server.
-import { ArrowLeft, Box, CheckCircle2, Crosshair, FileUp, Info, Maximize2, Minimize2, Pause, Play, Power, SlidersHorizontal, XCircle, Video as VideoIcon } from "lucide-react";
+import { ArrowLeft, Box, CheckCircle2, Crosshair, FileUp, Info, LoaderCircle, Maximize2, Minimize2, Pause, Play, Power, SlidersHorizontal, XCircle, Video as VideoIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, asApiError, del, post, playableUrl, preferredVideo, seg, useApi, type ApiError } from "../api/client";
-import type { ActorPoses, List, RunRecord, Splats, Video } from "../api/types";
+import type { ActorPoses, List, NovelRenderItem, RunRecord, Splats, Video } from "../api/types";
 import { ErrorBox, InfoTip, Note, PageHead, Segmented } from "../components/ui";
 import { RoadScene } from "../components/Illustration";
 import { RunInfo } from "../components/RunInfo";
 import { useI18n } from "../i18n";
 import { go } from "../router";
+import type { Trajectory } from "../api/generated/trajectory";
+import { readRenderedTrajectory, trajectorySceneFrame, type RenderedTrajectory } from "../viewer/renderedTrajectory";
 import { useExactFrame } from "../viewer/useExactFrame";
 import { DEFAULT_FOV, novelTrajectory, SplatViewer, upAxisFromCameras, type HumanMotion, type SceneCamera, type SplatSource, type UpAxis } from "../viewer/engine";
 
@@ -37,7 +39,7 @@ function defaultCamera(cameras: SceneCamera[]): number {
   return index >= 0 ? index : 0;
 }
 
-type CameraPath = "free" | "camera" | "novel";
+type CameraPath = "free" | "camera" | "novel" | "rendered";
 
 const ACCEPT = ".ply,.spz,.splat,.ksplat,.sog,.zip";
 type Source = "preview" | "ply" | "video" | "gpu" | "file";
@@ -91,6 +93,12 @@ export function ViewerPage({ runId }: { runId?: string }) {
   const runs = useApi<List<RunRecord>>("/api/runs?status=succeeded");
   const splats = useApi<Splats>(runId ? `/api/runs/${seg(runId)}/splats` : null);
   const videos = useApi<List<Video>>(runId ? `/api/runs/${seg(runId)}/videos` : null);
+  const renders = useApi<List<NovelRenderItem>>(runId ? `/api/runs/${seg(runId)}/renders` : null);
+  const [renderId, setRenderId] = useState("");
+  const [rendered, setRendered] = useState<RenderedTrajectory | null>(null);
+  const [trajectoryLoading, setTrajectoryLoading] = useState(false);
+  const [trajectoryError, setTrajectoryError] = useState<string | null>(null);
+  const [trajectoryStep, setTrajectoryStep] = useState(0);
   const [source, setSource] = useState<Source | null>(null);
   const [videoUrl, setVideoUrl] = useState<string>("");
   const [file, setFile] = useState<File | null>(null);
@@ -107,7 +115,7 @@ export function ViewerPage({ runId }: { runId?: string }) {
   const [path, setPath] = useState<CameraPath>("camera");
   // Ma trận chỉnh màu 3×4 của từng ảnh (khung, camera) trong gói xem trước.
   const [affine, setAffine] = useState<{ data: Float32Array; cameras: number } | null>(null);
-  const follow = path !== "free";
+  const follow = path !== "free" && (path !== "rendered" || rendered !== null);
   const setFollow = (value: boolean) => setPath(value ? "camera" : "free");
   const [sh, setSh] = useState(3);
   // Góc nhìn dọc người xem chọn (độ); null là theo camera gốc (thử nghiệm, ARCHITECTURE mục 2.13).
@@ -285,14 +293,14 @@ export function ViewerPage({ runId }: { runId?: string }) {
   useEffect(() => viewer.current?.setFovOverride(fov), [fov]);
   // Góc nhìn dọc của camera gốc đang chọn khi đưa K vào phép chiếu pinhole (fisheye ra khoảng 119°).
   const nativeFov = (() => {
-    const camera = cameras?.[cameraIndex];
+    const camera = path === "rendered" ? rendered?.camera : cameras?.[cameraIndex];
     if (!camera) return DEFAULT_FOV;
     return Math.round((2 * Math.atan(camera.height / (2 * camera.K[0][4])) * 180) / Math.PI);
   })();
   // Tiêu cự (pixel) ứng với góc nhìn dọc, theo chiều cao ảnh lúc train của camera đang chọn: cùng đơn
   // vị với K trong cameras.json (image_02 KITTI-360: 700 px, fy 208). f = (H / 2) / tan(góc / 2).
   const focalText = (deg: number) => {
-    const height = cameras?.[cameraIndex]?.height;
+    const height = (path === "rendered" ? rendered?.camera : cameras?.[cameraIndex])?.height;
     if (!height) return `${deg}°`;
     const focal = height / 2 / Math.tan((deg * Math.PI) / 360);
     return `f ≈ ${Math.round(focal)} px · ${deg}°`;
@@ -322,16 +330,49 @@ export function ViewerPage({ runId }: { runId?: string }) {
     setFollow(false);
   };
 
+  // Mỗi lần chọn chỉ đọc file của lần render đó. Bỏ kết quả request cũ khi đổi lựa chọn/run.
+  useEffect(() => {
+    setRenderId("");
+    setRendered(null);
+    setTrajectoryError(null);
+    setPlaying(false);
+    setPath("camera");
+  }, [runId]);
+  useEffect(() => {
+    let alive = true;
+    setRendered(null);
+    setTrajectoryError(null);
+    setTrajectoryLoading(false);
+    if (path !== "rendered" || !renderId || !cameras?.length) return;
+    const item = renders.data?.items.find((item) => item.render_id === renderId);
+    if (!item) return;
+    setPlaying(false);
+    setTrajectoryLoading(true);
+    api<Trajectory>(item.trajectory_url)
+      .then((data) => {
+        if (!alive) return;
+        const trajectory = readRenderedTrajectory(data, cameras);
+        setRendered(trajectory);
+        setTrajectoryStep(0);
+        setFrame(trajectory.frames[0]);
+        setFov(null);
+      })
+      .catch(() => alive && setTrajectoryError(t("viewer.trajectory.error")))
+      .finally(() => alive && setTrajectoryLoading(false));
+    return () => { alive = false; };
+  }, [path, renderId, cameras, renders.data]);
+
   // Về đúng góc của camera gốc ở khung đang xem; khi "bám camera", tự đi theo khung lúc phát.
   // Đường novel dùng nội tham số của camera đầu tiên, như DriveStudio render video novel.
   const novel = useMemo<SceneCamera | null>(
     () => (cameras?.length ? { ...cameras[0], name: "novel", c2w: novelTrajectory(cameras[0].c2w) } : null),
     [cameras],
   );
-  const camera = path === "novel" && novel ? novel : cameras?.[cameraIndex];
+  const activeTrajectory = path === "rendered" ? rendered : null;
+  const camera = activeTrajectory?.camera ?? (path === "novel" && novel ? novel : cameras?.[cameraIndex]);
   const goToCamera = (at: number = frame) => {
     if (!camera) return;
-    const index = Math.min(at, camera.c2w.length - 1);
+    const index = Math.min(activeTrajectory ? Math.round(trajectoryStep) : at, camera.c2w.length - 1);
     viewer.current?.setCameraPose(camera.c2w[index], camera.K[index], camera.width, camera.height);
   };
   // "Căn lại": về đúng góc lúc mới mở (camera mặc định, ở khung đang xem); không có camera gốc (file
@@ -339,6 +380,7 @@ export function ViewerPage({ runId }: { runId?: string }) {
   const recenter = () => {
     if (!cameras?.length) return viewer.current?.frameAll();
     const index = defaultCamera(cameras);
+    setPath("camera");
     setCameraIndex(index);
     const start = cameras[index];
     const at = Math.min(frame, start.c2w.length - 1);
@@ -346,7 +388,7 @@ export function ViewerPage({ runId }: { runId?: string }) {
   };
   useEffect(() => {
     if (follow && !playing) goToCamera(frame);
-  }, [frame, path, cameraIndex, playing]); // goToCamera đọc state mới nhất mỗi lần render
+  }, [frame, path, cameraIndex, playing, rendered, trajectoryStep]); // goToCamera đọc state mới nhất mỗi lần render
 
   // Đang phát: mỗi khung hình của trình duyệt đặt xe (và camera, khi bám camera) ở vị trí nội suy
   // giữa hai khung dữ liệu liền nhau, nên chuyển động liền thay vì nhảy 10 lần mỗi giây. Thanh
@@ -356,41 +398,48 @@ export function ViewerPage({ runId }: { runId?: string }) {
   followRef.current = follow;
   const cameraRef = useRef(camera);
   cameraRef.current = camera;
+  const trajectoryStepRef = useRef(trajectoryStep);
+  trajectoryStepRef.current = trajectoryStep;
   const frameRef = useRef(frame);
   frameRef.current = frame;
   useEffect(() => {
-    if (!playing || !poses) return;
-    const last = poses.T_object_world.length - 1;
-    let time = frameRef.current >= last ? 0 : frameRef.current;
+    if (!playing || (!poses && !activeTrajectory)) return;
+    const last = activeTrajectory ? activeTrajectory.frames.length - 1 : poses!.T_object_world.length - 1;
+    const start = activeTrajectory ? trajectoryStepRef.current : frameRef.current;
+    let time = start >= last ? 0 : start;
     let previous = performance.now();
     let handle = 0;
     const tick = (now: number) => {
       // Mốc giờ của requestAnimationFrame là lúc khung hình bắt đầu, có thể sớm hơn
       // performance.now() lấy ngay trước đó: không cho thời gian lùi, nếu không khung đầu thành −1
       // (c2w[−1] không có, setCameraPose ném lỗi và vòng phát dừng hẳn).
-      time += (Math.max(0, now - previous) / 1000) * PLAYBACK_FPS;
+      time += (Math.max(0, now - previous) / 1000) * (activeTrajectory?.fps ?? PLAYBACK_FPS);
       previous = Math.max(previous, now);
       if (time > last) time = 0;
       const index = Math.floor(time);
       const next = Math.min(index + 1, last);
       const alpha = time - index;
-      viewer.current?.setPoses(poses.track_ids, poses.T_object_world[index] ?? [], poses.T_object_world[next] ?? [], alpha);
-      viewer.current?.setHumanFrame(index, next, alpha);
+      const sceneTime = activeTrajectory ? trajectorySceneFrame(activeTrajectory, time) : time;
+      const sceneIndex = Math.floor(sceneTime);
+      const sceneNext = Math.ceil(sceneTime);
+      if (poses) viewer.current?.setPoses(poses.track_ids, poses.T_object_world[sceneIndex] ?? [], poses.T_object_world[sceneNext] ?? [], sceneTime - sceneIndex);
+      viewer.current?.setHumanFrame(sceneIndex, sceneNext, sceneTime - sceneIndex);
       const cam = cameraRef.current;
       if (followRef.current && cam) {
         const a = Math.min(index, cam.c2w.length - 1);
         const b = Math.min(next, cam.c2w.length - 1);
         viewer.current?.setCameraPose(cam.c2w[a], cam.K[a], cam.width, cam.height, cam.c2w[b], alpha);
       }
-      if (index !== frameRef.current) setFrame(index);
+      if (activeTrajectory && index !== trajectoryStepRef.current) setTrajectoryStep(index);
+      if (sceneIndex !== frameRef.current) setFrame(sceneIndex);
       handle = requestAnimationFrame(tick);
     };
     handle = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(handle);
-  }, [playing, poses]);
+  }, [playing, poses, activeTrajectory]);
 
   // Camera quyết định ma trận chỉnh màu: camera đang chọn, hoặc camera đầu (đường novel dựng từ đó).
-  const colorCamera = path === "novel" ? 0 : cameraIndex;
+  const colorCamera = activeTrajectory?.sourceCameraIndex ?? (path === "novel" ? 0 : cameraIndex);
   const exact = useExactFrame(viewer, runId, source === "preview", frame, playing, colorCamera);
   useEffect(() => {
     const v = viewer.current;
@@ -703,7 +752,7 @@ export function ViewerPage({ runId }: { runId?: string }) {
                       {t("viewer.field.camera")}
                       <InfoTip>{t("viewer.field.camera_hint")}</InfoTip>
                     </span>
-                    <select value={cameraIndex} onChange={(e) => setCameraIndex(Number(e.target.value))} aria-label={t("viewer.field.camera")}>
+                    <select value={cameraIndex} onChange={(e) => { setPath("camera"); setCameraIndex(Number(e.target.value)); }} aria-label={t("viewer.field.camera")}>
                         {cameras.map((item, index) => (
                           <option key={item.name} value={index}>
                             {item.name}
@@ -716,20 +765,49 @@ export function ViewerPage({ runId }: { runId?: string }) {
                         {t("viewer.camera.go")}
                       </button>
                     </div>
-                    <span className="small muted row" style={{ gap: 2 }}>
+                    <span className="row" style={{ gap: 4 }}>
                       {t("viewer.camera.path")}
                       <InfoTip>{t("viewer.camera.path_hint")}</InfoTip>
                     </span>
-                    <Segmented<CameraPath>
-                      label={t("viewer.camera.path")}
-                      value={path}
-                      onChange={setPath}
-                      options={[
-                        { value: "free", label: t("viewer.camera.path.free") },
-                        { value: "camera", label: t("viewer.camera.path.camera") },
-                        { value: "novel", label: t("viewer.camera.path.novel") },
-                      ]}
-                    />
+                    <div className="viewer-camera-path">
+                      <Segmented<CameraPath>
+                        label={t("viewer.camera.path")}
+                        value={path}
+                        onChange={(value) => { setPlaying(false); setPath(value); }}
+                        options={[
+                          { value: "free", label: t("viewer.camera.path.free") },
+                          { value: "camera", label: t("viewer.camera.path.camera") },
+                          { value: "novel", label: t("viewer.camera.path.novel") },
+                          { value: "rendered", label: t("viewer.camera.path.rendered") },
+                        ]}
+                      />
+                    </div>
+                    {path === "rendered" && (
+                      <div className="viewer-trajectory">
+                        <label className="field">
+                          <span className="row" style={{ gap: 4 }}>{t("viewer.trajectory.select")}<InfoTip>{t("viewer.trajectory.hint")}</InfoTip></span>
+                          <select disabled={!renders.data?.items.length} value={renderId} onChange={(event) => { setPlaying(false); setRenderId(event.target.value); }} aria-label={t("viewer.trajectory.select")}>
+                            <option value="">{t("viewer.trajectory.select")}</option>
+                            {renders.data?.items.map((item) => (
+                              <option key={item.render_id} value={item.render_id}>{item.name || item.render_id}</option>
+                            ))}
+                          </select>
+                        </label>
+                        {(renders.loading || trajectoryLoading) && (
+                          <div className="viewer-trajectory-status" role="status"><LoaderCircle size={16} className="spin" /><span>{t("viewer.trajectory.loading")}</span></div>
+                        )}
+                        {!renders.loading && !renders.error && renders.data?.items.length === 0 && (
+                          <Note>
+                            <div className="stack" style={{ gap: 10 }}>
+                              <span>{t("viewer.trajectory.empty")}</span>
+                              {runId && <button className="btn sm" onClick={() => go({ page: "run", runId })}>{t("viewer.trajectory.create")}</button>}
+                            </div>
+                          </Note>
+                        )}
+                        {trajectoryError && <div className="alert" role="alert"><XCircle size={18} /><div>{trajectoryError}</div></div>}
+                        {renders.error && <ErrorBox error={renders.error} />}
+                      </div>
+                    )}
                   </div>
                 )}
                 <div className="field">
@@ -803,13 +881,18 @@ export function ViewerPage({ runId }: { runId?: string }) {
           </div>
         </div>
       )}
-      {splatMode && poses && poses.T_object_world.length > 1 && (
+      {splatMode && (activeTrajectory || (poses && poses.T_object_world.length > 1)) && (
         <div className="hud-bottom glass">
-          <button className="btn icon sm" onClick={() => setPlaying((p) => !p)} aria-label={t(playing ? "scene.frames.pause" : "scene.frames.play")}>
+          <button className="btn icon sm" disabled={path === "rendered" && !activeTrajectory} onClick={() => setPlaying((p) => !p)} aria-label={t(playing ? "scene.frames.pause" : "scene.frames.play")}>
             {playing ? <Pause size={18} /> : <Play size={18} />}
           </button>
-          <input type="range" min={0} max={poses.T_object_world.length - 1} value={frame} onChange={(e) => setFrame(Number(e.target.value))} aria-label={t("viewer.hud.frame")} />
-          <span className="dense nowrap">{t("scene.frames.frame", { frame, last: poses.T_object_world.length - 1 })}</span>
+          <input type="range" min={0} max={activeTrajectory ? activeTrajectory.frames.length - 1 : poses!.T_object_world.length - 1} value={activeTrajectory ? trajectoryStep : frame} onChange={(e) => {
+            setPlaying(false);
+            const step = Number(e.target.value);
+            if (activeTrajectory) { setTrajectoryStep(step); setFrame(activeTrajectory.frames[step]); }
+            else setFrame(step);
+          }} aria-label={t("viewer.hud.frame")} />
+          <span className="dense nowrap">{t("scene.frames.frame", { frame, last: cameras?.[cameraIndex]?.c2w.length ? cameras[cameraIndex].c2w.length - 1 : (poses?.T_object_world.length ?? 1) - 1 })}</span>
         </div>
       )}
     </div>
