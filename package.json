@@ -1,6 +1,6 @@
 {
   "name": "drive2sim",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Cài và bật drive2sim Studio: npx github:thaianh20021/drive2sim",
   "type": "module",
   "bin": {
