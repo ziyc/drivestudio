@@ -1,0 +1,81 @@
+{
+  "number": "#4 cũ",
+  "cell": "A-0",
+  "scene": "Waymo W1 cũ (segment 23, khung 0–149, có ~27 người đi bộ)",
+  "method": "PVG, lidar=false",
+  "wave": 2,
+  "gpu_note": "vast.ai RTX 4090, một run mỗi lúc",
+  "run_id": "20261127-075005-pvg-76e9",
+  "scene_id": "waymo_segment-10455472356147194054_1560_000_1580_000_with_camera_labels",
+  "split_id": "every8_5cams",
+  "approach": "pvg",
+  "options": {
+    "renderer": "3dgs",
+    "campose": true,
+    "fastergs": false
+  },
+  "lidar": false,
+  "overall": {
+    "psnr": 29.01964840359158,
+    "ssim": 0.9085758732424842,
+    "lpips": 0.1312514639976952,
+    "human_psnr": 23.200075474652376,
+    "vehicle_psnr": 23.74316218449519,
+    "dynamic_psnr": 22.9577423731486,
+    "occupied_psnr": 28.84264678955078
+  },
+  "per_camera": {
+    "FRONT": {
+      "psnr": 27.589315308464897,
+      "ssim": 0.8791246513525645,
+      "lpips": 0.1351974763804012
+    },
+    "FRONT_LEFT": {
+      "psnr": 28.39980983734131,
+      "ssim": 0.8981582058800591,
+      "lpips": 0.12337466122375594
+    },
+    "FRONT_RIGHT": {
+      "psnr": 29.856453895568848,
+      "ssim": 0.9140737851460775,
+      "lpips": 0.12301213128699197
+    },
+    "SIDE_LEFT": {
+      "psnr": 30.208557234870064,
+      "ssim": 0.9258959293365479,
+      "lpips": 0.0883536527140273
+    },
+    "SIDE_RIGHT": {
+      "psnr": 29.044105741712784,
+      "ssim": 0.925626794497172,
+      "lpips": 0.1863193983832995
+    }
+  },
+  "shifted_R2": null,
+  "depth_R4": {
+    "abs_rel": 1.14139425075243,
+    "rmse": 15.213565534449542,
+    "delta_1_25": 0.18736777068711633
+  },
+  "coverage": null,
+  "ply_R3": {
+    "ply_psnr": 28.845202996995713,
+    "native_psnr": 35.39450249142117,
+    "export_gap_db": 6.549299494425458,
+    "ply_gaussians": 579358,
+    "ply_size_mb": 137.03
+  },
+  "ate_rmse_m": null,
+  "num_gaussians": 831673,
+  "train_time_s": 1171.817,
+  "peak_vram_mb": 2382,
+  "render_fps": 126.3694679895861,
+  "render_resolution": "960x443",
+  "gpu": null,
+  "protocol": "0.5",
+  "benchmark": null,
+  "render_files": [
+    "gt_render_error.jpg",
+    "compare_gt_vs_render.mp4"
+  ]
+}
