@@ -10,11 +10,13 @@
 - lệnh CLI ``d2s kaggle status`` và lỗi ``kaggle_failed``.
 """
 
+import builtins
 import io
 import json
 import re
 import shutil
 import subprocess
+import sys
 import tarfile
 from pathlib import Path
 from typing import Optional
@@ -221,6 +223,40 @@ def test_smpl_dataset_missing_refused_before_push(
     with pytest.raises(KaggleError, match=f"không thấy dataset {expected}"):
         executor.push_run(workdir, RUN_ID, client=fake)
     assert fake.kernels == {}
+
+
+def test_notebook_probes_base_torch_without_importing_it_in_kernel(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    notebook = json.loads(executor.build_notebook({}, "c0ffee", "https://x/r.git", "drive2sim"))
+    cell = next(cell for cell in notebook["cells"] if cell["cell_type"] == "code")
+    source = "".join(cell["source"])
+    commands: list[list[str]] = []
+
+    def run_probe(command: list[str], check: bool) -> subprocess.CompletedProcess[str]:
+        assert check
+        commands.append(command)
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    def guarded_import(
+        name: str,
+        global_names: Optional[dict] = None,
+        local_names: Optional[dict] = None,
+        fromlist: Optional[tuple[str, ...]] = (),
+        level: int = 0,
+    ) -> object:
+        if name == "torch":
+            raise AssertionError("The notebook kernel must not retain the base Torch runtime")
+        return builtins.__import__(name, global_names, local_names, fromlist, level)
+
+    monkeypatch.setattr(subprocess, "run", run_probe)
+    namespace = {"__builtins__": {**vars(builtins), "__import__": guarded_import}}
+    # IPython chạy dòng bắt đầu bằng ! riêng; chỉ kiểm tra phần Python của cell.
+    python_source = "\n".join(line for line in source.splitlines() if not line.startswith("!"))
+    exec(compile(python_source, "kaggle-environment-probe", "exec"), namespace)
+    assert commands[0][0] == "nvidia-smi"
+    assert commands[1][:2] == [sys.executable, "-c"]
+    assert "import torch" in commands[1][2]
 
 
 def test_push_materialize_pull_and_resume(
