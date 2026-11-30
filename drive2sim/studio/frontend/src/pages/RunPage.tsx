@@ -83,6 +83,8 @@ export function RunPage({ runId }: { runId: string }) {
   const run = useApi<RunDetail>(base);
   const log = useApi<RunLog>(`${base}/log`);
   const videos = useApi<List<Video>>(`${base}/videos`);
+  // Bộ video đánh giá theo kênh (gốc, render, sai khác...) cho trình so sánh; run NuRec không có.
+  const videoSets = useApi<List<unknown>>(`${base}/video_sets`);
   const splats = useApi<Splats>(`${base}/splats`);
   // Một dòng của bảng so sánh: cùng cách tính thời gian, số Gaussian, file PLY với trang so sánh.
   const report = useApi<List<ReportRow>>(`/api/report?run_id=${encodeURIComponent(runId)}`);
@@ -562,10 +564,8 @@ export function RunPage({ runId }: { runId: string }) {
               {(videos.data?.items ?? []).length === 0 ? (
                 !canNovelRender ? <Empty title={t("run.videos.none")} /> : null
               ) : (
-                <>
-                  <VideoCompare runId={runId} />
-                  <details className="vc-others">
-                    <summary>{t("video.others")}</summary>
+                (() => {
+                  const list = (
                     <div className="videos">
                       {videos.data!.items.map((video) => (
                         <figure key={video.url}>
@@ -583,8 +583,20 @@ export function RunPage({ runId }: { runId: string }) {
                         </figure>
                       ))}
                     </div>
-                  </details>
-                </>
+                  );
+                  // Không có bộ để so sánh (run NuRec: eval.mp4, flythrough.mp4): hiện thẳng danh
+                  // sách, đừng báo "Chưa có video" ở trên rồi giấu video thật trong "Video khác".
+                  if ((videoSets.data?.items ?? []).length === 0) return list;
+                  return (
+                    <>
+                      <VideoCompare runId={runId} />
+                      <details className="vc-others">
+                        <summary>{t("video.others")}</summary>
+                        {list}
+                      </details>
+                    </>
+                  );
+                })()
               )}
             </div>
           )}
