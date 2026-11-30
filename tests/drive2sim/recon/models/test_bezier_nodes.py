@@ -216,3 +216,46 @@ def test_no_valid_instances_leaves_empty_node() -> None:
     means, offsets, valid = model.means_at(0.5)
     assert means.shape == offsets.shape == (0, 3) and valid.shape == (0,)
     assert model.icc_loss() == 0
+
+
+def _numpy_state(model: "BezierNodes") -> dict:
+    return {key: value.detach().cpu().numpy() for key, value in model.state_dict().items()}
+
+
+def test_state_dict_carries_box_centres_and_timestamps() -> None:
+    skipped = [False] * (NUM_FRAMES - 1) + [True]  # vật 1 bị bỏ: chỉ có 1 khung có box
+    model = make_bezier([all_frames(), skipped, all_frames()])
+    state = model.state_dict()
+    assert torch.equal(state["normalized_timestamps"], TIMESTAMPS)
+    poses = [model.instances_for_test[i]["poses"] for i in (0, 2)]
+    expected = torch.stack([p[:, :3, 3] for p in poses], dim=1)  # [F, I, 3], chỉ vật được giữ
+    assert torch.allclose(state["instances_trans"], expected)
+    fresh = BezierNodes(class_name="BezierNodes", ctrl=model.ctrl_cfg, device=torch.device("cpu"))
+    fresh.load_state_dict(model.state_dict())
+    fresh.set_cur_frame(3)  # không cần register_normalized_timestamps: đã nạp từ state
+    assert fresh.cur_time == pytest.approx(float(TIMESTAMPS[3]))
+    assert torch.equal(fresh.instances_trans, expected)
+
+
+def test_load_state_dict_from_checkpoint_without_new_keys() -> None:
+    model = make_bezier([all_frames()])
+    state = model.state_dict()
+    del state["normalized_timestamps"], state["instances_trans"]
+    fresh = BezierNodes(class_name="BezierNodes", ctrl=model.ctrl_cfg, device=torch.device("cpu"))
+    fresh.load_state_dict(state)
+    assert torch.equal(fresh.means_at(0.5)[0], model.means_at(0.5)[0])
+
+
+def test_numpy_export_helper_matches_node_positions() -> None:
+    from drive2sim.recon.tools import bezier_export
+
+    model = make_bezier([all_frames(), [False] * 3 + [True] * 7])
+    state = _numpy_state(model)
+    for frame in (0, 2, 5, 9):
+        time = float(TIMESTAMPS[frame])
+        means, _, valid = model.means_at(time)
+        np_means, np_valid = bezier_export.means_at(state, time)
+        assert torch.allclose(torch.from_numpy(np_means).float(), means.detach(), atol=1e-4)
+        assert (torch.from_numpy(np_valid) == valid).all()
+    report = bezier_export.trajectory_check(state)
+    assert report[0]["heading_cos_min"] > 0.99  # vừa khởi tạo: bám đúng hướng box

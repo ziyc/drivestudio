@@ -1,7 +1,8 @@
 """Export a drivestudio checkpoint to a standard 3DGS .ply (INRIA layout) + metadata sidecar.
 
 Exports the static Background node in drivestudio's world frame (no normalisation, unlike
-utils/misc.export_gaussians_to_ply). Optionally also bakes RigidNodes (vehicles) at one frame.
+utils/misc.export_gaussians_to_ply). Optionally also bakes the dynamic actors at one frame:
+RigidNodes (vehicles) and drive2sim's BezierNodes (BezierGS; positions from bezier_export.py).
 
     python export_ply.py --ckpt <log_dir>/checkpoint_final.pth --out <dir> [--rigid_frame 0]
 """
@@ -11,6 +12,7 @@ import numpy as np
 import torch
 from plyfile import PlyData, PlyElement
 
+from drive2sim.recon.tools import bezier_export
 from drive2sim.recon.tools import time_varying_export as tv
 
 
@@ -40,6 +42,20 @@ def gaussians_from_state(sd):
     f_rest = f_rest.transpose(1, 2).flatten(start_dim=1)                      # INRIA order: (N,3*K)
     opac = sd["_opacities"].float().reshape(-1, 1)                            # logit
     return dict(means=means, scales=scales, quats=quats, f_dc=f_dc, f_rest=f_rest, opac=opac)
+
+
+def bezier_gaussians_at_frame(sd: dict, frame: int) -> dict:
+    """BezierNodes gaussians placed in the world at ``frame``, only actors visible at that frame.
+
+    Quaternions are stored in the world frame already (BezierGS does not rotate them with the
+    actor), so only the means change.
+    """
+    arrays = {k: v.detach().cpu().numpy() for k, v in sd.items()}
+    times = bezier_export.timestamps(arrays)
+    means, valid = bezier_export.means_at(arrays, float(times[frame]))
+    g = gaussians_from_state(dict(sd, _means=torch.from_numpy(means).float()))
+    keep = torch.from_numpy(valid)
+    return {k: v[keep] for k, v in g.items()}
 
 
 CAMERAS_FILE = "cameras.json"
@@ -130,6 +146,12 @@ def main():
         # NOTE: f_rest (view-dependent SH) is not rotated; fine for a quick look, slightly wrong colours off-axis.
         parts.append(g); stats[f"RigidNodes@frame{a.rigid_frame}"] = len(g["means"])
 
+    bezier = models.get("BezierNodes", {})
+    if a.rigid_frame >= 0 and "_control_points" in bezier and len(bezier["_control_points"]):
+        g = bezier_gaussians_at_frame(bezier, a.rigid_frame)
+        parts.append(g)
+        stats[f"BezierNodes@frame{a.rigid_frame}"] = len(g["means"])
+
     allg = {k: torch.cat([p[k] for p in parts]) for k in parts[0]}
     keep = torch.sigmoid(allg["opac"][:, 0]) > a.min_opacity
     allg = {k: v[keep] for k, v in allg.items()}
@@ -145,7 +167,10 @@ def main():
         "up_axis": up,
         "units": "metres",
         "layout": "INRIA 3DGS: xyz, f_dc(SH0), f_rest(SH1-3, channel-major), opacity(logit), scale(log), rot(wxyz)",
-        "dynamic_actors": "excluded" if a.rigid_frame < 0 else f"RigidNodes baked at frame {a.rigid_frame}",
+        "dynamic_actors": (
+            "excluded" if a.rigid_frame < 0
+            else f"RigidNodes/BezierNodes baked at frame {a.rigid_frame}"
+        ),
         "num_gaussians_per_node": stats,
         "time_varying": time_varying,  # drive2sim: PVG static selection, null for other models
         "num_gaussians_written": int(keep.sum()),

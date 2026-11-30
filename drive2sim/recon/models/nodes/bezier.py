@@ -91,6 +91,11 @@ class BezierNodes(VanillaGaussians):
         exist_range: Thời gian chuẩn hoá của khung đầu và khung cuối có box, ``[I, 2]``.
         instances_fv: Vật có box ở khung nào, ``BoolTensor [F, I]``.
         instances_size: Kích thước box của từng vật, ``[I, 3]``.
+        instances_trans: Tâm box world của từng vật ở từng khung, ``[F, I, 3]`` (chỉ có nghĩa ở
+            khung có box). Không dùng khi train; lưu vào checkpoint để ``check_bezier_motion``
+            so chuyển động đã học với box.
+        normalized_timestamps: Thời gian chuẩn hoá của các khung (``[F]``), cũng lưu vào
+            checkpoint để các tool xuất tính được vị trí theo khung mà không cần dataset.
         cur_frame: Khung đang render (``set_cur_frame``).
         cur_time: Thời gian chuẩn hoá của khung đang render.
         cur_offsets: Độ lệch của từng Gaussian ở lần ``get_gaussians`` gần nhất, ``[N, 3]``.
@@ -124,6 +129,8 @@ class BezierNodes(VanillaGaussians):
         self.exist_range = torch.zeros(0, 2, device=self.device)
         self.instances_fv = torch.zeros(0, 0, dtype=torch.bool, device=self.device)
         self.instances_size = torch.zeros(0, 3, device=self.device)
+        self.instances_trans = torch.zeros(0, 0, 3, device=self.device)
+        self.normalized_timestamps: Optional[torch.Tensor] = None
         self.cur_frame = 0
         self.cur_time = 0.0
         self.cur_offsets: Optional[torch.Tensor] = None
@@ -169,7 +176,7 @@ class BezierNodes(VanillaGaussians):
         """
         timestamps = self.normalized_timestamps.to(self.device)
         control_points, colors, point_ids = [], [], []
-        traj_cps, time_cps, ranges, visible, sizes = [], [], [], [], []
+        traj_cps, time_cps, ranges, visible, sizes, box_trans = [], [], [], [], [], []
         for dataset_id, instance in instance_pts_dict.items():
             frame_info = instance["frame_info"].bool().to(self.device)
             frames = torch.where(frame_info)[0]
@@ -200,6 +207,7 @@ class BezierNodes(VanillaGaussians):
             ranges.append(torch.stack([times[0], times[-1]]))
             visible.append(frame_info.unsqueeze(1))
             sizes.append(instance["size"].to(self.device).float())
+            box_trans.append(instance["poses"].to(self.device).float()[:, None, :3, 3])
 
         num_cp = self.order + 1
         if not traj_cps:
@@ -212,6 +220,7 @@ class BezierNodes(VanillaGaussians):
                 len(timestamps), 0, dtype=torch.bool, device=self.device
             )
             self.instances_size = torch.zeros(0, 3, device=self.device)
+            self.instances_trans = torch.zeros(len(timestamps), 0, 3, device=self.device)
             self._set_empty_gaussian_attributes()
             return
 
@@ -220,6 +229,7 @@ class BezierNodes(VanillaGaussians):
         self.exist_range = torch.stack(ranges)
         self.instances_fv = torch.cat(visible, dim=1)
         self.instances_size = torch.stack(sizes)
+        self.instances_trans = torch.cat(box_trans, dim=1)
         self.point_ids = torch.cat(point_ids, dim=0).to(self.device)
         self._control_points = Parameter(torch.cat(control_points, dim=0))
         init_colors = torch.cat(colors, dim=0)
@@ -548,7 +558,11 @@ class BezierNodes(VanillaGaussians):
         )
 
     def state_dict(self) -> dict:
-        """Trả state của các Parameter cộng các tensor không phải Parameter của node."""
+        """Trả state của các Parameter cộng các tensor không phải Parameter của node.
+
+        Gồm cả ``instances_trans`` và ``normalized_timestamps`` (từ bản có tool xuất vật động) để
+        ``recon/tools/bezier_export.py`` đọc checkpoint mà không cần dataset.
+        """
         state_dict = super().state_dict()
         state_dict.update(
             {
@@ -556,8 +570,11 @@ class BezierNodes(VanillaGaussians):
                 "exist_range": self.exist_range,
                 "instances_fv": self.instances_fv,
                 "instances_size": self.instances_size,
+                "instances_trans": self.instances_trans,
             }
         )
+        if self.normalized_timestamps is not None:
+            state_dict["normalized_timestamps"] = self.normalized_timestamps
         return state_dict
 
     def load_state_dict(self, state_dict: dict, **kwargs: object) -> str:
@@ -565,7 +582,8 @@ class BezierNodes(VanillaGaussians):
 
         Số Gaussian và số vật lúc lưu có thể khác lúc khởi tạo (densify, cull, bỏ vật), nên
         không dùng shape hiện có của node. Không gọi ``VanillaGaussians.load_state_dict`` vì nó
-        đọc ``_means``.
+        đọc ``_means``. Checkpoint cũ không có ``instances_trans`` và ``normalized_timestamps``
+        vẫn nạp được: hai khoá đó giữ giá trị hiện có của node.
 
         Args:
             state_dict: Kết quả của ``state_dict()`` (được sửa tại chỗ: các khoá không phải
@@ -579,6 +597,10 @@ class BezierNodes(VanillaGaussians):
         self.exist_range = state_dict.pop("exist_range").to(self.device)
         self.instances_fv = state_dict.pop("instances_fv").to(self.device)
         self.instances_size = state_dict.pop("instances_size").to(self.device)
+        if "instances_trans" in state_dict:
+            self.instances_trans = state_dict.pop("instances_trans").to(self.device)
+        if "normalized_timestamps" in state_dict:
+            self.normalized_timestamps = state_dict.pop("normalized_timestamps").to(self.device)
         for name in (*_GAUSSIAN_PARAM_NAMES, "traj_control_points", "time_control_points"):
             setattr(self, name, Parameter(torch.zeros(state_dict[name].shape, device=self.device)))
         return super(VanillaGaussians, self).load_state_dict(state_dict, **kwargs)

@@ -5,6 +5,10 @@ và phần động, để trình duyệt tự đặt phần động theo khung (
 - ``background.spz``: Gaussian của nền tĩnh, hệ world (SPZ: nhỏ hơn PLY khoảng 11 lần);
 - ``actors/<track_id>.spz``: Gaussian của từng xe (``RigidNodes``) trong hệ của xe;
 - ``actor_poses.json``: pose của từng xe theo khung;
+- vật động của BezierGS (``BezierNodes``) cũng ghi như xe (``actors/bezier_<k>.spz`` và pose theo
+  khung), với pose cứng khớp từ vị trí Gaussian ở từng khung (``bezier_export.actor_tracks``).
+  Phần chuyển động không cứng của từng Gaussian bị mất; sai số lớn nhất in ra log và gói ghi
+  ``bezier_nonrigid_motion`` trong ``omitted``;
 - ``humans/<track_id>.spz`` và ``.skin``: Gaussian của từng người (``SMPLNodes``) ở dáng gốc, và
   4 xương ảnh hưởng nhất của mỗi Gaussian kèm trọng số;
 - ``human_bones.bin``, ``human_poses.json``: ma trận 24 xương và vị trí của từng người theo khung;
@@ -33,6 +37,7 @@ import numpy as np
 import torch
 import yaml
 
+from drive2sim.recon.tools import bezier_export
 from drive2sim.recon.tools.export_ply import (
     CAMERAS_FILE,
     gaussians_from_state,
@@ -77,6 +82,52 @@ def _poses(state: dict) -> tuple[list[str], list[list]]:
         for f in range(num_frames)
     ]
     return [f"rigid_{k:04d}" for k in range(num_actors)], poses
+
+
+def _export_bezier(
+    state: dict, out: str, min_opacity: float
+) -> tuple[list[str], list[str], list[list]]:
+    """Ghi vật động BezierGS thành vật cứng: ``actors/bezier_<k>.spz`` trong hệ vật và pose.
+
+    Args:
+        state: State của node ``BezierNodes`` trong checkpoint.
+        out: Thư mục gói.
+        min_opacity: Ngưỡng opacity khi lọc Gaussian và khi khớp pose.
+
+    Returns:
+        ``(actors, track_ids, poses)``: ``actors`` là các vật có file Gaussian; ``track_ids`` mọi
+        vật của node, cùng thứ tự với cột của ``poses[f]`` (như ``_poses``).
+    """
+    arrays = {key: value.detach().cpu().numpy() for key, value in state.items()}
+    tracks = bezier_export.actor_tracks(arrays, min_opacity)
+    local = dict(state, _means=torch.from_numpy(tracks.local_means).float())
+    gaussians = gaussians_from_state(local)
+    owner = state["point_ids"][:, 0].long()
+    actors = []
+    for index, track_id in enumerate(tracks.track_ids):
+        keep = (owner == index) & _visible(gaussians, min_opacity)
+        if keep.any():
+            write_spz(_filter(gaussians, keep), os.path.join(out, "actors", f"{track_id}.spz"))
+            actors.append(track_id)
+    if tracks.rigid_residual:
+        print(
+            "BezierNodes: sai số pose cứng lớn nhất "
+            f"{max(tracks.rigid_residual):.3f} m (RMS theo opacity, qua mọi khung và vật)"
+        )
+    return actors, tracks.track_ids, tracks.poses
+
+
+def _merge_poses(poses: list[list], extra: list[list]) -> list[list]:
+    """Ghép cột pose của hai nhóm vật theo từng khung.
+
+    Raises:
+        ValueError: Nếu hai nhóm có số khung khác nhau.
+    """
+    if not poses:
+        return extra
+    if len(poses) != len(extra):
+        raise ValueError(f"số khung khác nhau giữa các node: {len(poses)} và {len(extra)}")
+    return [row + more for row, more in zip(poses, extra)]
 
 
 def _human_weights(state: dict) -> torch.Tensor:
@@ -264,6 +315,14 @@ def main() -> None:
                 )
                 rigid_actors.append(track_id)
 
+    bezier = models.get("BezierNodes", {})
+    has_bezier = "_control_points" in bezier and bezier["_control_points"].shape[0] > 0
+    if has_bezier:
+        actors, bezier_ids, bezier_poses = _export_bezier(bezier, args.out, args.min_opacity)
+        rigid_actors += actors
+        track_ids += bezier_ids
+        poses = _merge_poses(poses, bezier_poses)
+
     humans: list[str] = []
     if "SMPLNodes" in models:
         _, humans = _export_humans(models["SMPLNodes"], args.out, args.min_opacity)
@@ -281,6 +340,8 @@ def main() -> None:
         count = models["DeformableNodes"]["instances_fv"].shape[1]
         box_only += [f"deformable_{k:04d}" for k in range(count)]
         omitted.append("DeformableNodes")
+    if has_bezier:
+        omitted.append("bezier_nonrigid_motion")
 
     with open(os.path.join(args.out, "actor_poses.json"), "w") as file:
         json.dump({"track_ids": track_ids, "T_object_world": poses}, file)

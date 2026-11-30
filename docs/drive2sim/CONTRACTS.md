@@ -665,7 +665,7 @@ runs/.../<run_id>/d2s/stages/export.preview/
 ├── artifact.json
 ├── preview.json
 ├── background.spz               # Gaussian của nền tĩnh, hệ world (gói 0.1: background.ply)
-├── actors/<track_id>.spz        # Gaussian của từng xe (actor rigid), hệ của box
+├── actors/<track_id>.spz        # Gaussian của từng xe (actor rigid), hệ của box hoặc hệ vật BezierGS
 ├── actor_poses.json
 ├── humans/<track_id>.spz        # Gaussian của từng người (SMPL) ở dáng gốc
 ├── humans/<track_id>.skin       # 4 xương và trọng số của mỗi Gaussian người
@@ -684,8 +684,9 @@ runs/.../<run_id>/d2s/stages/export.preview/
 - File `.ply` theo định dạng PLY của 3DGS gốc: `x, y, z`, `f_dc_*`, `f_rest_*`, `opacity`, `scale_*`, `rot_*`. Mọi PLY do tool xuất (`scene.ply`, `background.ply`, `actors/*.ply`) có dòng header `comment drive2sim up=<trục> frame=drivestudio_world units=m`, ví dụ `up=-y`. Trục lên tuỳ dataset vì hệ world của DriveStudio lấy theo camera trước ở khung đầu (nuScenes, KITTI, PandaSet: `-y`; Waymo: `+z`), nên được suy từ pose camera (`cameras.json` cạnh checkpoint): cộng hướng lên (`-y` của camera OpenCV) của mọi camera, mọi khung rồi lấy trục gần nhất; không có `cameras.json` thì bỏ phần `up=`. Trang Xem 3D đọc dòng này khi kéo thả file; PLY xuất trước 16/11/2026 ghi cứng `up=+z`, sai với nuScenes. PLY từ nơi khác không có dòng này thì trang đoán trục lên từ mặt đường (mục 2.13 của ARCHITECTURE).
 - `cameras.json`: `{"frame": "drivestudio_world", "convention": "opencv", "units": "metres", "cameras": [{"name", "width", "height", "c2w": [F khung][16 số theo hàng], "K": [F khung][9 số theo hàng]}]}`. `c2w` theo quy ước OpenCV (x phải, y xuống, z nhìn tới). Do `train.py` ghi ngay sau khi nạp dữ liệu; `export.ply_world` và `export.preview` chép sang thư mục của mình. Run train trước khi có file này thì không có; trang Xem 3D khi đó mở ở góc nhìn bao quát.
 - `actor_poses.json`: `{"track_ids": [K tên], "T_object_world": [F khung][K xe]}`; mỗi phần tử là ma trận 4x4 viết thành 16 số theo hàng (đưa điểm từ hệ của xe sang `world`), hoặc `null` khi xe không có mặt ở khung đó. Khung đánh số theo thứ tự khung của DriveStudio (checkpoint không lưu mốc thời gian). Dùng JSON thay `.npz` để trình duyệt đọc thẳng, không cần numpy ở Studio; 200 khung × 30 xe khoảng 1 MB.
-- `track_id` của xe là `rigid_<chỉ số>`, của người và vật biến dạng là `smpl_<chỉ số>`, `deformable_<chỉ số>`, theo thứ tự instance trong checkpoint.
-- Do stage `export.preview` ghi (`drive2sim/recon/tools/export_preview.py`); nằm trong danh sách stage mặc định của OmniRe và Street GS, sau `export.ply_world`; run cũ hoặc approach khác thì thêm bằng `d2s export preview <run_id>` hay nút trên trang run. `GET /api/runs/{run_id}/splats` trả đường dẫn các file này và `scene.ply`.
+- `track_id` của xe là `rigid_<chỉ số>`, của người và vật biến dạng là `smpl_<chỉ số>`, `deformable_<chỉ số>`, của vật động BezierGS là `bezier_<chỉ số>`, theo thứ tự instance trong checkpoint.
+- Vật động BezierGS (`BezierNodes`) không có pose box: mỗi Gaussian đi theo đường Bézier riêng. Gói ghi chúng như xe (`rigid_actors`, `actors/bezier_<k>.spz`, cột trong `actor_poses.json`): hệ vật là hệ world dịch về trọng tâm (theo opacity) của vật ở khung đầu vật hiện; pose mỗi khung là phép quay và dời khớp vị trí Gaussian thật ở khung đó (Kabsch có trọng số opacity, `drive2sim/recon/tools/bezier_export.py`), `null` ngoài khoảng xuất hiện. Phần chuyển động không cứng của từng Gaussian bị mất; `omitted` khi đó có `bezier_nonrigid_motion` và sai số RMS lớn nhất được in vào log của stage.
+- Do stage `export.preview` ghi (`drive2sim/recon/tools/export_preview.py`); nằm trong danh sách stage mặc định của OmniRe, Street GS và BezierGS, sau `export.ply_world`; run cũ hoặc approach khác thì thêm bằng `d2s export preview <run_id>` hay nút trên trang run. `GET /api/runs/{run_id}/splats` trả đường dẫn các file này và `scene.ply`.
 
 ```json
 {

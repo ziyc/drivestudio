@@ -49,12 +49,15 @@ Khác nhỏ ngoài bảng của spec:
 - Studio: chọn approach `BezierGS` ở trang tạo run. Cảnh cần box 3D và mask vật động tinh (stage `prep.masks_segformer` với `dynamic: true` có trong approach).
 - Dòng lệnh: approach `beziergs` như mọi approach khác; hoặc chỉ stage train với `method=beziergs`, `renderer=3dgs`, `campose=false`.
 - Yêu cầu: camera pinhole, split `every_nth_frame`.
+- Kiểm hướng chuyển động sau khi train: `python -m drive2sim.recon.tools.check_bezier_motion --ckpt <run>/d2s/stages/train.drivestudio/checkpoint_final.pth --out bezier_motion.json`. Mỗi vật một dòng: cosin giữa bước dời đã học và bước dời box (1 là cùng hướng; chỉ các bước box dời ít nhất 5 cm), tỉ lệ độ dài bước, sai lệch độ dời kể từ khung box đầu, sai số khi coi vật là vật cứng; dòng tổng kết liệt kê vật có cosin nhỏ nhất dưới 0,9 (`wrong_heading`). Tool chỉ đo, không chặn run.
 
 ## Giới hạn
 
 - Chỉ renderer 3DGS, không CamPose. 3DGUT và 3DGEER để sau.
-- Approach không có `export.preview`: tool đó chỉ xuất `RigidNodes`. `export.ply_world` chỉ xuất nền.
-- Các hàm chỉnh sửa instance và xuất PLY của `RigidNodes` (`remove_instances`, `replace_instances`, `export_gaussians_to_ply`) không có ở `BezierNodes`.
+- Gói xem trước (`export.preview`, có trong approach từ 30/11/2026) ghi vật động như xe cứng: pose mỗi khung khớp từ vị trí Gaussian (`recon/tools/bezier_export.py`, CONTRACTS mục 7). Chuyển động không cứng của từng Gaussian bị mất; sai số lớn nhất in trong log của stage. Quaternion của Gaussian xoay theo pose khớp được, trong khi BezierGS giữ quaternion cố định trong hệ world, nên hình Gaussian lệch dần khi xe đổi hướng nhiều. Chưa chạy trên checkpoint thật.
+- `export.ply_world` mặc định chỉ xuất nền; `--set export.ply_world.rigid_frame=<khung>` đặt cả vật động BezierGS (vị trí thật ở khung đó) vào `scene.ply`.
+- Các hàm chỉnh sửa instance của `RigidNodes` (`remove_instances`, `replace_instances`, `export_gaussians_to_ply`) không có ở `BezierNodes`.
+- Checkpoint train trước 30/11/2026 không có `instances_trans` (tâm box theo khung) và `normalized_timestamps`: xuất vẫn chạy (khung coi như cách đều, có cảnh báo), nhưng `check_bezier_motion` báo lỗi vì không có box để so.
 - Phần vẽ (`rasterize_features`, `BezierTrainer.forward`) và việc khởi tạo trong `MultiTrainer` đã chạy thật trên GPU T4 của Kaggle, 1000 iteration (mục "Chạy thật"), kể cả 30.000 iteration. `make test-gpu` chưa chạy; các test CPU dùng `pytorch3d`, `gsplat` giả.
 
 ## Kết luận (23/11/2026)
