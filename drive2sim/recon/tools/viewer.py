@@ -1151,6 +1151,21 @@ def make_viewer_render_fn(
     frame_getter: Optional[Callable[[], int]] = None,
     image_context_getter: Optional[Callable[[int, int, int, torch.device], dict]] = None,
 ):
+    """Tạo hàm dựng ảnh cho viewer GPU và frame server theo trạng thái camera.
+
+    Giữ giá trị màu chưa chặn khi ghép Gaussian với trời và áp Affine, giống đường
+    ``trainer.forward``. Chỉ chặn kết quả cuối về khoảng hiển thị để không mất màu HDR.
+
+    Args:
+        trainer: Trainer đã nạp model và cấu hình renderer của run.
+        device: Thiết bị PyTorch dùng để dựng ảnh.
+        num_frames: Tổng số khung của cảnh.
+        frame_getter: Hàm lấy khung đang xem, hoặc ``None`` để lấy từ trạng thái viewer.
+        image_context_getter: Hàm lấy ngữ cảnh ảnh cho Sky và Affine, hoặc ``None``.
+
+    Returns:
+        Hàm nhận camera và trạng thái viewer, trả ảnh RGB NumPy trong khoảng 0–1.
+    """
     @torch.no_grad()
     def viewer_render_fn(camera_state: CameraState, render_tab_state: RenderTabState):
         assert isinstance(render_tab_state, GsplatRenderTabState)
@@ -1416,7 +1431,7 @@ def make_viewer_render_fn(
             render_tab_state.rendered_gs_count = 0
             if use_sky_background:
                 image_infos = get_image_infos()
-                rgb_sky = trainer.models["Sky"](image_infos).clamp(0, 1)
+                rgb_sky = trainer.models["Sky"](image_infos)
                 full_alpha = render_full_alpha()
                 if full_alpha is not None:
                     rgb_sky = rgb_sky * (1.0 - full_alpha)
@@ -1458,22 +1473,23 @@ def make_viewer_render_fn(
                     "RGB render returned fewer than 3 channels "
                     f"(shape={tuple(render_colors.shape)})."
                 )
-            render_colors = render_colors[0, ..., 0:3].clamp(0, 1)
+            render_colors = render_colors[0, ..., 0:3]
             image_infos = None
             if use_sky_background:
                 image_infos = get_image_infos()
-                rgb_sky = trainer.models["Sky"](image_infos).clamp(0, 1)
+                rgb_sky = trainer.models["Sky"](image_infos)
                 alpha = render_full_alpha()
                 if alpha is None:
                     alpha = render_alphas[0, ..., 0:1].clamp(0, 1)
-                render_colors = (render_colors + rgb_sky * (1.0 - alpha)).clamp(0, 1)
+                # Sky là giá trị học được, có thể vượt 1; Affine phải nhận cùng màu như trainer.
+                render_colors = render_colors + rgb_sky * (1.0 - alpha)
             if "Affine" in trainer.models:
                 if image_infos is None:
                     image_infos = get_image_infos()
                 render_colors = trainer.affine_transformation(
                     render_colors, image_infos
                 ).clamp(0, 1)
-            renders = render_colors.cpu().numpy()
+            renders = render_colors.clamp(0, 1).cpu().numpy()
         elif render_mode in ["depth(accumulated)", "depth(expected)"]:
             depth = render_colors[0, ..., 0:1]
             if normalize_nearfar:
