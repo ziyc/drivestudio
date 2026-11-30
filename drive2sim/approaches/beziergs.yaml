@@ -3,8 +3,9 @@
 # tinh (prep.masks_segformer với dynamic: true). Định dạng file: CONTRACTS mục 4.1.
 #
 # DriveStudio chỉ có một config cho method này (drive2sim/configs/methods/beziergs.yaml): renderer
-# 3DGS, tắt CamPose (bảng CONFIG_FILES trong drive2sim/stages/train/drivestudio.py). Không có
-# export.preview: tool đó chỉ xuất RigidNodes, còn vật động của BezierGS nằm trong BezierNodes.
+# 3DGS, tắt CamPose (bảng CONFIG_FILES trong drive2sim/stages/train/drivestudio.py).
+# export.preview ghi vật động BezierNodes như xe cứng: pose mỗi khung khớp từ vị trí Gaussian
+# (drive2sim/recon/tools/bezier_export.py); phần chuyển động không cứng bị mất.
 schema_version: d2s-approach/0.3
 approach_id: beziergs
 name: "BezierGS"
@@ -27,4 +28,5 @@ stages:
       campose: false
   - {stage: eval.standard}
   - {stage: export.ply_world}
+  - {stage: export.preview}
   - {stage: eval.ply}
