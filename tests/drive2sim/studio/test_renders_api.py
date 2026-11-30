@@ -171,6 +171,13 @@ def test_renders_api_level_too_low_conflict_create_list_delete(
         assert items[0]["name"] == "dời 2m"
         assert items[0]["video_url"].endswith(f"/{render_id}/novel.mp4")
 
+        trajectory_url = items[0]["trajectory_url"]
+        assert trajectory_url.endswith(f"/{render_id}/trajectory.json")
+        saved_trajectory = client.get(trajectory_url)
+        assert saved_trajectory.status_code == 200
+        assert saved_trajectory.json()["poses"][0]["frame"] == 0
+        assert saved_trajectory.json()["camera"]["source_camera_id"] == "CAM_FRONT"
+
         # File video phục vụ qua /files/
         res_file = client.get(items[0]["video_url"])
         assert res_file.status_code == 200

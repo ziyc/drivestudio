@@ -2,7 +2,7 @@
 
 File này chứa:
 - ``GET /api/runs/{run_id}/renders``: liệt kê mọi lần render quỹ đạo mới của run, mới nhất trước,
-  kèm ``video_url`` (``/files/.../novel.mp4``).
+  kèm URL video và file quỹ đạo trong ``/files/``.
 - ``POST /api/runs/{run_id}/renders``: kiểm mức L2, giữ chỗ run, kiểm môi trường máy cục bộ,
   đặt lại stage ``render.novel`` với đầy đủ tham số rồi xếp run vào hàng đợi; trả ``202`` kèm
   ``{"render_id"}``.
@@ -33,6 +33,7 @@ from drive2sim.engine.run import (
 )
 from drive2sim.stages.render.novel import (
     STAGE_ID,
+    TRAJECTORY_FILE,
     VIDEO_FILE,
     NovelParams,
     delete_render,
@@ -73,7 +74,15 @@ def _claim(request: Request, run_dir: Path, run_id: str) -> None:
 
 @router.get("/api/runs/{run_id}/renders")
 def get_renders(run_id: str, request: Request) -> dict:
-    """Liệt kê các lần render quỹ đạo mới của run, mới nhất trước, kèm ``video_url``."""
+    """Liệt kê các lần render mới nhất trước, kèm URL video và quỹ đạo cho viewer.
+
+    Args:
+        run_id: Định danh run cần liệt kê.
+        request: Request chứa workdir của Studio.
+
+    Returns:
+        Danh sách ``items`` và ``total``; mỗi mục có ``video_url``, ``trajectory_url``.
+    """
     state = state_of(request)
     run_dir, _ = _load(request, run_id)
     renders = list_renders(run_dir)
@@ -82,7 +91,15 @@ def get_renders(run_id: str, request: Request) -> dict:
     for meta in renders:
         video_path = stage_dir / meta.render_id / VIDEO_FILE
         rel = state.workdir.relative(video_path)
-        items.append({**meta.model_dump(mode="json"), "video_url": f"/files/{rel}"})
+        trajectory_path = stage_dir / meta.render_id / TRAJECTORY_FILE
+        trajectory_rel = state.workdir.relative(trajectory_path)
+        items.append(
+            {
+                **meta.model_dump(mode="json"),
+                "video_url": f"/files/{rel}",
+                "trajectory_url": f"/files/{trajectory_rel}",
+            }
+        )
     return {"items": items, "total": len(items)}
 
 

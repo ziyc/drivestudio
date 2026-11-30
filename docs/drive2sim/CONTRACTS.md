@@ -1174,7 +1174,7 @@ Route đã có (`drive2sim/studio/api/routes/`):
 | `POST /api/runs/{run_id}/cancel` | Ghi yêu cầu huỷ (mục 6.1); trả `run.json` hiện tại | `run cancel` |
 | `DELETE /api/runs/{run_id}` | `{"removed": [...]}`; `409` khi run đang chạy | `run delete` |
 | `POST /api/runs/{run_id}/export` | Thân `{"kind": "ply" \| "preview"}`; đặt lại stage export rồi xếp run vào hàng đợi | `export ply`, `export preview` |
-| `GET /api/runs/{run_id}/renders` | Các lần render quỹ đạo mới của run, mới nhất trước: nội dung `novel.json` kèm `video_url` (`/files/...novel.mp4`) | `render list` |
+| `GET /api/runs/{run_id}/renders` | Các lần render quỹ đạo mới của run, mới nhất trước: nội dung `novel.json` kèm `video_url` (`/files/...novel.mp4`) và `trajectory_url` (`/files/...trajectory.json`) cho viewer phát lại | `render list` |
 | `POST /api/runs/{run_id}/renders` | Thân `{"name": "...", "params": {...}}` với `params` cùng tên tham số của `render.novel` (`camera`, `shift_right_m`, `shift_up_m`, `yaw_deg`, `pitch_deg`, `model`, `fov_deg`, `width`, `height`, `frames`, `fps`); tạo `render_id`, đặt lại stage rồi xếp run vào hàng đợi; trả `{"render_id"}` (`202`). Approach dưới L2 hoặc run chưa có checkpoint trên máy (run Kaggle, Colab chưa `pull`): `422 level_too_low`; run đang chạy hoặc đang render: `409` | `render novel` |
 | `DELETE /api/runs/{run_id}/renders/{render_id}` | Xoá một lần render; `409` khi run đang chạy | `render delete` |
 | `GET /api/cache`, `POST /api/cache/gc` | Liệt kê (kèm `size_bytes`, `used_by`); dọn, thân `scene_id`, `dry_run` | `cache list`, `cache gc` |

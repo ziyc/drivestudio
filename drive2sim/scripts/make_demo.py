@@ -39,8 +39,10 @@ from drive2sim.core.schema import (
     ArtifactRecord,
     EnvRecord,
     Manifest,
+    NovelRender,
     RunRecord,
     Summary,
+    Trajectory,
 )
 from drive2sim.engine.approaches import load_approach
 from drive2sim.engine.registry import load_builtin_stages
@@ -181,6 +183,58 @@ def demo_cameras(frames: int) -> dict[str, Any]:
         "frame": "drivestudio_world", "convention": "opencv", "units": "metres",
         "cameras": [{"name": "CAM_FRONT", "width": width, "height": height, "c2w": c2w, "K": K}],
     }  # fmt: skip
+
+
+def write_demo_trajectory(run_dir: Path) -> None:
+    """Tạo quỹ đạo lệch phải để thử bộ chọn và phát lại trong viewer dữ liệu mẫu.
+
+    Dùng cùng camera và hệ toạ độ với ``demo_cameras``; chỉ lấy khung 8–29 để người thử thấy
+    viewer bắt đầu đúng đoạn cảnh. Video là hình thử tổng hợp, không phải ảnh từ model.
+
+    Args:
+        run_dir: Thư mục run mẫu có gói xem trước 60 khung.
+    """
+    render_id = "20261128-120000-a111"
+    output = run_dir / "d2s" / "stages" / "render.novel" / render_id
+    output.mkdir(parents=True, exist_ok=True)
+    poses = [
+        {
+            "frame": frame,
+            "T_camera_world": {
+                "translation": [-40 + 1.2 * frame, -1.0, 1.6],
+                "rotation_wxyz": [0.5, -0.5, 0.5, -0.5],
+            },
+        }
+        for frame in range(8, 30)
+    ]
+    files.dump(
+        Trajectory(
+            schema_version=SCHEMA_VERSIONS["trajectory"],
+            frame="drivestudio_world",
+            camera={"source_camera_id": "CAM_FRONT", "model": "opencv_pinhole"},
+            fps=10,
+            poses=poses,
+        ),
+        output / "trajectory.json",
+    )
+    files.dump(
+        NovelRender(
+            render_id=render_id,
+            name="Demo: lệch phải 1 m",
+            created_utc="2026-11-28T12:00:00Z",
+            params={"shift_right_m": 1.0, "frames": [8, 29], "fps": 10},
+            num_frames=len(poses),
+            width=960,
+            height=540,
+            model="opencv_pinhole",
+            camera="CAM_FRONT",
+            render_ms_mean=0,
+            peak_vram_mb=0,
+            synthetic_timeline=True,
+        ),
+        output / "novel.json",
+    )
+    write_video(output / "novel.mp4", seconds=2)
 
 
 def car(color: tuple[float, float, float]) -> list[tuple[float, ...]]:
@@ -610,6 +664,7 @@ def make_run(
         (preview / "preview.json").write_text(json.dumps(info, indent=2))
         (preview / "cameras.json").write_text(json.dumps(demo_cameras(60)))
         (preview / "done").write_text("2026-11-12T09:00:00Z\n")
+        write_demo_trajectory(run_dir)
 
     if run["executor"] == "kaggle":
         state = {"username": "demo", "kernel": f"demo/d2s-{spec['run_id'][-4:]}0000-{len(machines)}",
