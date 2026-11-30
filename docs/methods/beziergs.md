@@ -7,7 +7,8 @@ Method `beziergs` của stage `train.drivestudio`, approach `beziergs` trên Stu
 - `drive2sim/recon/models/nodes/bezier_math.py`: toán Bézier thuần torch (hệ số Bernstein và đạo hàm, fit control point, fit đường đi, hàm map thời gian). Test: `tests/drive2sim/recon/models/test_bezier_math.py`.
 - `drive2sim/recon/models/nodes/bezier.py`: node `BezierNodes` thay `RigidNodes`. Test: `tests/drive2sim/recon/models/test_bezier_nodes.py`.
 - `drive2sim/recon/trainers/bezier.py`: `BezierTrainer(MultiTrainer)`, ba loss và `collect_bezier_instances`. `BasicTrainer.rasterize_features` (`trainers/base.py`) vẽ một đặc trưng tuỳ ý của Gaussian. Test: `tests/drive2sim/recon/trainers/test_bezier_trainer.py`.
-- `drive2sim/configs/methods/beziergs.yaml`, `drive2sim/approaches/beziergs.yaml`.
+- `drive2sim/configs/methods/beziergs.yaml` (3DGS), `beziergs_fastgs.yaml`, `beziergs_ut.yaml` (3DGUT), `beziergs_geer.yaml`, `beziergs_geer_fastgs.yaml` (3DGEER); `drive2sim/approaches/beziergs.yaml` (mục cấu hình `renderer`, `fastgs`).
+- `drive2sim/recon/tools/bezier_export.py`: tính vị trí Gaussian từ checkpoint bằng numpy, khớp pose cứng từng vật cho gói xem trước, so chuyển động với box; `check_bezier_motion.py` là lệnh của phần so sánh. Test: `tests/drive2sim/recon/tools/test_bezier_export.py`, `test_export_bezier_actors.py`.
 
 ## Mô hình
 
@@ -46,14 +47,14 @@ Khác nhỏ ngoài bảng của spec:
 
 ## Cách chạy
 
-- Studio: chọn approach `BezierGS` ở trang tạo run. Cảnh cần box 3D và mask vật động tinh (stage `prep.masks_segformer` với `dynamic: true` có trong approach).
+- Studio: chọn approach `BezierGS` ở trang tạo run; chọn renderer (3DGS, 3DGUT, 3DGEER) và FastGS ở mục cấu hình (preset `ut`, `geer`, `fastgs`, `geer_fastgs`). Cảnh cần box 3D và mask vật động tinh (stage `prep.masks_segformer` với `dynamic: true` có trong approach).
 - Dòng lệnh: approach `beziergs` như mọi approach khác; hoặc chỉ stage train với `method=beziergs`, `renderer=3dgs`, `campose=false`.
-- Yêu cầu: camera pinhole, split `every_nth_frame`.
+- Yêu cầu: split `every_nth_frame`; camera pinhole với 3DGS, thêm mắt cá và FTheta với 3DGUT, 3DGEER.
 - Kiểm hướng chuyển động sau khi train: `python -m drive2sim.recon.tools.check_bezier_motion --ckpt <run>/d2s/stages/train.drivestudio/checkpoint_final.pth --out bezier_motion.json`. Mỗi vật một dòng: cosin giữa bước dời đã học và bước dời box (1 là cùng hướng; chỉ các bước box dời ít nhất 5 cm), tỉ lệ độ dài bước, sai lệch độ dời kể từ khung box đầu, sai số khi coi vật là vật cứng; dòng tổng kết liệt kê vật có cosin nhỏ nhất dưới 0,9 (`wrong_heading`). Tool chỉ đo, không chặn run.
 
 ## Giới hạn
 
-- Chỉ renderer 3DGS, không CamPose. 3DGUT và 3DGEER để sau.
+- Không CamPose (như bản gốc). 3DGUT, 3DGEER có config từ 30/11/2026 nhưng chưa chạy thật: ảnh chỉ vật động và bản đồ vận tốc vẽ bằng cùng renderer qua `camera_rasterization_kwargs`; ngưỡng densify của 3DGEER (0,01, refine mỗi 300 bước) lấy theo `streetgs_geer.yaml`, chưa chỉnh cho BezierGS. Chưa có config 3DGUT kèm FastGS.
 - Gói xem trước (`export.preview`, có trong approach từ 30/11/2026) ghi vật động như xe cứng: pose mỗi khung khớp từ vị trí Gaussian (`recon/tools/bezier_export.py`, CONTRACTS mục 7). Chuyển động không cứng của từng Gaussian bị mất; sai số lớn nhất in trong log của stage. Quaternion của Gaussian xoay theo pose khớp được, trong khi BezierGS giữ quaternion cố định trong hệ world, nên hình Gaussian lệch dần khi xe đổi hướng nhiều. Chưa chạy trên checkpoint thật.
 - `export.ply_world` mặc định chỉ xuất nền; `--set export.ply_world.rigid_frame=<khung>` đặt cả vật động BezierGS (vị trí thật ở khung đó) vào `scene.ply`.
 - Các hàm chỉnh sửa instance của `RigidNodes` (`remove_instances`, `replace_instances`, `export_gaussians_to_ply`) không có ở `BezierNodes`.

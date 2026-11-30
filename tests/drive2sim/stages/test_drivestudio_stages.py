@@ -101,6 +101,29 @@ def test_beziergs_fastgs_config_file() -> None:
     assert params.config_file.name == "beziergs_fastgs.yaml"
 
 
+@pytest.mark.parametrize(
+    ("renderer", "fastgs", "name", "render_mode"),
+    [
+        ("3dgut", False, "beziergs_ut.yaml", "ut"),
+        ("3dgeer", False, "beziergs_geer.yaml", "geer"),
+        ("3dgeer", True, "beziergs_geer_fastgs.yaml", "geer"),
+    ],
+)
+def test_beziergs_renderer_configs_keep_bezier_nodes(
+    renderer: str, fastgs: bool, name: str, render_mode: str
+) -> None:
+    params = drivestudio.TrainDrivestudioParams(
+        method="beziergs", renderer=renderer, fastgs=fastgs
+    )
+    assert params.config_file.name == name
+    config = load_config(params.config_file)
+    assert config["trainer"]["type"].endswith("BezierTrainer")
+    assert "BezierNodes" in config["model"] and "CamPose" not in config["model"]
+    assert config["trainer"]["render"]["render_mode"] == render_mode
+    assert config["trainer"]["losses"]["bezier_velocity"]["w"] == 1.0
+    assert config["trainer"].get("fastgs", {}).get("enabled", False) is fastgs
+
+
 def test_beziergs_fastgs_config_keeps_bezier_nodes_and_enables_fastgs() -> None:
     config = load_config(paths.CONFIGS_DIR / "methods" / "beziergs_fastgs.yaml")
     assert config["trainer"]["type"].endswith("BezierTrainer")
