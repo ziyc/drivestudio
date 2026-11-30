@@ -2,6 +2,8 @@
 
     python -m drive2sim.sim.server.sensorsim --usdz scene.usdz --ply scene.ply [--port 46435]
         [--host 127.0.0.1] [--carla-root ~/opt/carla/Carla-1.0-Linux-Shipping] [--gpu 0]
+    python -m drive2sim.sim.server.sensorsim --usdz scene.usdz --run RUN_DIR --workdir WORKDIR
+        [--build-usdz] [--rig-height 1.65] [--no-objects] [...]
 
 Thay cho container NRE (``nvcr.io/nvidia/nre/nre-ga``) mà ví dụ NuRec của CARLA 1.0 tự bật: CARLA
 giữ map, xe và đồng hồ; mỗi tick nó gửi pose camera (``sensor_pose``: camera → world, trục OpenCV)
@@ -12,6 +14,10 @@ và thông số ống kính, server render PLY Gaussian bằng gsplat rồi tr�
   ``rig_trajectories.json`` (quỹ đạo, cho ``get_available_trajectories``).
 - ``scene.ply``: PLY Instant NuRec ở hệ world của clip NCore (``train.nurec/scene_nurec.ply``),
   cùng hệ với file cảnh.
+- ``--run`` (thay ``--ply``): run của approach có ``Renderer`` L2 (OmniRe, Street GS...). Server
+  nạp run một lần, render bằng ``Renderer.render`` ở mốc ``frame_start_us`` của yêu cầu (xe,
+  người của run ở vị trí của mốc đó); ``--build-usdz`` dựng luôn ``scene.usdz`` từ run trước khi
+  phục vụ (``drive2sim.sim.carla_drivestudio``), khỏi nạp run hai lần.
 
 Làm: ``render_rgb``, ``batch_render_rgb`` (ảnh ``RGB_UINT8_PLANAR``, PNG hoặc JPEG),
 ``get_version``, ``get_available_scenes``, ``get_available_cameras``,
@@ -140,8 +146,14 @@ class Scene:
         model: str,
         width: int,
         height: int,
+        timestamp_us: int | None = None,
+        camera_id: str | None = None,
     ) -> np.ndarray:
-        """Ảnh RGB uint8 (H, W, 3) từ pose camera → world (trục OpenCV)."""
+        """Ảnh RGB uint8 (H, W, 3) từ pose camera → world (trục OpenCV).
+
+        ``timestamp_us`` và ``camera_id`` không dùng: cảnh PLY tĩnh, cùng giao diện với
+        ``carla_drivestudio.RendererScene``.
+        """
         import torch
         from gsplat import rasterization
 
@@ -216,7 +228,7 @@ def lens_from_spec(spec: object) -> tuple[np.ndarray, np.ndarray, str, tuple[int
 
 
 def make_servicer(
-    scene: Scene, protos: tuple[object, object, object], stop_event: threading.Event
+    scene: object, protos: tuple[object, object, object], stop_event: threading.Event
 ) -> object:
     """Servicer ``SensorsimService`` phục vụ ``scene``; ``shut_down`` đặt ``stop_event``."""
     common_pb2, pb2, pb2_grpc = protos
@@ -286,7 +298,10 @@ def make_servicer(
             k[0] *= w / (native_w or w)
             k[1] *= h / (native_h or h)
         pose = pose_to_matrix(request.sensor_pose.start_pose)
-        image = scene.render(pose, k, radial, model, int(w), int(h))
+        image = scene.render(
+            pose, k, radial, model, int(w), int(h),
+            timestamp_us=int(request.frame_start_us), camera_id=spec.logical_id,
+        )  # fmt: skip
         return encode(image, request.image_format, request.image_quality)
 
     class Servicer(pb2_grpc.SensorsimServiceServicer):
@@ -376,11 +391,44 @@ def make_servicer(
     return Servicer()
 
 
+def load_run_scene(a: argparse.Namespace) -> object:
+    """``RendererScene`` của ``a.run``; dựng ``a.usdz`` trước nếu có ``--build-usdz``."""
+    from drive2sim.sim import carla_drivestudio
+
+    if a.workdir is None:
+        raise SystemExit("--run cần --workdir")
+    renderer = carla_drivestudio.load_run(a.run, a.workdir)
+    if a.build_usdz:
+        stats = carla_drivestudio.write_run_usdz(
+            renderer,
+            a.usdz,
+            a.scene_id or a.run.name,
+            rig_height=a.rig_height,
+            objects=not a.no_objects,
+            cameras=[c for c in a.cameras.split(",") if c] or None,
+        )
+        # stage render.carla đọc dòng này để ghi thống kê cảnh
+        print("USDZ " + json.dumps(stats, default=str), flush=True)
+    elif not a.usdz.is_file():
+        raise SystemExit(f"không thấy {a.usdz}: thêm --build-usdz")
+    return carla_drivestudio.RendererScene(a.usdz, renderer)
+
+
 def main(argv: list[str] | None = None) -> int:
     """Nạp cảnh rồi phục vụ gRPC tới khi ``shut_down`` hoặc Ctrl+C."""
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--usdz", required=True, type=Path)
-    p.add_argument("--ply", required=True, type=Path)
+    source = p.add_mutually_exclusive_group(required=True)
+    source.add_argument("--ply", type=Path, help="PLY Instant NuRec (cảnh tĩnh)")
+    source.add_argument("--run", type=Path, help="run có Renderer L2 (OmniRe, Street GS...)")
+    p.add_argument("--workdir", type=Path, help="thư mục làm việc của run (cần với --run)")
+    p.add_argument(
+        "--build-usdz", action="store_true", help="với --run: dựng --usdz từ run trước khi phục vụ"
+    )
+    p.add_argument("--scene-id", default=None, help="sequence_id khi dựng usdz (mặc định tên run)")
+    p.add_argument("--rig-height", type=float, default=None, help="m; mặc định đo từ Gaussian nền")
+    p.add_argument("--no-objects", action="store_true", help="không đưa xe, người vào CARLA")
+    p.add_argument("--cameras", default="", help="camera đưa vào usdz, cách nhau dấu phẩy")
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=46435)
     p.add_argument(
@@ -396,7 +444,10 @@ def main(argv: list[str] | None = None) -> int:
     import grpc
 
     protos = load_protos(a.carla_root)
-    scene = Scene(a.usdz, a.ply, "cuda")
+    if a.run is not None:
+        scene = load_run_scene(a)
+    else:
+        scene = Scene(a.usdz, a.ply, "cuda")
     stop_event = threading.Event()
     server = grpc.server(
         futures.ThreadPoolExecutor(max_workers=a.workers),

@@ -1,6 +1,14 @@
-"""Stage ``render.carla``: chạy cảnh Instant NuRec trong CARLA 1.0, ghi video ``carla.mp4``.
+"""Stage ``render.carla``: chạy cảnh của run trong CARLA 1.0, ghi video ``carla.mp4``.
 
-Các bước, đều trên máy chạy Studio:
+Hai loại run:
+
+- Instant NuRec (có clip NCore, đầu vào ``clip``): các bước 1-4 dưới đây.
+- Approach có ``Renderer`` L2 (OmniRe, Street GS... dòng DriveStudio; không có clip NCore): server
+  render nạp chính run (``sensorsim --run``), dựng ``scene.usdz`` từ quỹ đạo, camera và xe, người
+  của run (``drive2sim.sim.carla_drivestudio``) rồi render từng ảnh bằng ``Renderer.render`` ở
+  mốc thời gian CARLA hỏi; sau đó như bước 2 và 4. Approach L1 (PVG...) báo lỗi.
+
+Các bước cho run NuRec, đều trên máy chạy Studio:
 1. ``ncore_carla_scene.py`` (môi trường NuRec) dựng ``scene.usdz`` từ clip NCore: bản đồ OpenDRIVE
    theo đoạn đường đã đi, quỹ đạo xe ego, camera của split.
 2. Bật CARLA ở chế độ không màn hình (``CarlaUnreal.sh -RenderOffScreen``) nếu cổng ``carla_port``
@@ -13,7 +21,7 @@ Các bước, đều trên máy chạy Studio:
 Cần CARLA 1.0 (``D2S_CARLA_ROOT``, mặc định ``~/opt/carla/Carla-1.0-Linux-Shipping``) và Python có
 gói ``carla``, ``grpcio``, protobuf 5
 (``D2S_CARLA_PYTHON``, mặc định ``~/venvs/carla/bin/python``).
-Thêm vào run NuRec đã xong bằng nút "Chạy trong CARLA" trên Studio.
+Thêm vào run đã xong bằng nút "Chạy trong CARLA" trên Studio.
 
 File này chứa ``CarlaParams``, các hàm bật CARLA và server render (``start_carla``,
 ``start_render_server``, dùng cả cho trang Lái thử của Studio) và ``RenderCarlaStage``.
@@ -28,10 +36,12 @@ import subprocess
 import time
 from collections.abc import Callable
 from pathlib import Path
-from typing import ClassVar, Literal, Optional
+from typing import ClassVar, Literal, Optional, Union
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from drive2sim.core import files
+from drive2sim.core.schema import RunRecord
 from drive2sim.engine.registry import register_stage
 from drive2sim.engine.stage import Stage, StageCancelledError, StageContext
 from drive2sim.external import nurec
@@ -53,6 +63,8 @@ SERVER_LOG = "sensorsim.log"
 CARLA_START_S = 180.0  # CARLA nạp shader lần đầu khá lâu
 CARLA_SETTLE_S = 5.0  # cổng mở rồi vẫn cần chút thời gian mới nhận lệnh
 SERVER_START_S = 120.0
+RUN_SERVER_START_S = 600.0  # nạp checkpoint DriveStudio và dựng scene.usdz
+USDZ_LINE = "USDZ "  # dòng thống kê cảnh ``sensorsim --build-usdz`` in ra
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
 
@@ -64,14 +76,16 @@ class CarlaParams(BaseModel):
             lái bám quỹ đạo; ``autopilot`` giao cho Traffic Manager của CARLA.
         max_seconds: Dừng sau chừng ấy giây thời gian mô phỏng; 0 là chạy hết quỹ đạo.
         carla_port: Cổng RPC của CARLA; có CARLA đang nghe thì dùng luôn, không thì stage bật.
-        rig_height: Độ cao gốc rig so với mặt đường (m), để đặt mặt đường của bản đồ.
+        rig_height: Độ cao gốc rig so với mặt đường (m), để đặt mặt đường của bản đồ;
+            ``None``: run NuRec dùng ``DEFAULT_RIG_HEIGHT``, run DriveStudio đo từ Gaussian nền.
         lane_width: Bề rộng một làn của bản đồ OpenDRIVE (m).
         resolution_ratio: Tỉ lệ độ phân giải ảnh camera so với ảnh gốc của cảnh (1 là đủ cỡ,
             nét nhất nhưng chậm nhất).
         fps: Số tick camera mỗi giây, cũng là FPS của video.
         video_height: Chiều cao (pixel) mỗi ô camera trong ``carla.mp4``.
         keep_frames: Giữ ảnh từng camera (``frames/``) sau khi ghép video.
-        objects: Đưa xe, người từ box 3D của cảnh (``instances/``) vào CARLA làm actor có vật lý.
+        objects: Đưa xe, người vào CARLA làm actor có vật lý: run NuRec lấy box 3D của cảnh
+            (``instances/``), run DriveStudio lấy pose xe, người của model.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -79,13 +93,16 @@ class CarlaParams(BaseModel):
     ego: Literal["replay", "trajectory", "autopilot"] = "trajectory"
     max_seconds: float = Field(default=30, ge=0, le=600)
     carla_port: int = Field(default=2000, ge=1024, le=65000)
-    rig_height: float = Field(default=1.65, ge=0, le=5)
+    rig_height: Optional[float] = Field(default=None, ge=0, le=5)
     lane_width: float = Field(default=3.5, ge=2, le=6)
     resolution_ratio: float = Field(default=0.5, ge=0.1, le=1)
     fps: float = Field(default=30, ge=5, le=60)
     video_height: int = Field(default=540, ge=120, le=1080)
     keep_frames: bool = False
     objects: bool = True
+
+
+DEFAULT_RIG_HEIGHT = 1.65
 
 
 def carla_root() -> Path:
@@ -139,10 +156,11 @@ def scene_command(
 
     ``scene_root`` (thư mục cảnh) có và ``params.objects`` bật thì xe, người lấy từ box của cảnh.
     """
+    rig_height = DEFAULT_RIG_HEIGHT if params.rig_height is None else params.rig_height
     command = [
         str(nurec.nurec_python()), "-u", str(nurec.TOOLS_DIR / "ncore_carla_scene.py"),
         str(clip_json), "--out", str(out), "--cameras", ",".join(cameras),
-        "--rig-height", str(params.rig_height), "--lane-width", str(params.lane_width),
+        "--rig-height", str(rig_height), "--lane-width", str(params.lane_width),
     ]  # fmt: skip
     if scene_root is not None and params.objects:
         command += ["--scene-root", str(scene_root)]
@@ -173,13 +191,64 @@ def pick_gpu() -> int:
 
 
 def carla_env(gpu: int) -> dict[str, str]:
-    """Biến môi trường cho tiến trình Python của CARLA: GPU và ``PYTHONPATH`` tới repo."""
-    return {
-        "CUDA_VISIBLE_DEVICES": str(gpu),
-        "PYTHONPATH": os.pathsep.join(
-            p for p in (str(REPO_ROOT), os.environ.get("PYTHONPATH", "")) if p
-        ),
-    }
+    """Biến môi trường cho tiến trình Python của CARLA: GPU và ``PYTHONPATH``.
+
+    ``PYTHONPATH`` gồm repo và ``third_party/smplx``: venv CARLA thấy gói của môi trường chính qua
+    một file ``.pth``, nhưng gói cài kiểu editable (smplx, cần để nạp run có người SMPL) không đi
+    theo đường đó.
+    """
+    smplx = REPO_ROOT / "third_party" / "smplx"
+    paths = [str(REPO_ROOT), str(smplx) if smplx.is_dir() else ""]
+    paths.append(os.environ.get("PYTHONPATH", ""))
+    return {"CUDA_VISIBLE_DEVICES": str(gpu), "PYTHONPATH": os.pathsep.join(p for p in paths if p)}
+
+
+def require_run_renderer(run_dir: Path) -> None:
+    """Kiểm tra run có ``Renderer`` L2 để chạy trong CARLA mà không cần clip NCore.
+
+    Raises:
+        RuntimeError: Approach chưa đạt L2 hoặc codebase chưa có renderer.
+    """
+    from drive2sim.engine.approaches import load_approach
+    from drive2sim.engine.run import D2S_DIR, RUN_FILE
+    from drive2sim.sim.renderer import RENDERERS, RendererUnavailableError, require_l2
+
+    approach_id = files.load(run_dir / D2S_DIR / RUN_FILE, RunRecord).approach.approach_id
+    try:
+        require_l2(approach_id)
+    except RendererUnavailableError as error:
+        raise RuntimeError(f"{error}; CARLA cần run NuRec hoặc approach L2") from None
+    codebase = load_approach(approach_id).codebase
+    if codebase not in RENDERERS:
+        raise RuntimeError(f"codebase {codebase!r} của approach {approach_id!r} chưa có Renderer")
+
+
+def run_server_args(
+    run_dir: Path, workdir: Path, params: CarlaParams, cameras: list[str]
+) -> list[str]:
+    """Tham số ``sensorsim`` nạp run DriveStudio và dựng ``scene.usdz`` từ nó."""
+    args = [
+        "--run", str(run_dir), "--workdir", str(workdir), "--build-usdz",
+        "--scene-id", run_dir.name, "--cameras", ",".join(cameras),
+    ]  # fmt: skip
+    if params.rig_height is not None:
+        args += ["--rig-height", str(params.rig_height)]
+    if not params.objects:
+        args.append("--no-objects")
+    return args
+
+
+def usdz_stats(log: Path) -> dict:
+    """Thống kê cảnh do ``sensorsim --build-usdz`` in vào ``log`` (dòng cuối bắt đầu ``USDZ``)."""
+    stats: dict = {}
+    if log.is_file():
+        for line in log.read_text(encoding="utf-8", errors="replace").splitlines():
+            if line.startswith(USDZ_LINE):
+                try:
+                    stats = json.loads(line[len(USDZ_LINE) :])
+                except ValueError:
+                    pass
+    return stats
 
 
 def wait_until(
@@ -249,16 +318,30 @@ def start_carla(
 def start_render_server(
     python: Path,
     usdz: Path,
-    ply: Path,
+    source: Union[Path, list[str]],
     port: int,
     env: dict[str, str],
     log: Path,
     should_stop: Callable[[], bool] = lambda: False,
 ) -> subprocess.Popen:
-    """Bật ``drive2sim.sim.server.sensorsim`` cho ``ply``, chờ tới khi nó in ``Serving on``."""
+    """Bật ``drive2sim.sim.server.sensorsim``, chờ tới khi nó in ``Serving on``.
+
+    Args:
+        python: Python của CARLA (protobuf 5, grpcio).
+        usdz: File cảnh (với run DriveStudio: nơi server dựng nó).
+        source: PLY Instant NuRec, hoặc tham số chọn run (``run_server_args``).
+        port: Cổng gRPC của server.
+        env: Biến môi trường thêm (``carla_env``).
+        log: File log của server.
+        should_stop: Trả ``True`` thì huỷ khi đang chờ.
+    """
+    if isinstance(source, Path):
+        source_args, timeout_s = ["--ply", str(source)], SERVER_START_S
+    else:
+        source_args, timeout_s = list(source), RUN_SERVER_START_S
     command = [
         str(python), "-u", "-m", "drive2sim.sim.server.sensorsim",
-        "--usdz", str(usdz), "--ply", str(ply), "--port", str(port),
+        "--usdz", str(usdz), *source_args, "--port", str(port),
         "--carla-root", str(carla_root()),
     ]  # fmt: skip
     start = log.stat().st_size if log.is_file() else 0
@@ -270,7 +353,7 @@ def start_render_server(
             return b"Serving on" in f.read()
 
     try:
-        wait_until(serving, process, SERVER_START_S, "server render", log, should_stop)
+        wait_until(serving, process, timeout_s, "server render", log, should_stop)
     except BaseException:
         stop_process(process)
         raise
@@ -279,12 +362,13 @@ def start_render_server(
 
 @register_stage("render.carla")
 class RenderCarlaStage(Stage):
-    """Chạy cảnh NuRec trong CARLA (server render drive2sim), ghi ``carla.mp4``."""
+    """Chạy cảnh của run trong CARLA (server render drive2sim), ghi ``carla.mp4``."""
 
-    version: ClassVar[str] = "0.3.0"
+    version: ClassVar[str] = "0.4.0"
     cacheable: ClassVar[bool] = False
     uses_lidar: ClassVar[bool] = False
     inputs: ClassVar[dict[str, str]] = {"model": "model", "clip": "ncore_clip", "split": "split"}
+    optional_inputs: ClassVar[frozenset[str]] = frozenset({"clip"})  # run DriveStudio không có
     outputs: ClassVar[dict[str, str]] = {"videos": "videos"}
     Params: ClassVar[type[BaseModel]] = CarlaParams
 
@@ -308,24 +392,43 @@ class RenderCarlaStage(Stage):
             raise RuntimeError(
                 f"không thấy Python có gói carla ở {python}: đặt {CARLA_PYTHON_ENV}"
             )
-        clip = json.loads((inputs["clip"] / CLIP_FILE).read_text(encoding="utf-8"))
-        sensors = [clip["sensors"][c] for c in ctx.split.cameras if c in clip["sensors"]]
-        if not sensors:
-            raise RuntimeError("clip NCore không có camera nào của split")
         out = ctx.output_dir
         log = out / LOG_FILE
         usdz = out / SCENE_FILE
-        ctx.progress(0.02, f"dựng bản đồ và quỹ đạo cho CARLA ({len(sensors)} camera)")
-        run_logged(
-            scene_command(inputs["clip"] / clip["clip"], usdz, sensors, params, ctx.scene.root),
-            log,
-            should_stop=ctx.should_stop,
-        )
+        if "clip" in inputs:
+            clip = json.loads((inputs["clip"] / CLIP_FILE).read_text(encoding="utf-8"))
+            sensors = [clip["sensors"][c] for c in ctx.split.cameras if c in clip["sensors"]]
+            if not sensors:
+                raise RuntimeError("clip NCore không có camera nào của split")
+            ctx.progress(0.02, f"dựng bản đồ và quỹ đạo cho CARLA ({len(sensors)} camera)")
+            run_logged(
+                scene_command(
+                    inputs["clip"] / clip["clip"], usdz, sensors, params, ctx.scene.root
+                ),
+                log,
+                should_stop=ctx.should_stop,
+            )
+            source: Union[Path, list[str]] = inputs["model"] / MERGED_PLY
+            renderer = "ply"
+        else:
+            from drive2sim.engine.workdir import Workdir
+
+            run_dir = Workdir(ctx.workdir).find_run(ctx.run_id)
+            require_run_renderer(run_dir)
+            sensors = list(ctx.split.cameras)
+            source = run_server_args(run_dir, ctx.workdir, params, sensors)
+            renderer = "drivestudio"
         gpu = pick_gpu()
         env = carla_env(gpu)
         carla_process = server = None
         began = time.monotonic()
         try:
+            render_port = free_port()
+            if renderer == "drivestudio":
+                # Nạp run (và dựng scene.usdz) trước khi bật CARLA: lỗi của run báo sớm.
+                ctx.progress(0.05, f"nạp run vào server render, dựng scene.usdz (GPU {gpu})")
+                server = start_render_server(python, usdz, source, render_port, env,
+                                             out / SERVER_LOG, ctx.should_stop)  # fmt: skip
             if port_open(params.carla_port):
                 ctx.progress(0.1, f"dùng CARLA đang chạy ở cổng {params.carla_port}")
             else:
@@ -333,11 +436,10 @@ class RenderCarlaStage(Stage):
                 carla_process = start_carla(
                     root, params.carla_port, gpu, out / CARLA_LOG, ctx.should_stop
                 )
-            render_port = free_port()
-            ctx.progress(0.2, f"bật server render ở cổng {render_port}")
-            server = start_render_server(python, usdz, inputs["model"] / MERGED_PLY,
-                                         render_port, env, out / SERVER_LOG,
-                                         ctx.should_stop)  # fmt: skip
+            if server is None:
+                ctx.progress(0.2, f"bật server render ở cổng {render_port}")
+                server = start_render_server(python, usdz, source, render_port, env,
+                                             out / SERVER_LOG, ctx.should_stop)  # fmt: skip
             ctx.progress(0.3, f"mô phỏng trong CARLA (xe ego: {params.ego})")
             run_logged(
                 runner_command(usdz, render_port, out, params),
@@ -362,6 +464,8 @@ class RenderCarlaStage(Stage):
                     "fps": params.fps,
                     "video_height": params.video_height,
                     "cameras": sensors,
+                    "renderer": renderer,
+                    "scene": usdz_stats(out / SERVER_LOG) if renderer == "drivestudio" else None,
                     "gpu": gpu,
                     "carla_started_by_stage": carla_process is not None,
                     "wall_seconds": round(time.monotonic() - began, 1),

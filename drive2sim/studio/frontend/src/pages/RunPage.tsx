@@ -156,6 +156,11 @@ export function RunPage({ runId }: { runId: string }) {
     !active &&
     trainSucceeded &&
     (approachLevel === "L2" || approachLevel === "L3" || approachLevel === "L4");
+  // CARLA (Lái thử, Chạy trong CARLA): run NuRec (PLY + clip NCore) hoặc run DriveStudio có Renderer L2.
+  const canCarla =
+    data.executor === "local" &&
+    (data.approach.approach_id === "nurec" ||
+      (trainSucceeded && (approachLevel === "L2" || approachLevel === "L3" || approachLevel === "L4")));
 
   const action = async (label: string, path: string, body?: unknown) => {
     try {
@@ -286,13 +291,13 @@ export function RunPage({ runId }: { runId: string }) {
                     {t("run.action.refine")}
                   </button>
                 )}
-                {data.approach.approach_id === "nurec" && data.executor === "local" && (
+                {canCarla && (
                   <a className="btn" href={href({ page: "drive", runId })} title={t("run.action.drive_help")}>
                     <Gamepad2 size={19} />
                     {t("run.action.drive")}
                   </a>
                 )}
-                {data.approach.approach_id === "nurec" && data.executor === "local" && (
+                {canCarla && (
                   <button className="btn" onClick={() => setCarlaState(loadCarlaSettings())} title={t("run.action.carla_help")}>
                     <Car size={19} />
                     {t("run.action.carla")}
