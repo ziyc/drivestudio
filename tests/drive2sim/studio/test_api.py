@@ -647,6 +647,22 @@ def test_frame_lidar_falls_back_to_loader_overlays(client: TestClient, tmp_path:
     assert missing.status_code == 400 and "khung 3" in missing.text
 
 
+@pytest.mark.parametrize("module", ["cv2", "numpy", "PIL"])
+def test_ego_mask_reports_missing_image_dependencies(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, module: str
+) -> None:
+    from drive2sim.studio.api import ego_mask_tool
+
+    def missing(*args: object, **kwargs: object) -> dict:
+        raise ModuleNotFoundError(f"missing {module}", name=module)
+
+    monkeypatch.setattr(ego_mask_tool, "status", missing)
+    response = client.get(f"/api/scenes/{SCENE}/egomask")
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "env_missing"
+    assert "drive2sim[ingest]" in response.json()["error"]["message"]
+
+
 def test_ego_mask_erase_route_validates_stroke_and_returns_coverage(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:

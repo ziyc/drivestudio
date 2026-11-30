@@ -1283,6 +1283,9 @@ lỗi, không dùng ảnh test thay thế. `train_stats.json` có thêm `context
 Clip của `prep.ncore` và dữ liệu đánh giá giữ nguyên. Đây là thay đổi chọn đầu vào suy luận,
 không biến các kết quả lịch sử thành kết quả đã loại ảnh test; cần chạy lại trên máy đủ VRAM.
 
+Các route `egomask` khi thiếu OpenCV, NumPy hoặc Pillow trả `422 env_missing` kèm hướng dẫn
+cài thư viện xử lý ảnh hoặc dùng môi trường chính, thay vì lỗi 500. Các thao tác sai dữ liệu
+vẫn trả `400 invalid_request`; lỗi lập trình khác không bị chuyển thành thiếu môi trường.
 Protocol chung mới `0.6` chuẩn hoá pixel ngoài mask trong hàm metric dùng chung. NuRec protocol
 `0.5` được phân biệt khi benchmark đọc run lịch sử; kết quả cũ giữ nguyên.
 

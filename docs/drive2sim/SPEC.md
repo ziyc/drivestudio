@@ -276,6 +276,7 @@ Bước đánh giá PLY bổ sung phải giữ khả năng mở báo cáo chính
   cho camera context thì báo lỗi; kết quả cũ chưa được dựng lại theo quy tắc này.
 - Protocol `0.6` chuẩn hoá phần ngoài mask ngay trong scorer chung. Benchmark không xếp hạng
   chung NuRec protocol `0.5` cũ với scorer chung; kết quả lịch sử không bị sửa.
+- Công cụ mask thiếu thư viện xử lý ảnh phải hiện hướng dẫn cài, không trả lỗi server chung.
 - Chuyển camera trong editor rồi quay lại vẫn hiện bản nháp đang có. Bỏ nháp xoá file nháp
   trên server; tẩy dùng đúng overlay đang hiển thị. Nhiều tab sửa cùng camera được phát hiện
   bằng revision và tải lại khi có xung đột.

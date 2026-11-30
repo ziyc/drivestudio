@@ -30,6 +30,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from drive2sim.core import files
 from drive2sim.engine import housekeeping, scenes
+from drive2sim.engine.environment import EnvironmentMissingError
 from drive2sim.engine.rig import (
     LIDAR_OVERLAY_DIR,
     RigError,
@@ -366,6 +367,7 @@ def _ego_mask_call(  # noqa: ANN202
 
     Raises:
         HTTPException: HTTP 409 nếu revision cũ, 400 nếu thao tác mask không hợp lệ.
+        EnvironmentMissingError: Nếu Studio thiếu thư viện xử lý ảnh cho công cụ mask.
     """
     scene = state_of(request).workdir.load_scene(scene_id)
     try:
@@ -380,6 +382,14 @@ def _ego_mask_call(  # noqa: ANN202
                 result["revision"] = ego_mask_tool.revision(scene.root, camera)
     except ego_mask_tool.EgoMaskError as error:
         raise HTTPException(status_code=400, detail=str(error)) from None
+    except ModuleNotFoundError as error:
+        if error.name not in {"cv2", "numpy", "PIL"}:
+            raise
+        raise EnvironmentMissingError(
+            "Công cụ mask thân xe thiếu thư viện xử lý ảnh. Cài bằng "
+            'pip install "drive2sim[ingest]" Pillow, hoặc chạy Studio trong môi trường drive2sim.',
+            {"level": "missing", "checks": [{"id": error.name, "level": "missing"}]},
+        ) from None
     if revalidate_after:  # báo cáo kiểm tra có mục ego_mask.*: cập nhật theo lựa chọn mới
         revalidate(scene.root)
     return result
