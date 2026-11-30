@@ -7,6 +7,7 @@ khôi phục từ state dict khác kích thước và ICC loss.
 """
 
 import types
+from typing import Optional
 
 import pytest
 
@@ -23,8 +24,15 @@ NUM_FRAMES = 10
 TIMESTAMPS = torch.linspace(0, 1, NUM_FRAMES)
 
 
-def make_bezier(frame_infos: list, num_pts: list = None) -> "BezierNodes":
-    """Dựng node từ một danh sách ``frame_info`` (mỗi phần tử là một vật) và số điểm mỗi vật."""
+def make_bezier(
+    frame_infos: list, num_pts: list = None, sh_degree: Optional[int] = None
+) -> "BezierNodes":
+    """Dựng node từ một danh sách ``frame_info`` (mỗi phần tử là một vật) và số điểm mỗi vật.
+
+    ``sh_degree`` ghi đè bậc SH của config streetgs (3). Test gọi ``get_gaussians`` đặt 0 để màu
+    đi nhánh sigmoid: nhánh SH gọi kernel CUDA của gsplat, không chạy được trên tensor CPU
+    (lỗi ``DeviceType::CUDA INTERNAL ASSERT`` ở ``make test-gpu``).
+    """
     cfg = OmegaConf.create(load_config("drive2sim/configs/methods/streetgs.yaml"))
     model_cfg = cfg.model.RigidNodes
     model_cfg.ctrl = OmegaConf.merge(cfg.trainer.gaussian_ctrl_general_cfg, model_cfg.ctrl)
@@ -35,6 +43,8 @@ def make_bezier(frame_infos: list, num_pts: list = None) -> "BezierNodes":
         "opacity_init": 0.01,
         "fit_rounds": 100,
     }
+    if sh_degree is not None:
+        model_cfg.ctrl.sh_degree = sh_degree
     model = BezierNodes(
         **model_cfg,
         class_name="BezierNodes",
@@ -100,7 +110,7 @@ def test_short_or_sparse_instances_are_skipped() -> None:
 
 def test_hidden_outside_exist_range_visible_in_gap() -> None:
     info = [False, False, True, True, True, False, False, True, True, False]
-    model = make_bezier([info])
+    model = make_bezier([info], sh_degree=0)
     for frame, expected_valid in [(0, False), (5, True), (9, False)]:
         _, _, valid = model.means_at(float(TIMESTAMPS[frame]))
         assert valid.all() == expected_valid
@@ -191,7 +201,7 @@ def test_state_dict_round_trip_with_different_sizes() -> None:
 
 
 def test_icc_loss_zero_for_constant_offset_norm() -> None:
-    model = make_bezier([all_frames()])
+    model = make_bezier([all_frames()], sh_degree=0)
     with torch.no_grad():
         model._control_points.copy_(model._control_points[:, :1].expand(-1, 4, -1))
     model.set_cur_frame(4)
@@ -200,7 +210,7 @@ def test_icc_loss_zero_for_constant_offset_norm() -> None:
 
 
 def test_icc_loss_positive_when_offset_norm_changes_and_zero_without_valid() -> None:
-    model = make_bezier([[False] * 6 + [True] * 4])
+    model = make_bezier([[False] * 6 + [True] * 4], sh_degree=0)
     model.set_cur_frame(8)
     model.get_gaussians(fake_camera())
     assert model.icc_loss() >= 0
