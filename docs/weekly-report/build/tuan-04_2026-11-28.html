@@ -1,0 +1,576 @@
+<!doctype html><html lang=vi><head><meta charset=utf-8><base href="file:///home/lqaq/PROJECT/drivestudio_plus/docs/weekly-report/"><title>Báo cáo tiến độ tuần 04 · 28/11/2026</title><style>/* Kiểu chung của báo cáo tuần khi xuất PDF (template/build.py). */
+@page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+:root {
+  --ink: #1d232b; --muted: #5b6573; --line: #d6dbe1; --head: #f1f3f6;
+  --xong: #d3f0d8; --xong-ink: #17602a;
+  --dang-lam: #fff1bf; --dang-lam-ink: #7a5a00;
+  --dung: #fbd5d2; --dung-ink: #9b1c13;
+  --ke-hoach: #e7e9ec; --ke-hoach-ink: #4b5360;
+}
+body { font-family: "Be Vietnam Pro", "Noto Sans", "Segoe UI", Arial, sans-serif; color: var(--ink);
+       background: #fff; font-size: 10.5pt; line-height: 1.45; }
+h1 { font-size: 18pt; margin: 0 0 2pt; }
+h1 + p { color: var(--muted); margin-top: 0; }
+h2 { font-size: 13pt; margin: 16pt 0 6pt; padding-bottom: 3pt; border-bottom: 1.5px solid var(--ink); }
+h3 { font-size: 11pt; margin: 12pt 0 4pt; }
+h2, h3 { break-after: avoid; }
+table { border-collapse: collapse; width: 100%; margin: 6pt 0 8pt; font-size: 9pt; }
+th, td { border: 1px solid var(--line); padding: 3pt 5pt; vertical-align: top; text-align: left; }
+th { background: var(--head); }
+tr { break-inside: avoid; }
+code { font-family: "IBM Plex Mono", "DejaVu Sans Mono", monospace; font-size: 8.5pt; }
+ul, ol { margin: 3pt 0 6pt; padding-left: 18pt; }
+li { margin: 1pt 0; }
+.st-xong { background: var(--xong); color: var(--xong-ink); }
+.st-dang-lam { background: var(--dang-lam); color: var(--dang-lam-ink); }
+.st-dung { background: var(--dung); color: var(--dung-ink); }
+.st-ke-hoach { background: var(--ke-hoach); color: var(--ke-hoach-ink); }
+tr[class^="st-"] td { color: var(--ink); }
+tr[class^="st-"] td:first-child { border-left: 5px solid; }
+tr.st-xong td:first-child { border-left-color: #2e9e4c; }
+tr.st-dang-lam td:first-child { border-left-color: #e0a800; }
+tr.st-dung td:first-child { border-left-color: #d0362a; }
+tr.st-ke-hoach td:first-child { border-left-color: #9aa1ab; }
+table tr.group td, table tr.group td:last-child { background: #2b323c; color: #fff; font-weight: 600; }
+.chip { display: inline-block; padding: 1pt 6pt; border-radius: 8pt; font-size: 8.5pt; font-weight: 600; }
+.progress .chip { font-size: 9.5pt; padding: 2pt 8pt; margin-right: 3pt; }
+.roadmap td:not(:first-child), .roadmap th:not(:first-child) { text-align: center; width: 11%; font-size: 8pt; }
+.tracker tr:not(.group) td:last-child { width: 34%; color: var(--muted); }
+ul.changes { list-style: none; padding-left: 4pt; }
+.warn { color: var(--dung-ink); }
+.legend { margin: 4pt 0; }
+.caption, p > em:only-child { display: block; color: var(--muted); font-size: 9pt; font-style: italic; margin: 2pt 0 3pt; }
+img { display: block; max-width: 100%; max-height: 120mm; margin: 6pt auto 2pt; break-inside: avoid; }
+.gallery { display: flex; gap: 5pt; margin: 6pt 0 2pt; }
+.gallery img { width: 19%; max-height: none; margin: 0; border: 1px solid var(--line); }
+p > em:only-child { text-align: center; }
+figure { margin: 6pt 0 8pt; break-inside: avoid; }
+figure p { margin: 0; }
+table.changes td:nth-last-child(2) { width: 13%; white-space: nowrap; }
+table.changes tr:not(.group) td:last-child { color: var(--muted); }
+table:has(th:nth-child(9)) { font-size: 7.6pt; }
+table:has(th:nth-child(9)) th, table:has(th:nth-child(9)) td { padding: 2pt 3pt; }
+</style></head><body><h1>Báo cáo tiến độ tuần 04 · 28/11/2026</h1>
+<p>Reconstructing Real-World Driving Scenes (Real2Sim) · Tuần 04: 22/11/2026 – 28/11/2026 · Cập nhật kết quả đến 30/11/2026</p>
+<h2>Quy ước thuật ngữ</h2>
+<p class="caption">Ghi chú: cách dùng các thuật ngữ trong báo cáo này; mọi báo cáo tuần dùng chung một bảng.</p><table>
+<thead>
+<tr>
+<th>Thuật ngữ</th>
+<th>Nghĩa trong báo cáo</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Phương pháp và cấu hình</td>
+<td>Phương pháp là OmniRe, PVG… Cấu hình là phương pháp cộng các lựa chọn như bộ dựng ảnh hoặc kỹ thuật tăng tốc.</td>
+</tr>
+<tr>
+<td>Gaussian, PLY</td>
+<td>Gaussian là phần tử 3D có vị trí, màu, kích thước và độ đục để biểu diễn cảnh. PLY là tệp lưu các phần tử này, có thể chưa chứa đủ chuyển động của mô hình gốc.</td>
+</tr>
+<tr>
+<td>Bộ dựng ảnh (renderer)</td>
+<td>Cách tạo ảnh từ mô hình 3D. 3DGS dùng cho camera thường (pinhole); 3DGUT và 3DGEER dùng được cả camera thường và mắt cá (fisheye).</td>
+</tr>
+<tr>
+<td>Huấn luyện và đánh giá</td>
+<td>Ảnh huấn luyện dùng để tối ưu mô hình. Để kiểm tra trên ảnh mô hình chưa thấy, cần giữ ảnh đánh giá ngoài cả bước tối ưu và đầu vào của phương pháp dựng tức thì.</td>
+</tr>
+<tr>
+<td>Track A, B, C</td>
+<td>Ba nhóm xếp hạng riêng: A dựng từng cảnh, B quãng đường dài từ 1 km, C dựng tức thì bằng mạng đã học sẵn (feed-forward).</td>
+</tr>
+<tr>
+<td>Ô A-LB, A-L, A-0</td>
+<td>Cách chia theo đầu vào của track A: có LiDAR và hộp bao 3D; chỉ có LiDAR; không có cả hai.</td>
+</tr>
+<tr>
+<td>Giới hạn mắt cá 88°</td>
+<td>Dùng tia nhìn từ −88° đến +88° quanh hướng nhìn thẳng của <strong>từng camera</strong>, tương ứng góc nhìn tối đa khoảng 176° qua tâm. Ảnh không bị chia đôi; phần mép vượt giới hạn không dùng để huấn luyện và đánh giá.</td>
+</tr>
+<tr>
+<td>Hộp bao, ID theo dõi, vùng che</td>
+<td>Hộp bao 3D ghi vị trí và kích thước vật. ID theo dõi nối cùng một vật qua nhiều khung. Vùng che (mask) đánh dấu phần ảnh bị bỏ qua, như thân xe thu dữ liệu.</td>
+</tr>
+<tr>
+<td>Đoạn nhỏ (chunk), tối ưu tiếp (refine)</td>
+<td>Chia đoạn là dựng riêng các phần của một chuỗi dài. Tối ưu tiếp là học thêm từ một cảnh đã dựng. Gộp điểm của các đoạn chưa có nghĩa đã ghép được cảnh.</td>
+</tr>
+<tr>
+<td>PSNR, SSIM, LPIPS</td>
+<td>Đo chất lượng ảnh dựng so với ảnh thật. PSNR (dB) và SSIM càng cao càng tốt, LPIPS càng thấp càng tốt. Điểm chất lượng ảnh cao chưa bảo đảm hình học đúng.</td>
+</tr>
+<tr>
+<td>ATE, AbsRel, Chamfer</td>
+<td>Đo sai số đường xe đi (ATE, mét), độ sâu tương đối (AbsRel) và khoảng cách giữa hai tập điểm 3D (Chamfer). Cả ba càng thấp càng tốt. LiDAR là cảm biến đo khoảng cách để tạo điểm 3D.</td>
+</tr>
+<tr>
+<td>GPU, VRAM, GiB, FPS</td>
+<td>GPU xử lý huấn luyện và dựng ảnh; VRAM là bộ nhớ GPU. Bộ nhớ đo được đổi từ MB sang GiB bằng cách chia 1024. FPS là số khung mỗi giây; tốc độ phát video khác tốc độ tính ảnh.</td>
+</tr>
+<tr>
+<td>SMPL, FastGS, Faster-GS</td>
+<td>SMPL mô hình hóa cơ thể người. FastGS điều chỉnh số Gaussian khi huấn luyện (densify); Faster-GS tăng tốc tính toán.</td>
+</tr>
+<tr>
+<td>Mô phỏng vòng kín (closed-loop)</td>
+<td>Xe nhận dữ liệu cảm biến, bộ điều khiển quyết định cách lái; chuyển động mới lại thay đổi dữ liệu cảm biến ở bước tiếp theo.</td>
+</tr>
+<tr>
+<td>Mốc M0–M5</td>
+<td>Các mốc của lộ trình dự án, được ghi tên và trạng thái ở mục 2 (Vị trí trên lộ trình).</td>
+</tr>
+</tbody>
+</table>
+<h2>1. Tóm tắt</h2>
+<p class="progress"><span class="chip st-xong">Xong 21/33 (+7 tuần này)</span> <span class="chip st-dang-lam">Đang làm 11</span> <span class="chip st-dung">Dừng 1</span> <span class="chip st-ke-hoach">Kế hoạch tuần sau 3</span></p>
+<p>Tuần 03 nhóm thiết kế benchmark để so sánh các phương pháp và có bản thử đưa cảnh NuRec vào CARLA. Tuần này nhóm xây bộ đo, chạy ba đợt thí nghiệm trên GPU thuê và dùng kết quả để kiểm tra lại các lựa chọn đó.</p>
+<ul>
+<li><strong>Dựng từng cảnh:</strong> trên cảnh cao tốc Waymo, OmniRe + FastGS đạt 25,92 dB, hơn PVG khoảng 1,9 dB và hơn 8,7 dB ở vùng xe. Khi không có hộp bao 3D, PVG và DeformableGS gần ngang nhau về PSNR; PVG được chọn vì huấn luyện nhanh hơn và ít bộ nhớ hơn. Trên KITTI-360, nhóm tìm được lỗi khiến 3DGEER bỏ trống mép ảnh camera thường và đã sửa.</li>
+<li><strong>Quãng đường dài:</strong> OmniRe dựng hết 1,29 km nhưng chất lượng chỉ đạt 20,74 dB và làm mất xe đỗ. Chia đoạn 320 khung thành hai đoạn nhỏ nâng PSNR từ 25,03 lên 25,74 dB, nhưng thời gian huấn luyện cũng tăng 1,8 lần. MCGS-SLAM chạy được nhưng đường đi ước lượng còn sai lớn.</li>
+<li><strong>Instant NuRec và CARLA:</strong> khi chấm cả những vùng mô hình chưa dựng được, NuRec đạt 9,3–10,2 dB; tối ưu tiếp nâng lên 13,5–16,0 dB. Cảnh NuRec đã chạy hết quỹ đạo trong CARLA, với xe chuyển động theo mô hình vật lý và 348 vật thể có va chạm. Các vật thể này chưa được ghép vào ảnh Gaussian.</li>
+<li><strong>Dữ liệu và công cụ:</strong> ba chuỗi PHENIKAA đã nạp được, có ID theo dõi và vùng che thân xe. XSIM đã bắt đầu huấn luyện nhưng hai lần chạy T4 đều hết bộ nhớ. OmniRe và Street GS đã xuất được ảnh từ vị trí camera mới mà không huấn luyện lại.</li>
+<li><strong>Tuần sau:</strong> hoàn thiện các công việc còn lại từ bốn tuần trước, hoàn thiện công cụ drive2sim và chuẩn bị báo cáo cuối kỳ.</li>
+</ul>
+<h2>2. Vị trí trên lộ trình</h2>
+<p>Mốc M2 (benchmark) đã có bộ đo và kết quả thực nghiệm, nhưng chưa đủ để chốt bảng xếp hạng. Ở mốc M3 (thế giới sẵn sàng cho mô phỏng), nhóm đã dựng được ảnh từ camera mới và đưa cảnh NuRec vào CARLA. Mốc M4 (mô phỏng vòng kín) mới có bản thử, chưa đánh giá bộ điều khiển lái tự động.</p>
+<p class="caption">Ghi chú: mốc M0–M5 và ba track benchmark A/B/C, mỗi cột là một tuần, ô tô màu theo trạng thái. Cam kết M0–M2 trong 6 tuần, M3–M5 làm theo mức khả thi nhất có thể. Trạng thái từng việc ở mục 9 (Bảng tổng hợp công việc).</p><table class="roadmap"><thead><tr><th>Mốc / track benchmark</th><th>T01</th><th>T02</th><th>T03</th><th>T04</th></tr></thead><tbody><tr class="group"><td colspan="5">Mốc của dự án (kế hoạch tổng thể)</td></tr><tr><td><b>M0</b> Kiến trúc, interface, contract</td><td class="st-dang-lam">Đang làm</td><td class="st-xong">Xong</td><td class="st-xong">Xong</td><td class="st-xong">Xong</td></tr><tr><td><b>M1</b> Chạy được dựng cảnh đến đánh giá</td><td class="st-ke-hoach">Kế hoạch</td><td class="st-dang-lam">Đang làm</td><td class="st-xong">Xong</td><td class="st-xong">Xong</td></tr><tr><td><b>M2</b> Benchmark nhiều phương pháp</td><td class="st-ke-hoach">Kế hoạch</td><td class="st-ke-hoach">Kế hoạch</td><td class="st-dang-lam">Đang làm</td><td class="st-dang-lam">Đang làm</td></tr><tr><td><b>M3</b> Thế giới sẵn sàng cho mô phỏng</td><td class="st-ke-hoach">Kế hoạch</td><td class="st-ke-hoach">Kế hoạch</td><td class="st-dang-lam">Đang làm</td><td class="st-dang-lam">Đang làm</td></tr><tr><td><b>M4</b> Closed-loop simulation</td><td class="st-ke-hoach">Kế hoạch</td><td class="st-ke-hoach">Kế hoạch</td><td class="st-ke-hoach">Kế hoạch</td><td class="st-dang-lam">Đang làm</td></tr><tr><td><b>M5</b> Nền tảng mở rộng được</td><td class="st-ke-hoach">Kế hoạch</td><td class="st-ke-hoach">Kế hoạch</td><td class="st-ke-hoach">Kế hoạch</td><td class="st-ke-hoach">Kế hoạch</td></tr><tr class="group"><td colspan="5">Track benchmark (ba bảng xếp hạng riêng)</td></tr><tr><td><b>A</b> Dựng từng cảnh (per-scene optimization)</td><td class="st-ke-hoach">Kế hoạch</td><td class="st-ke-hoach">Kế hoạch</td><td class="st-dang-lam">Đang làm</td><td class="st-dang-lam">Đang làm</td></tr><tr><td><b>B</b> Quãng đường dài ≥ 1 km (long-drive)</td><td class="st-ke-hoach">Kế hoạch</td><td class="st-ke-hoach">Kế hoạch</td><td class="st-dang-lam">Đang làm</td><td class="st-dang-lam">Đang làm</td></tr><tr><td><b>C</b> Dựng tức thì (feed-forward)</td><td class="st-ke-hoach">Kế hoạch</td><td class="st-ke-hoach">Kế hoạch</td><td class="st-dang-lam">Đang làm</td><td class="st-dang-lam">Đang làm</td></tr></tbody></table>
+<h2>3. Đối chiếu với kế hoạch tuần trước</h2>
+<p>Tuần 03 đặt ra sáu việc, từ dựng bộ đo và chạy benchmark đến đánh giá PHENIKAA, NuRec và các phương pháp mới. Bảng dưới cho biết kết quả từng việc và phần còn chuyển sang tuần 05.</p>
+<p class="caption">Ghi chú: đối chiếu với bảng Kế hoạch tuần sau ở mục 7 của báo cáo tuần trước: việc đã đặt ra, trạng thái cuối tuần này và kết quả thực tế; cuối bảng là việc tiếp tục và việc thêm mới. Chi tiết ở mục 4 (Chi tiết công việc đã làm) và mục 5 (Kết quả thực nghiệm).</p><table class="changes"><thead><tr><th>Công việc</th><th>Kết quả cần có</th><th>Trạng thái</th><th>Kết quả thực tế</th></tr></thead><tbody><tr class="group"><td colspan="4">Theo kế hoạch tuần trước</td></tr><tr class="st-dang-lam"><td>Dựng công cụ benchmark (đo lệch làn, mức giảm chất lượng khi xuất mô hình, dấu vết vật động còn sót trong nền, đoạn xấu; cấu hình không LiDAR; chia cảnh thành đoạn nhỏ)</td><td>Tool chạy được từ đầu ra của một lần chạy tới bảng kết quả</td><td><span class="chip st-dang-lam">Đang làm</span></td><td>Đã tổng hợp được kết quả; chưa đánh giá đầy đủ ảnh khi đổi làn và vệt vật động còn sót trong nền</td></tr><tr class="st-dang-lam"><td>Chạy benchmark theo ma trận (13 lần chạy, ~23 GPU-giờ)</td><td>Bảng kết quả của track A (dựng từng cảnh, 3 ô), track B (quãng đường dài), track C (feed-forward); danh sách đoạn xấu</td><td><span class="chip st-dang-lam">Đang làm</span></td><td>Ba đợt chạy, 16 bộ kết quả; còn thiếu cấu hình và chạy lặp</td></tr><tr class="st-xong"><td>Thực nghiệm fisheye: đợt chỉ huấn luyện camera thường và đo lại kết quả tuần 03 theo vùng góc nhìn</td><td>Biết 3DGEER kém trên pinhole do phép chiếu hay do gộp camera; biết vùng che 88° làm phần giữa ảnh tốt lên hay kém đi</td><td><span class="chip st-xong">Xong</span></td><td>Đã kiểm lỗi mép ảnh 3DGEER và đo cùng dải góc trên 11 khung test mỗi camera; mép 86–88° tăng 3,50 và 6,14 dB, phần giữa giảm nhẹ</td></tr><tr class="st-dang-lam"><td>Đánh giá bộ dữ liệu PHENIKAA cho track A (dựng từng cảnh), trên COMPLEX CITY và COMPLEX URBAN</td><td>Kết luận PHENIKAA có thay được KITTI-360 cho track A (pinhole + 4 fisheye) không</td><td><span class="chip st-dang-lam">Đang làm</span></td><td>Ba chuỗi đã nạp, có ID và vùng che; XSIM vào huấn luyện nhưng chưa xong</td></tr><tr class="st-dang-lam"><td>Chạy Instant NuRec qua bộ đo chung (track C, feed-forward)</td><td>Kết quả track C so được với phương pháp khác; trả lời 4 câu hỏi về NuRec ở mục 8 tuần 03</td><td><span class="chip st-dang-lam">Đang làm</span></td><td>Chấm lại 13 lần chạy, thêm tối ưu tiếp; chưa loại ảnh đánh giá khỏi đầu vào của các kết quả cũ</td></tr><tr class="st-dang-lam"><td>Đưa BezierGS, SplatAD vào công cụ nếu còn thời gian</td><td></td><td><span class="chip st-dang-lam">Đang làm</span></td><td>Chưa có kết quả hoàn tất mới</td></tr><tr class="group"><td colspan="4">Tiếp tục từ tuần trước (đang làm, không có trong kế hoạch)</td></tr><tr class="st-dang-lam"><td>Dựng báo cáo kỹ thuật chung (khung 3 phần, 17 chương)</td><td></td><td><span class="chip st-dang-lam">Đang làm</span></td><td>Chưa có kết quả hoàn tất mới</td></tr><tr class="st-dang-lam"><td>Đưa cảnh tái dựng vào CARLA</td><td></td><td><span class="chip st-dang-lam">Đang làm</span></td><td>Chạy hết 11.615 khung, 348 vật có va chạm; chưa ghép vật vào ảnh và mô phỏng LiDAR</td></tr><tr class="st-dang-lam"><td>Đánh giá trên đoạn đường giữ lại liền mạch</td><td></td><td><span class="chip st-dang-lam">Đang làm</span></td><td>Đã đánh giá ảnh từ camera mới và vùng nối; chưa thử riêng đoạn đường giữ lại</td></tr><tr class="group"><td colspan="4">Ngoài kế hoạch (thêm mới trong quá trình làm)</td></tr><tr class="st-xong"><td>Đối chiếu BezierGS trong drive2sim với bản gốc</td><td></td><td><span class="chip st-xong">Xong</span></td><td>Trong công cụ đạt 27,76 dB, kém bản gốc khoảng 2,2 dB</td></tr><tr class="st-xong"><td>Đưa MCGS-SLAM vào luồng chạy và chấm của tool</td><td></td><td><span class="chip st-xong">Xong</span></td><td>Chạy được trên KITTI-360 và Waymo, chất lượng chưa đủ dùng</td></tr><tr class="st-xong"><td>Tạo và giữ vùng che thân xe theo lần chạy</td><td></td><td><span class="chip st-xong">Xong</span></td><td>Tạo, tẩy và lưu vùng che riêng cho mỗi lần chạy</td></tr><tr class="st-dang-lam"><td>Tích hợp và thử XSIM cho camera và LiDAR</td><td></td><td><span class="chip st-dang-lam">Đang làm</span></td><td>Hai lần chạy T4 hết bộ nhớ quanh bước 7.000 và 7.800; chưa huấn luyện và đánh giá xong</td></tr><tr class="st-xong"><td>Dựng ảnh từ camera mới: OmniRe, Street GS</td><td></td><td><span class="chip st-xong">Xong</span></td><td>Đã kiểm tra trên GPU; xuất video dịch camera sang phải 2 m, đủ 191 khung</td></tr><tr class="st-xong"><td>Phát lại quỹ đạo đã xuất trong trình xem 3D</td><td></td><td><span class="chip st-xong">Xong</span></td><td>Đã chọn, phát và chuyển khung trên cảnh thật; pose camera tại 3 khung khớp quỹ đạo, chưa so chất lượng ảnh</td></tr><tr class="st-dang-lam"><td>Đánh giá khả năng mở rộng và độ nhạy camera</td><td></td><td><span class="chip st-dang-lam">Đang làm</span></td><td>Công cụ đã có; chưa chạy huấn luyện đối chứng</td></tr><tr class="st-dang-lam"><td>Thử cảnh dài và chia đoạn</td><td></td><td><span class="chip st-dang-lam">Đang làm</span></td><td>Dựng được 1,29 km; chia đoạn tăng điểm nhưng tốn thêm thời gian, chưa ghép thành cảnh liên tục</td></tr><tr class="st-xong"><td>Hoàn thiện cài đặt, quản lý dữ liệu và lấy kết quả</td><td></td><td><span class="chip st-xong">Xong</span></td><td>Có bộ cài và lấy kết quả; thử Ubuntu, Windows 10, chưa thử macOS</td></tr></tbody></table>
+<h2>4. Chi tiết công việc đã làm</h2>
+<p>Để thực hiện kế hoạch tuần trước, nhóm hoàn thiện công cụ đánh giá, chuẩn bị thêm dữ liệu và phương pháp, rồi mở rộng khả năng dùng cảnh đã dựng cho mô phỏng. Kết quả đo được trình bày ở mục 5 (Kết quả thực nghiệm).</p>
+<h3>4.1 Bộ đo và điều kiện so sánh</h3>
+<p>Thiết kế benchmark tuần 03 cần một bộ đo chạy được từ kết quả của từng phương pháp tới bảng so sánh chung. Tuần này drive2sim đã tổng hợp được chất lượng ảnh, độ sâu, chi phí, chất lượng mô hình xuất ra và các đoạn đường dựng kém; người dùng xem kết quả trong Studio.</p>
+<p>Benchmark vẫn chia thành ba nhóm đánh giá riêng: track A (dựng từng cảnh), track B (quãng đường dài) và track C (dựng tức thì). Trong nhóm dựng từng cảnh, các phương pháp được so theo đầu vào có hay không có LiDAR và hộp bao 3D. Khi PSNR chênh dưới 0,3 dB, nhóm xét thêm góc nhìn mới, mô hình xuất ra và chi phí, nhưng vẫn cần chạy lặp trước khi kết luận chắc chắn.</p>
+<p>Ba điều kiện đánh giá được làm rõ trong tuần:</p>
+<ul>
+<li><strong>Góc nhìn mới:</strong> trên KITTI-360, ảnh của một camera thường chỉ dùng để đánh giá, không dùng để huấn luyện. Camera này cách camera huấn luyện khoảng 0,6 m, nên ảnh của nó kiểm tra được cảnh khi đổi vị trí nhìn. Đây chưa phải phép thử xe lệch làn tới ±3 m như kế hoạch ban đầu.</li>
+<li><strong>Mô hình xuất ra:</strong> nhóm đọc lại tệp PLY và dựng ảnh để kiểm tra chất lượng có giảm không. PLY của PVG và DeformableGS chưa chứa đủ phần biến đổi theo thời gian, nên không dùng điểm của tệp này để xếp hạng trực tiếp với OmniRe.</li>
+<li><strong>Vùng ảnh được chấm:</strong> thân xe và phần ảnh ngoài khả năng của ống kính hoặc bộ dựng ảnh được loại khỏi huấn luyện và đánh giá. Mỗi lần chạy giữ riêng vùng che đã dùng, để sửa dữ liệu về sau không làm đổi điều kiện của kết quả cũ.</li>
+</ul>
+<p>Với <strong>mỗi camera mắt cá</strong>, nhóm chỉ dùng phần ảnh có tia nhìn từ <strong>−88° đến +88° so với hướng nhìn thẳng</strong>, tương ứng góc nhìn tối đa khoảng <strong>176° qua tâm ảnh</strong>. Giới hạn được áp dụng riêng cho từng camera. Ảnh gốc không bị chia đôi hay cắt nhỏ; phần mép ngoài giới hạn chỉ bị bỏ qua khi huấn luyện và đánh giá, vì bộ dựng ảnh hiện không xử lý đúng tia nhìn vượt 90°.</p>
+<h3>4.2 PHENIKAA và vùng che thân xe</h3>
+<p>Tuần 03 chọn <a href="https://phenikaa-x.com/perception-data/">PHENIKAA-X Perception Data</a> vì có camera thường, camera mắt cá, LiDAR, vị trí xe và hộp bao 3D trong giao thông Việt Nam. Tuần này nhóm nạp ba chuỗi mẫu và kiểm tra bằng cách chiếu điểm LiDAR lên ảnh. COMPLEX CITY và COMPLEX URBAN giữ đủ 10 camera; RESIDENTIAL AREA dùng 6 camera có đủ ảnh.</p>
+<p>Nhãn hộp bao của PHENIKAA chưa có ID theo dõi, tức là chưa biết hộp ở hai khung có thuộc cùng một xe hay không. Nhóm đã nối chúng thành quỹ đạo vật thể để các phương pháp dựng riêng xe và người sử dụng được. Studio cũng cho chọn điểm để tạo vùng che thân xe, tẩy phần chọn sai và xác nhận camera không thấy thân xe. Kết quả chuẩn bị dữ liệu và giới hạn của ID được nêu ở mục 5.7 (PHENIKAA và XSIM).</p>
+<h3>4.3 Phương pháp mới và đánh giá Instant NuRec</h3>
+<p>Tuần 03 tái hiện <a href="https://github.com/fudan-zvg/BezierGS">BezierGS, ICCV 2025</a> bằng mã nguồn gốc. Tuần này nhóm đưa phương pháp vào drive2sim và so với bản gốc, Street GS để biết phiên bản trong công cụ còn kém bản gốc bao nhiêu. MCGS-SLAM cũng đã chạy và chấm qua công cụ trên ảnh giữ lại, thay vì chỉ đo những ảnh đã dùng để dựng bản đồ.</p>
+<p>Với NuRec, nhóm chấm lại 13 lần chạy trên toàn bộ vùng ảnh hợp lệ, kể cả chỗ mô hình bỏ trống. Nhóm còn thêm bước tối ưu tiếp: dùng cảnh NuRec làm điểm khởi đầu rồi học thêm từ ảnh huấn luyện. Kết quả ở mục 5.4 (Instant NuRec) giúp giải thích vì sao điểm tuần này khác tuần 03 và bước tối ưu tiếp cải thiện được bao nhiêu.</p>
+<h3>4.4 XSIM cho mô phỏng camera và LiDAR</h3>
+<p>Sau khi SimULi phải dừng ở tuần 03, nhóm bổ sung XSIM để tiếp tục hướng mô phỏng nhiều cảm biến. <a href="https://github.com/avision-team/XSIM">XSIM, IJCAI 2026</a> mở rộng 3DGUT để mô phỏng đồng thời camera và LiDAR, xử lý méo ảnh và chênh thời điểm thu. Phương pháp biểu diễn riêng nền và vật động, phù hợp với mục tiêu thay góc nhìn hoặc quỹ đạo trong mô phỏng.</p>
+<p>Trong Bảng 1 của <a href="https://arxiv.org/html/2602.05617v1">bài báo XSIM</a>, trên 12 cảnh Waymo ở góc nhìn mới, XSIM đạt 29,80 dB, so với SplatAD 27,06 dB và OmniRe 24,60 dB. Sai số hình học LiDAR, đo bằng khoảng cách Chamfer, tương ứng là 0,18, 0,82 và 13,76. XSIM đứng đầu PSNR và sai số LiDAR trong các phép so của bài báo trên ba bộ dữ liệu; LPIPS trên PandaSet vẫn kém SplatAD. Các số trên do tác giả công bố trong cùng phép so, chưa phải kết quả nhóm tái hiện.</p>
+<p>Ưu điểm của XSIM là cùng mô phỏng ảnh và LiDAR, có mã nguồn và biểu diễn riêng từng vật động. Đổi lại, phương pháp cần tối ưu từng cảnh và môi trường GPU riêng; <a href="https://github.com/avision-team/XSIM#installation">tác giả yêu cầu</a> ít nhất 24 GB VRAM để huấn luyện, 12 GB để chạy mô hình đã huấn luyện. XSIM đã dùng được dữ liệu và bộ đo chung của công cụ, nhưng hai lần huấn luyện trên T4 đều chưa hoàn thành. Tuần 05 sẽ chạy lại trên máy thuê đáp ứng yêu cầu phần cứng.</p>
+<h3>4.5 Camera mới, CARLA và sử dụng công cụ</h3>
+<p>Để mô phỏng xe đi theo đường khác, cảnh phải tạo được ảnh từ vị trí camera mới. Với OmniRe và Street GS, người dùng đã có thể đặt vị trí và hướng camera mới, xuất video từ mô hình đã lưu và chọn lại quỹ đạo trong Studio. Phần này chưa nối hai phương pháp vào CARLA.</p>
+<p>Với NuRec, bản thử tuần 03 đã thành luồng chạy trong công cụ: tạo bản đồ và vật thể, lấy vị trí camera từ CARLA rồi dựng ảnh tương ứng. Xe có thể bám quỹ đạo hoặc do người dùng lái tay. Mục 5.5 (CARLA) báo kết quả mô phỏng; mục 5.8 (Camera mới) kiểm tra khả năng dựng ảnh của OmniRe và Street GS.</p>
+<p>Studio còn cho tải tệp mô hình và video, chuyển kết quả lên Google Drive, truy cập qua mạng riêng và lưu nhóm thí nghiệm để so sánh. Bộ cài v0.4.0 đã thử trên Ubuntu và Windows 10, chưa thử macOS. Studio cũng có công cụ so chất lượng và chi phí khi thay độ dài cảnh, số camera hoặc thông số camera. Nhóm chưa chạy các thí nghiệm đối chứng này.</p>
+<h2>5. Kết quả thực nghiệm</h2>
+<p>Tuần này nhóm chạy benchmark trên Waymo, KITTI-360 và thử các bước chuẩn bị cho mô phỏng. Trừ khi ghi khác, các lần chạy dùng drive2sim, 30.000 bước và giữ mỗi khung thứ 8 để đánh giá. Mỗi cấu hình chỉ được thử một lần, nên chênh lệch nhỏ chưa đủ để kết luận phương pháp nào tốt hơn. Bộ nhớ GPU đo được ghi theo GiB.</p>
+<h3>5.1 Track A (dựng từng cảnh) trên Waymo</h3>
+<p>OmniRe + FastGS đạt 25,92 dB trên cảnh cao tốc; khi không có hộp bao 3D, PVG gần ngang DeformableGS về PSNR nhưng cần ít thời gian và bộ nhớ hơn. Thiết lập: đoạn dữ liệu số 83 của Waymo, 198 khung, khoảng 575 m, 5 camera thường, nửa độ phân giải, bộ dựng ảnh 3DGS, RTX 4090. Cảnh không có người đi bộ.</p>
+<table>
+<thead>
+<tr>
+<th>Dữ liệu đầu vào</th>
+<th>Phương pháp</th>
+<th>PSNR / SSIM / LPIPS</th>
+<th>PSNR xe</th>
+<th>Huấn luyện</th>
+<th>VRAM</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>LiDAR và hộp bao 3D</td>
+<td>OmniRe + FastGS</td>
+<td>25,92 / 0,799 / 0,381</td>
+<td>23,75</td>
+<td>18,7 phút</td>
+<td>2,8 GiB</td>
+</tr>
+<tr>
+<td>LiDAR, không hộp bao</td>
+<td>PVG</td>
+<td>24,01 / 0,755 / 0,470</td>
+<td>15,01</td>
+<td>29,0 phút</td>
+<td>5,9 GiB</td>
+</tr>
+<tr>
+<td>LiDAR, không hộp bao</td>
+<td>DeformableGS</td>
+<td>24,04 / 0,764 / 0,442</td>
+<td>14,97</td>
+<td>81,8 phút</td>
+<td>21,6 GiB</td>
+</tr>
+<tr>
+<td>Không LiDAR, không hộp bao</td>
+<td>PVG</td>
+<td>25,02 / 0,767 / 0,402</td>
+<td>18,10</td>
+<td>27,0 phút</td>
+<td>5,4 GiB</td>
+</tr>
+</tbody>
+</table>
+<p>Từ bảng trên, nhóm rút ra các nhận xét sau:</p>
+<ul>
+<li><strong>OmniRe có ưu thế ở vùng xe</strong>, hơn PVG khoảng 8,7 dB. Ưu thế này đi cùng đầu vào hộp bao và mô hình từng vật, nên chưa tách được đóng góp riêng của từng yếu tố.</li>
+<li><strong>PVG là lựa chọn hiện tại khi không có hộp bao:</strong> PSNR chỉ khác DeformableGS 0,03 dB, còn thời gian và bộ nhớ thấp hơn nhiều.</li>
+<li><strong>Bỏ LiDAR không đồng nghĩa cảnh tốt hơn:</strong> PSNR của PVG tăng 1,01 dB, nhưng sai số độ sâu tương đối tăng từ 3,05 lên 18,12. Ảnh có thể giống hơn mà hình học vẫn sai.</li>
+</ul>
+<figure><p><img alt="Hình 1. OmniRe trên cao tốc Waymo: ảnh thật, ảnh dựng và bản đồ lỗi." src="figures/tuan-04/waymo-cao-toc-omnire.jpg" /></p><p><em>Hình 1. OmniRe trên cao tốc Waymo: ảnh thật, ảnh dựng và bản đồ lỗi. Phần lớn cảnh là đường và xe, nên chưa đánh giá được người đi bộ.</em></p></figure>
+<p>Hai đợt đầu dùng một cảnh khác: ngã tư Waymo số 23, 150 khung, cùng 5 camera và cách chia ảnh. Nhóm giữ riêng kết quả này để xét người, không trộn với cảnh cao tốc.</p>
+<table>
+<thead>
+<tr>
+<th>Phương pháp</th>
+<th>PSNR toàn ảnh</th>
+<th>PSNR vùng người</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>OmniRe + FastGS + SMPL</td>
+<td>33,37</td>
+<td>23,59</td>
+</tr>
+<tr>
+<td>PVG</td>
+<td>29,79</td>
+<td>24,21</td>
+</tr>
+<tr>
+<td>DeformableGS</td>
+<td>26,94</td>
+<td>20,14</td>
+</tr>
+<tr>
+<td>PVG không LiDAR</td>
+<td>29,02</td>
+<td>23,20</td>
+</tr>
+</tbody>
+</table>
+<p>Trên cảnh ngã tư, bỏ LiDAR làm PVG giảm 0,77 dB, khác xu hướng ở cao tốc. Hình và video cho thấy OmniRe dựng rõ người đang đi, còn PVG tạo bóng mờ; tuy vậy PSNR vùng người của PVG lại cao hơn. Ảnh mờ có thể ít sai khác pixel hơn ảnh rõ nhưng lệch vị trí, nên chỉ số này chưa phản ánh đúng khác biệt nhìn thấy. Vì vậy nhóm cần thêm SSIM, LPIPS vùng người trước khi dùng điểm này để chọn phương pháp.</p>
+<h3>5.2 Camera mắt cá trên KITTI-360</h3>
+<p>Sau khi sửa lỗi, 3DGEER đạt 25,37 dB trên camera thường dùng để huấn luyện, hơn 3DGUT 0,33 dB; trên camera mắt cá, 3DGUT vẫn tốt hơn. Thiết lập: chuỗi KITTI-360 0003, 200 khung trong đoạn gốc 1–220, khoảng 115 m; dùng một camera thường và hai mắt cá để huấn luyện, giữ camera thường thứ hai để đánh giá góc nhìn mới; FastGS, giới hạn mắt cá 88° tính riêng từ trục nhìn mỗi camera, RTX 4090.</p>
+<p>Lỗi của 3DGEER làm bỏ trống khoảng 25 hàng trên và 18 cột bên phải ảnh camera thường KITTI-360 ở nửa độ phân giải. Nhóm đã sửa và chạy kiểm tra lại: các dải ảnh đã có nội dung, kết quả được ghi trong bảng dưới. Phần sửa lỗi này đã hoàn thành. Kết quả xác nhận 3DGEER dùng được trên camera thường KITTI-360; chưa chứng minh lỗi đó giải thích toàn bộ kết quả kém trên nuScenes ở tuần 03.</p>
+<table>
+<thead>
+<tr>
+<th>Phép đo</th>
+<th>OmniRe + 3DGUT</th>
+<th>OmniRe + 3DGEER</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>PSNR / SSIM / LPIPS tổng</td>
+<td>23,17 / 0,792 / 0,191</td>
+<td>22,61 / 0,793 / 0,165</td>
+</tr>
+<tr>
+<td>PSNR camera thường huấn luyện</td>
+<td>25,04</td>
+<td>25,37</td>
+</tr>
+<tr>
+<td>PSNR mắt cá thứ nhất / thứ hai</td>
+<td>23,51 / 20,96</td>
+<td>21,73 / 20,72</td>
+</tr>
+<tr>
+<td>PSNR camera giữ lại, sau chỉnh màu</td>
+<td>24,65</td>
+<td>24,59</td>
+</tr>
+<tr>
+<td>Huấn luyện / VRAM</td>
+<td>30,8 phút, chạy đồng thời / 2,9 GiB</td>
+<td>27,3 phút / 3,2 GiB</td>
+</tr>
+</tbody>
+</table>
+<p>Từ bảng trên, nhóm chọn 3DGUT khi ưu tiên camera mắt cá. Với camera thường KITTI-360, 3DGEER sau sửa lỗi là lựa chọn đã được kiểm tra. Thời gian 3DGUT đợt đầu bị ảnh hưởng bởi chạy đồng thời, nên chưa so tốc độ được. Ảnh dựng lại từ tệp PLY xuất ra có PSNR thấp hơn ảnh dựng trực tiếp từ mô hình khoảng 4,2 dB ở cả hai cấu hình; nguyên nhân chưa được xác định.</p>
+<p>PVG + 3DGEER trên cùng đoạn chỉ đạt 19,24 dB, SSIM 0,703, LPIPS 0,303, nên chưa được khuyến nghị. Trên đoạn khác có người đi bộ, khung 560–779, OmniRe + 3DGEER + FastGS + SMPL đạt 27,45 dB, nhưng chưa có đối chứng renderer trên đoạn này.</p>
+<p><strong>Bổ sung ngày 30/11:</strong> nhóm đã đo lại hai lần chạy mắt cá tuần 03 trên cùng dải góc, dùng 11 khung đánh giá có ảnh gốc trên máy cho mỗi camera. Cả hai mô hình đều huấn luyện 30.000 bước bằng OmniRe + 3DGUT + FastGS + Faster-GS. Với giới hạn 88° thay cho 83°, phần giữa 0–60° giảm nhẹ khoảng 0,1–0,2 dB; phần mép 86–88° tăng từ 18,11 lên 21,61 dB trên camera thứ nhất và từ 19,57 lên 25,71 dB trên camera thứ hai. Vì vậy điểm tổng thấp hơn không có nghĩa mọi vùng ảnh đều kém đi. Kết quả mới chỉ dựa trên một phần tập đánh giá và hai lần chạy có sẵn, chưa tách riêng ảnh hưởng của ngưỡng góc. Bảng đầy đủ nằm trong <a href="../experiments/local/laptop_validation_20261130.md">kết quả đo theo dải góc</a>.</p>
+<h3>5.3 Track B (quãng đường dài)</h3>
+<p>OmniRe dựng hết 1,29 km nhưng chất lượng chỉ đạt 20,74 dB; chia đoạn cải thiện ảnh trên đoạn ngắn hơn, song chưa được so với cùng ngân sách huấn luyện. Thiết lập: KITTI-360 0003, khung gốc 167–1030, 864 khung, một camera thường huấn luyện và một camera giữ lại; OmniRe + 3DGEER + FastGS, RTX 4090.</p>
+<p>Nhóm so một lần dựng toàn đoạn với thử nghiệm trên 320 khung đầu, khoảng 432 m. Nhóm chia thành hai đoạn 176 khung, có 32 khung chung ở vùng nối; mỗi đoạn đều huấn luyện 30.000 bước.</p>
+<table>
+<thead>
+<tr>
+<th>Cách dựng</th>
+<th>PSNR / SSIM / LPIPS</th>
+<th>Tổng thời gian</th>
+<th>VRAM</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Một khối, 864 khung</td>
+<td>20,74 / 0,651 / 0,417</td>
+<td>24,7 phút</td>
+<td>2,7 GiB</td>
+</tr>
+<tr>
+<td>Một khối, 320 khung</td>
+<td>25,03 / 0,804 / 0,199</td>
+<td>54,4 phút</td>
+<td>2,5 GiB</td>
+</tr>
+<tr>
+<td>Hai đoạn nhỏ, tổng 320 khung</td>
+<td>25,74 / 0,829 / 0,127</td>
+<td>99,5 phút</td>
+<td>2,4 GiB</td>
+</tr>
+</tbody>
+</table>
+<p>Từ bảng trên, nhóm thấy bộ nhớ chưa phải giới hạn chính ở cỡ cảnh này. Tuy nhiên lần dựng 864 khung đã xoá hết Gaussian của xe, làm xe đỗ biến mất. Một nguyên nhân được nhận diện là quy tắc loại Gaussian quá trong suốt; bản sửa mới giúp chương trình không dừng, chưa ngăn được việc mất xe.</p>
+<figure><p><img alt="Hình 2. Cảnh dài 1,29 km: xe đỗ trong ảnh thật không còn trong ảnh dựng." src="figures/tuan-04/kitti-canh-dai.jpg" /></p><p><em>Hình 2. Cảnh dài 1,29 km: xe đỗ trong ảnh thật không còn trong ảnh dựng. Chạy hết đoạn chưa có nghĩa cảnh đã đủ dùng cho mô phỏng.</em></p></figure>
+<p>Hai đoạn nhỏ tăng 0,71 dB và chưa thấy giảm điểm rõ ở vùng nối. Nhưng mỗi ảnh được khoảng 1,8 lần số bước tối ưu, thời gian tăng tương ứng và tổng tệp PLY lớn hơn 2,7 lần. Điểm được tổng hợp từ kết quả của từng đoạn; hai mô hình chưa được ghép thành một cảnh liên tục. Cần so lại với cùng thời gian hoặc số bước huấn luyện.</p>
+<p>MCGS-SLAM được chọn từ tuần 03 vì dùng nhiều camera và vừa dựng bản đồ vừa ước lượng đường xe đi. Sau khi sửa lỗi bố cục camera, bộ nhớ và thời gian, phương pháp chạy hết hai cảnh nhưng sai số đường đi còn lớn:</p>
+<table>
+<thead>
+<tr>
+<th>Cảnh, camera</th>
+<th>PSNR / SSIM / LPIPS</th>
+<th>Sai số đường đi ATE</th>
+<th>Thời gian</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>KITTI-360, 864 khung, 1,29 km, hai camera thường</td>
+<td>10,25 / 0,388 / 0,638</td>
+<td>21,10 m</td>
+<td>25,7 phút</td>
+</tr>
+<tr>
+<td>Cao tốc Waymo, 198 khung, 575 m, ba camera trước</td>
+<td>13,23 / 0,648 / 0,771</td>
+<td>78,60 m</td>
+<td>6,8 phút</td>
+</tr>
+</tbody>
+</table>
+<p>Trên cao tốc, đường đi ước lượng chỉ dài 17,8 m so với 575 m thật. Nguyên nhân khiến đường đi bị sai tỷ lệ chưa được xác định. Các điểm ở đây đo trên ảnh giữ lại, không so trực tiếp với điểm trên ảnh dựng bản đồ của tuần 03.</p>
+<h3>5.4 Track C (dựng tức thì): Instant NuRec</h3>
+<p>NuRec đạt 9,3–10,2 dB khi chấm theo cách chung; tối ưu tiếp nâng lên 13,5–16,0 dB. Thiết lập: ba chuỗi KITTI-360, giữ mỗi khung thứ 8 để đánh giá; tối ưu tiếp 30.000 bước, giữ số Gaussian, dùng 3DGUT cho mắt cá; máy lab RTX 6000 Ada 48 GB, công cụ drive2sim.</p>
+<table>
+<thead>
+<tr>
+<th>Cảnh, camera</th>
+<th>PSNR NuRec</th>
+<th>PSNR sau tối ưu tiếp</th>
+<th>SSIM / LPIPS sau tối ưu</th>
+<th>Thời gian tối ưu</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0006, 782 khung, hai thường + hai mắt cá</td>
+<td>9,27</td>
+<td>13,46</td>
+<td>0,502 / 0,694</td>
+<td>422 s</td>
+</tr>
+<tr>
+<td>0010, 170 khung, hai thường + hai mắt cá</td>
+<td>9,96</td>
+<td>15,14</td>
+<td>0,573 / 0,577</td>
+<td>161 s</td>
+</tr>
+<tr>
+<td>0005, 120 khung, hai camera thường</td>
+<td>10,17</td>
+<td>16,04</td>
+<td>0,503 / 0,523</td>
+<td>126 s</td>
+</tr>
+</tbody>
+</table>
+<p>Từ bảng trên, nhóm thấy tối ưu tiếp cải thiện 4,2–5,9 dB sau vài phút. Tỷ lệ vùng ảnh mô hình vẽ được tăng từ 35–54% lên 77–90%. Thử giữ 153,6 triệu Gaussian rồi tối ưu trên hai GPU, 50.000 bước chỉ đạt 11,74 dB và mất 7578 s mỗi GPU. Vì cấu hình này đổi cả số điểm, số bước và cách chia cảnh, chưa tách được nguyên nhân giảm chất lượng; nhóm chưa khuyến nghị dùng.</p>
+<p>Các câu hỏi của tuần 03 được làm rõ như sau:</p>
+<ul>
+<li><strong>Vì sao điểm giảm so với khoảng 16 dB tuần trước?</strong> Cách chấm cũ chỉ tính vùng mô hình vẽ được. Cách mới tính cả vùng trời và vùng xa bị bỏ trống. Vì điều kiện chấm khác nhau, điểm thấp hơn chưa chứng minh chất lượng mô hình giảm.</li>
+<li><strong>Ảnh đánh giá đã được giữ ngoài đầu vào NuRec chưa?</strong> Chưa. Các lần chạy trong bảng vẫn nhận ảnh đánh giá ở bước dựng tức thì, dù bước tối ưu tiếp đã bỏ chúng. Nhóm cần chạy lại; chưa so trực tiếp với phương pháp dựng từng cảnh, nhất là khi độ phân giải cũng khác.</li>
+<li><strong>CARLA có điều khiển xe và ghép vật đúng không?</strong> Xe chuyển động theo mô hình vật lý của CARLA, có thể bám quỹ đạo hoặc do người lái tay. Vật thể chưa được ghép vào ảnh Gaussian, như mục 5.5 (CARLA). Câu hỏi vì sao NuRec 150 khung kém 40 khung vẫn chưa có đối chứng để trả lời.</li>
+</ul>
+<h3>5.5 Cảnh NuRec chạy trong CARLA</h3>
+<p>Cảnh NuRec đã chạy hết quỹ đạo của chuỗi KITTI-360 0006 trong CARLA, qua 11.615 khung, mất 2523 s. Thiết lập: CARLA 1.0, cảnh NuRec đã tối ưu tiếp, đủ độ phân giải, bốn camera, máy lab RTX 6000 Ada. Xe chuyển động theo mô hình vật lý của CARLA và có thể lái tay trong Studio.</p>
+<p>Nhóm đưa vào 348 vật từ hộp bao 3D: 290 xe, 43 người và 15 xe đạp. Các vật thể này có va chạm và phát lại chuyển động trong CARLA, nhưng chưa được vẽ vào ảnh Gaussian. Bản đồ hai làn cũng mới dựng gần đúng từ đường xe đi. Luồng mô phỏng đã chạy được, nhưng ảnh hiện chưa thể hiện đầy đủ các vật thể có va chạm. Cảnh 153,6 triệu Gaussian chỉ dựng được khoảng 6 khung/giây, chưa đủ để lái tay mượt.</p>
+<h3>5.6 BezierGS trong drive2sim</h3>
+<p>BezierGS trong công cụ đạt 27,76 dB, gần Street GS cùng quy trình nhưng thấp hơn bản gốc khoảng 2,2 dB. Thiết lập: Waymo 017, khung 61–109, ba camera trước, giữ mỗi khung thứ 4 để đánh giá, 30.000 bước, Kaggle T4.</p>
+<table>
+<thead>
+<tr>
+<th>Cấu hình</th>
+<th>PSNR / SSIM / LPIPS</th>
+<th>Số Gaussian</th>
+<th>Huấn luyện</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>BezierGS, điều chỉnh bước cập nhật vị trí và khởi tạo nền</td>
+<td>27,76 / 0,871 / 0,121</td>
+<td>4,35 triệu</td>
+<td>295 phút</td>
+</tr>
+<tr>
+<td>BezierGS + FastGS</td>
+<td>27,69 / 0,865 / 0,142</td>
+<td>0,57 triệu</td>
+<td>162 phút</td>
+</tr>
+<tr>
+<td>Street GS + FastGS, cùng quy trình</td>
+<td>27,37 / 0,862 / 0,128</td>
+<td>0,74 triệu</td>
+<td>113 phút</td>
+</tr>
+<tr>
+<td>BezierGS bản gốc</td>
+<td>29,91 / 0,894 / 0,082</td>
+<td>1,87 triệu</td>
+<td>169,5 phút</td>
+</tr>
+</tbody>
+</table>
+<p>Từ bảng trên, nhóm tiếp tục dùng FastGS vì số Gaussian giảm nhiều trong khi PSNR gần như không đổi. BezierGS hơn Street GS khoảng 1,5 dB ở vùng vật động nhưng chậm hơn. Việc cả hai phương pháp trong công cụ đều thấp hơn bản gốc gợi ý cần kiểm các bước dữ liệu và dựng ảnh dùng chung; chưa đủ để quy nguyên nhân cho riêng thuật toán BezierGS.</p>
+<h3>5.7 PHENIKAA và XSIM</h3>
+<p>Ba chuỗi PHENIKAA đã có dữ liệu để thử huấn luyện, nhưng chưa có kết quả tái dựng hoàn chỉnh. Sau khi nối hộp bao qua các khung, nhóm thu được số vật sau:</p>
+<table>
+<thead>
+<tr>
+<th>Chuỗi</th>
+<th>Hộp bao đầu vào</th>
+<th>Vật sau nối ID</th>
+<th>Độ dài quỹ đạo trung vị</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>COMPLEX CITY</td>
+<td>32.818</td>
+<td>451</td>
+<td>56 khung</td>
+</tr>
+<tr>
+<td>COMPLEX URBAN</td>
+<td>21.951</td>
+<td>329</td>
+<td>54 khung</td>
+</tr>
+<tr>
+<td>RESIDENTIAL AREA</td>
+<td>19.992</td>
+<td>203</td>
+<td>107 khung</td>
+</tr>
+</tbody>
+</table>
+<p>Điểm LiDAR chiếu lên ảnh khớp các cạnh tĩnh như tường và lan can. ID còn có thể đổi giữa vật sát nhau, vì chưa có nhãn chuẩn để chấm việc nối. Do đó các kiểm tra mới xác nhận dữ liệu đã được chuẩn bị, chưa kết luận PHENIKAA thay được KITTI-360 như mục tiêu tuần trước.</p>
+<p>Hai lần chạy XSIM dùng RESIDENTIAL AREA: một lần bốn camera thường, một lần hai mắt cá; giữ mỗi khung thứ 10 để đánh giá, dự kiến 40.000 bước, Kaggle T4 16 GB danh nghĩa, khoảng 14,56 GiB khả dụng. Tiền xử lý đều xong, nhưng huấn luyện hết bộ nhớ quanh bước 7.000 và 7.800 khi tăng số Gaussian. Vì T4 thấp hơn mức 24 GB tác giả yêu cầu, nhóm sẽ thử lại trên GPU đủ bộ nhớ trước khi đánh giá phương pháp. XSIM hiện được tạm tắt trong lựa chọn phương pháp của công cụ.</p>
+<h3>5.8 Camera mới và kiểm tra sai lệch thông số camera</h3>
+<p>OmniRe và Street GS đã dựng được ảnh khi dịch hoặc xoay camera, dùng mô hình có sẵn. Nhóm đối chiếu với cách dựng ảnh cũ trên ba khung đánh giá và các camera được chọn: sai khác tối đa một mức màu trên thang 0–255. Thiết lập: nuScenes, ảnh 800×450, Quadro T2000 4 GB; OmniRe dùng 3DGS + FastGS + Faster-GS, Street GS dùng 3DGS + FastGS. Đây là kiểm tra hai cách dựng ảnh của cùng mô hình, không phải điểm chất lượng so với ảnh thật.</p>
+<p>Video OmniRe dịch camera sang phải 2 m đã xuất đủ 191 khung ở 10 FPS. GPU tính trung bình 122,8 ms/khung, khoảng 8,1 khung/giây, nên chưa phải dựng ảnh thời gian thực. OmniRe + 3DGUT cũng đã tạo được ảnh mắt cá trên KITTI-360. Bổ sung ngày 30/11: trình xem 3D đã chọn, phát và chuyển khung được theo quỹ đạo này trên cảnh thật; vị trí và hướng camera tại ba khung kiểm tra khớp dữ liệu đã lưu. Chưa so chất lượng ảnh xem trước với video hoặc đánh giá độ mượt khi phát.</p>
+<p>Nhóm còn kiểm được phép chủ động làm sai thông số camera trên nuScenes 191 khung: quay camera được chọn khoảng 1,0001° và dịch 5 cm, giữ cùng độ lệch qua toàn cảnh; hai camera không chọn giữ nguyên. Chưa có lần huấn luyện đối chứng, nên chưa biết mức sai lệch nào làm chất lượng giảm đáng kể.</p>
+<h2>6. Phát hiện và quyết định</h2>
+<p>Kết quả tuần này cập nhật lựa chọn phương pháp của tuần 03, đồng thời chỉ ra những cấu hình cần kiểm thêm trước khi dùng cho mô phỏng.</p>
+<p><em>Ghi chú: khuyến nghị mới dựa trên từng cảnh và một lần chạy; cột đánh đổi ghi điều kiện hoặc giới hạn cần giữ khi sử dụng.</em></p>
+<table>
+<thead>
+<tr>
+<th>Trường hợp</th>
+<th>Cấu hình khuyến nghị</th>
+<th>Vì sao</th>
+<th>Đánh đổi</th>
+<th>Nguồn</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Camera thường, có LiDAR và hộp bao</td>
+<td>OmniRe + 3DGS + FastGS</td>
+<td>25,92 dB trên cao tốc, tốt hơn ở vùng xe</td>
+<td>Cần hộp bao; thêm SMPL khi dựng người</td>
+<td>Mục 5.1 (Waymo)</td>
+</tr>
+<tr>
+<td>Camera thường, không hộp bao</td>
+<td>PVG + 3DGS</td>
+<td>Gần ngang DeformableGS nhưng rẻ hơn</td>
+<td>Không tách từng xe để chỉnh sửa</td>
+<td>Mục 5.1 (Waymo)</td>
+</tr>
+<tr>
+<td>Ưu tiên camera mắt cá</td>
+<td>OmniRe + 3DGUT + FastGS</td>
+<td>Tốt hơn trên mắt cá thứ nhất</td>
+<td>3DGEER có LPIPS tốt hơn trên camera thường</td>
+<td>Mục 5.2 (KITTI-360)</td>
+</tr>
+<tr>
+<td>Cần cải thiện cảnh NuRec</td>
+<td>NuRec + tối ưu tiếp</td>
+<td>Tăng 4,2–5,9 dB sau vài phút</td>
+<td>Không còn thuần dựng tức thì; phải sửa điều kiện đánh giá</td>
+<td>Mục 5.4 (Instant NuRec)</td>
+</tr>
+</tbody>
+</table>
+<p>Các vấn đề còn lại dẫn tới quyết định cho tuần tiếp theo:</p>
+<p><em>Ghi chú: mỗi quyết định đi kèm bằng chứng và phần kết quả liên quan.</em></p>
+<table>
+<thead>
+<tr>
+<th>Quyết định</th>
+<th>Lý do / bằng chứng</th>
+<th>Nguồn</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Sửa mất xe rồi so cách chia đoạn với cùng ngân sách</td>
+<td>Điểm tăng đi cùng nhiều bước trên mỗi ảnh; chưa ghép thành cảnh liên tục</td>
+<td>Mục 5.3 (Quãng đường dài)</td>
+</tr>
+<tr>
+<td>Chưa chốt MCGS-SLAM và PVG + 3DGEER</td>
+<td>Đường đi hoặc chất lượng ảnh còn bất thường</td>
+<td>Mục 5.2 (KITTI-360), 5.3 (Quãng đường dài)</td>
+</tr>
+<tr>
+<td>Chạy lại NuRec không nhận ảnh đánh giá và báo riêng cấu hình có tối ưu tiếp</td>
+<td>Kết quả cũ chưa đo khả năng dựng ảnh chưa thấy; tối ưu tiếp đổi chi phí</td>
+<td>Mục 5.4 (Instant NuRec)</td>
+</tr>
+<tr>
+<td>Chạy XSIM trên máy thuê đủ yêu cầu</td>
+<td>Hai lần T4 đều dừng vì thiếu bộ nhớ, chưa có kết quả cuối</td>
+<td>Mục 5.7 (PHENIKAA và XSIM)</td>
+</tr>
+</tbody>
+</table>
+<h2>7. Kế hoạch tuần sau</h2>
+<p>Sau bốn tuần thiết kế, xây công cụ và chạy thực nghiệm, tuần 05 (29/11–05/12) tập trung hoàn thiện các công việc còn lại, hoàn thiện công cụ drive2sim và chuẩn bị báo cáo cuối kỳ.</p>
+<p class="caption">Ghi chú: việc dự kiến làm trong tuần sau và kết quả cần có để tính là xong. Báo cáo tuần sau báo lại trạng thái của từng việc này ở mục 3 (Đối chiếu với kế hoạch tuần trước).</p><p><b>Tuần 05 · 29/11/2026 – 05/12/2026</b></p><table class="plan"><thead><tr><th>Công việc</th><th>Kết quả cần có</th></tr></thead><tbody><tr><td>Hoàn thiện các công việc còn lại từ bốn tuần trước</td><td>Hoàn thành các phần còn dang dở của tuần 01–04, kiểm tra kết quả và cập nhật trạng thái từng việc</td></tr><tr><td>Hoàn thiện công cụ drive2sim</td><td>Hoàn chỉnh các chức năng còn dang dở, sửa lỗi và kiểm tra lại các luồng sử dụng chính</td></tr><tr><td>Chuẩn bị báo cáo cuối kỳ</td><td>Tổng hợp công việc, kết quả thực nghiệm và hạn chế của nhóm thành bản báo cáo cuối kỳ</td></tr></tbody></table>
+<h2>8. Hạn chế, rủi ro và câu hỏi còn mở</h2>
+<p>Các kết quả mới trả lời được một phần kế hoạch tuần 03. Những giới hạn sau cần giữ khi đọc bảng so sánh và đánh giá tiến độ:</p>
+<ol>
+<li><strong>Benchmark chưa hoàn tất:</strong> mỗi cấu hình chỉ được thử một lần; còn thiếu phép thử lệch làn đầy đủ, chỉ số vùng người và một số phương pháp trên cùng ma trận. Kết quả hai cảnh Waymo cần được đọc riêng vì khác điều kiện giao thông.</li>
+<li><strong>Cảnh dài chưa đủ dùng:</strong> xe đỗ bị mất, MCGS-SLAM sai đường đi và thử chia đoạn chưa có đối chứng cùng ngân sách. PLY xuất ra còn giảm chất lượng chưa rõ nguyên nhân.</li>
+<li><strong>Chưa thể so sánh đầy đủ NuRec và XSIM với các phương pháp khác:</strong> NuRec còn vấn đề ảnh đánh giá xuất hiện trong đầu vào; XSIM chưa huấn luyện xong. Câu hỏi NuRec 150 khung kém 40 khung vẫn còn mở. Phép đo mắt cá theo cùng dải góc đã có kết quả trên một phần tập đánh giá, chưa có lần chạy đối chứng chỉ thay ngưỡng góc.</li>
+<li><strong>Mô phỏng mới ở mức bản thử:</strong> CARLA dùng bản đồ gần đúng, chưa ghép vật vào ảnh hoặc mô phỏng LiDAR; OmniRe và Street GS chưa nối vào CARLA. Chưa đánh giá bộ điều khiển lái tự động. Trình xem đã phát được quỹ đạo trên cảnh thật, nhưng chưa đối chiếu chất lượng ảnh; thí nghiệm độ nhạy camera còn thiếu huấn luyện đối chứng.</li>
+<li><strong>Một số công việc chưa hoàn thành:</strong> các bản sửa dùng trong đợt benchmark cuối chưa được đưa vào phiên bản chung của công cụ. SplatAD/IDsplat và báo cáo kỹ thuật chung vẫn đang làm.</li>
+</ol>
+<h2>9. Bảng tổng hợp công việc</h2>
+<p>Bảng dưới giữ lịch sử từ tuần 01; những việc tuần 04 mới có kết quả một phần tiếp tục mang trạng thái đang làm. Kế hoạch tuần 05 là cơ sở để báo cáo sau đối chiếu.</p>
+<p class="caption">Ghi chú: cộng dồn từ tuần 01, mỗi khối là một tuần; việc kéo dài nhiều tuần lặp lại ở từng tuần để thấy màu đổi dần. Khối cuối (xám) là kế hoạch tuần sau, chi tiết ở mục 7 (Kế hoạch tuần sau).</p><p class="legend"><span class="chip st-xong">Xong</span> <span class="chip st-dang-lam">Đang làm</span> <span class="chip st-dung">Dừng</span> <span class="chip st-ke-hoach">Kế hoạch</span> </p><table class="tracker"><thead><tr><th>Công việc</th><th>Ghi chú</th></tr></thead><tbody><tr class="group"><td colspan="2">Tuần 01 · 01/11/2026 – 07/11/2026</td></tr><tr class="st-dang-lam"><td>Dựng report kỹ thuật chung (khung 3 part, 17 chương)</td><td>Ch 1, Ch 3 có bản nháp; Ch 2 xong tới 2.5</td></tr><tr class="st-xong"><td>Đặc tả yêu cầu, deliverables, phạm vi M0–M5</td><td>8 nhóm yêu cầu, 6 deliverable; chờ mentor xác nhận</td></tr><tr class="st-xong"><td>Kiến trúc tham chiếu 5 subsystem và luồng dữ liệu</td><td>5 subsystem, 2 giai đoạn offline và online</td></tr><tr class="st-xong"><td>Thiết kế tool thử nghiệm: chuẩn hoá cách nối các method</td><td>Chuẩn hoá dữ liệu, contract, metric; không chuẩn hoá thuật toán</td></tr><tr class="st-dang-lam"><td>Khảo sát và chọn method</td><td>Đã xem 6 framework, chưa chốt 4 method</td></tr><tr class="st-dang-lam"><td>Khảo sát tích hợp CARLA (map.xodr, cách NuRec nối CARLA)</td><td>Mới phân tích trên giấy: cần map.xodr, quỹ đạo vật thể, phép đổi toạ độ</td></tr><tr class="group"><td colspan="2">Tuần 02 · 08/11/2026 – 14/11/2026</td></tr><tr class="st-dang-lam"><td>Dựng report kỹ thuật chung (khung 3 part, 17 chương)</td><td></td></tr><tr class="st-xong"><td>Khảo sát và chọn method</td><td>Giữ nền drivestudio; loại NeRF và DGGT</td></tr><tr class="st-dang-lam"><td>Khảo sát tích hợp CARLA (map.xodr, cách NuRec nối CARLA)</td><td>Tuần này không có tiến triển mới</td></tr><tr class="st-xong"><td>Dựng khung tool drive2sim: nạp cảnh, split, chạy, đo, so sánh</td><td>Bản đầu: 6 bước, 7 dataset, 10 cấu hình</td></tr><tr class="st-xong"><td>Port drivestudio lên gsplat-geer 1.5.3 (3DGS, 3DGUT, 3DGEER)</td><td>Ba renderer chạy trong một môi trường</td></tr><tr class="st-dang-lam"><td>Thực nghiệm pinhole trên nuScenes</td><td>Tốt nhất 27,64 dB; chưa chạy qua drive2sim</td></tr><tr class="st-dang-lam"><td>Thực nghiệm fisheye trên KITTI-360 (3DGUT, 3DGEER)</td><td>Hai hướng khác dữ liệu, chưa so trực tiếp</td></tr><tr class="st-dang-lam"><td>Thực nghiệm camera + LiDAR: SimULi trên NCore</td><td>Val PSNR 31,19 dB, scene static</td></tr><tr class="st-xong"><td>Khảo sát method feed-forward, chọn Instant NuRec</td><td>Chỉ Instant NuRec ra một .ply cho cả cảnh</td></tr><tr class="st-dang-lam"><td>Chạy Instant NuRec</td><td>Chưa chạy được</td></tr><tr class="st-dung"><td>Chạy SplatAD (neurad-studio)</td><td>Phụ thuộc gsplat fork 1.0, không tương thích 1.5.3 và 1.6</td></tr><tr class="st-dang-lam"><td>Tìm dataset có fisheye, LiDAR, pose, box</td><td>Ứng viên A2D2</td></tr><tr class="group"><td colspan="2">Tuần 03 · 15/11/2026 – 21/11/2026</td></tr><tr class="st-dang-lam"><td>Dựng report kỹ thuật chung (khung 3 part, 17 chương)</td><td></td></tr><tr class="st-dang-lam"><td>Khảo sát tích hợp CARLA (map.xodr, cách NuRec nối CARLA)</td><td>Bản thử đầu: cảnh NuRec chạy trong CARLA cùng 4 xe NPC (mục 5.5)</td></tr><tr class="st-xong"><td>Nâng cấp drive2sim: thêm method, fisheye theo camera, chuẩn đánh giá, Studio, Kaggle/Colab</td><td>Thêm PVG, DeformableGS, Instant NuRec; protocol 0.3; vùng che 88°</td></tr><tr class="st-xong"><td>Thực nghiệm pinhole trên nuScenes</td><td>11 cấu hình, tốt nhất 25,20 dB</td></tr><tr class="st-dang-lam"><td>Thực nghiệm fisheye trên KITTI-360 (3DGUT, 3DGEER)</td><td>Run che 88° (82bc) xong, 22,84 dB; còn đợt chỉ pinhole</td></tr><tr class="st-dung"><td>Thực nghiệm camera + LiDAR: SimULi trên NCore</td><td>Loss LiDAR NaN do lỗi gsplat 1.6</td></tr><tr class="st-xong"><td>Chạy thử method quãng đường dài (KiloGS-SLAM, MCGS-SLAM)</td><td>Chọn MCGS-SLAM cho track B (quãng đường dài)</td></tr><tr class="st-dang-lam"><td>Đánh giá trên đoạn đường giữ lại liền mạch</td><td>Đã đưa vào thiết kế benchmark, chưa chạy</td></tr><tr class="st-xong"><td>Xử lý xe động và bầu trời</td><td>Giải quyết bằng cách chuyển sang OmniRe: xe theo box, trời bằng mô hình riêng và mask trời</td></tr><tr class="st-xong"><td>Tái hiện BezierGS trên Waymo</td><td>29,91 dB test (paper 31,51)</td></tr><tr class="st-dang-lam"><td>Chạy Instant NuRec</td><td>Chạy ngoài tool trên KITTI-360 40 và 150 khung, khoảng 16 dB; chưa qua bộ đo chung</td></tr><tr class="st-dang-lam"><td>Chạy SplatAD, IDsplat trên PandaSet</td><td>Đang dựng khung chạy</td></tr><tr class="st-xong"><td>Tìm dataset có fisheye, LiDAR, pose, box (A2D2 loại, PHENIKAA)</td><td>Loại A2D2; PHENIKAA: 2/3 chuỗi mini đủ 10 camera</td></tr><tr class="st-xong"><td>Thiết kế benchmark: 8 yêu cầu, 3 track benchmark, protocol, ma trận 13 run</td><td>13 run, ~23 GPU-giờ</td></tr><tr class="group"><td colspan="2">Tuần 04 · 22/11/2026 – 28/11/2026</td></tr><tr class="st-dang-lam"><td>Dựng bộ đo và bảng benchmark</td><td>Đã tổng hợp được kết quả; chưa đánh giá đầy đủ ảnh khi đổi làn và vệt vật động còn sót trong nền</td></tr><tr class="st-dang-lam"><td>Chạy benchmark theo ma trận</td><td>Ba đợt chạy, 16 bộ kết quả; còn thiếu cấu hình và chạy lặp</td></tr><tr class="st-xong"><td>Làm rõ kết quả pinhole và fisheye</td><td>Đã kiểm lỗi mép ảnh 3DGEER và đo cùng dải góc trên 11 khung test mỗi camera; mép 86–88° tăng 3,50 và 6,14 dB, phần giữa giảm nhẹ</td></tr><tr class="st-dang-lam"><td>Đánh giá PHENIKAA cho dựng cảnh</td><td>Ba chuỗi đã nạp, có ID và vùng che; XSIM vào huấn luyện nhưng chưa xong</td></tr><tr class="st-dang-lam"><td>Đánh giá Instant NuRec bằng bộ đo chung</td><td>Chấm lại 13 lần chạy, thêm tối ưu tiếp; chưa loại ảnh đánh giá khỏi đầu vào của các kết quả cũ</td></tr><tr class="st-dang-lam"><td>Đưa SplatAD/IDsplat vào công cụ</td><td>Chưa có kết quả hoàn tất mới</td></tr><tr class="st-dang-lam"><td>Dựng báo cáo kỹ thuật chung (khung 3 phần, 17 chương)</td><td>Chưa có kết quả hoàn tất mới</td></tr><tr class="st-dang-lam"><td>Đưa cảnh tái dựng vào CARLA</td><td>Chạy hết 11.615 khung, 348 vật có va chạm; chưa ghép vật vào ảnh và mô phỏng LiDAR</td></tr><tr class="st-dang-lam"><td>Đánh giá trên đoạn đường giữ lại liền mạch</td><td>Đã đánh giá ảnh từ camera mới và vùng nối; chưa thử riêng đoạn đường giữ lại</td></tr><tr class="st-xong"><td>Đối chiếu BezierGS trong drive2sim với bản gốc</td><td>Trong công cụ đạt 27,76 dB, kém bản gốc khoảng 2,2 dB</td></tr><tr class="st-xong"><td>Đưa MCGS-SLAM vào luồng chạy và chấm của tool</td><td>Chạy được trên KITTI-360 và Waymo, chất lượng chưa đủ dùng</td></tr><tr class="st-xong"><td>Tạo và giữ vùng che thân xe theo lần chạy</td><td>Tạo, tẩy và lưu vùng che riêng cho mỗi lần chạy</td></tr><tr class="st-dang-lam"><td>Tích hợp và thử XSIM cho camera và LiDAR</td><td>Hai lần chạy T4 hết bộ nhớ quanh bước 7.000 và 7.800; chưa huấn luyện và đánh giá xong</td></tr><tr class="st-xong"><td>Dựng ảnh từ camera mới: OmniRe, Street GS</td><td>Đã kiểm tra trên GPU; xuất video dịch camera sang phải 2 m, đủ 191 khung</td></tr><tr class="st-xong"><td>Phát lại quỹ đạo đã xuất trong trình xem 3D</td><td>Đã chọn, phát và chuyển khung trên cảnh thật; pose camera tại 3 khung khớp quỹ đạo, chưa so chất lượng ảnh</td></tr><tr class="st-dang-lam"><td>Đánh giá khả năng mở rộng và độ nhạy camera</td><td>Công cụ đã có; chưa chạy huấn luyện đối chứng</td></tr><tr class="st-dang-lam"><td>Thử cảnh dài và chia đoạn</td><td>Dựng được 1,29 km; chia đoạn tăng điểm nhưng tốn thêm thời gian, chưa ghép thành cảnh liên tục</td></tr><tr class="st-xong"><td>Hoàn thiện cài đặt, quản lý dữ liệu và lấy kết quả</td><td>Có bộ cài và lấy kết quả; thử Ubuntu, Windows 10, chưa thử macOS</td></tr><tr class="group"><td colspan="2">Tuần 05 · 29/11/2026 – 05/12/2026 (kế hoạch)</td></tr><tr class="st-ke-hoach"><td>Hoàn thiện các công việc còn lại từ bốn tuần trước</td><td></td></tr><tr class="st-ke-hoach"><td>Hoàn thiện công cụ drive2sim</td><td></td></tr><tr class="st-ke-hoach"><td>Chuẩn bị báo cáo cuối kỳ</td><td></td></tr></tbody></table></body></html>

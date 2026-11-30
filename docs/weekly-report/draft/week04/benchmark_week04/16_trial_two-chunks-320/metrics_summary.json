@@ -1,0 +1,236 @@
+{
+  "number": "#16",
+  "cell": "B (thử)",
+  "scene": "KITTI-360 0003 dài, khung 0–175 và 144–319",
+  "method": "OmniRe 3DGEER + FastGS, 2 chunk",
+  "wave": 3,
+  "gpu_note": "vast.ai RTX 4090, một run mỗi lúc",
+  "chunks": [
+    {
+      "run_id": "20261127-201027-omnire-2f64",
+      "scene_id": "kitti360_0003_long",
+      "split_id": "every8_stereo_t320_c1",
+      "approach": "omnire",
+      "options": {
+        "renderer": "3dgeer",
+        "extended_cam": false,
+        "campose": false,
+        "smpl": "none",
+        "fastgs": true,
+        "fastergs": false
+      },
+      "lidar": true,
+      "overall": {
+        "psnr": 27.999527885800315,
+        "ssim": 0.860881473336901,
+        "lpips": 0.093203081261544,
+        "vehicle_psnr": 22.203113465082076,
+        "dynamic_psnr": 22.203113465082076,
+        "occupied_psnr": 27.73002697172619
+      },
+      "per_camera": {
+        "image_00": {
+          "psnr": 27.999527885800315,
+          "ssim": 0.860881473336901,
+          "lpips": 0.093203081261544
+        },
+        "image_01": {
+          "psnr": 26.268335796537855,
+          "ssim": 0.8267957199187506,
+          "lpips": 0.10457974459443774
+        }
+      },
+      "shifted_R2": {
+        "cameras": [
+          "image_01"
+        ],
+        "num_images": 21,
+        "psnr": 26.268335796537855,
+        "ssim": 0.8267957199187506,
+        "lpips": 0.10457974459443774,
+        "psnr_cc": 26.891873677571613,
+        "lpips_cc": 0.1037235004561288
+      },
+      "depth_R4": {
+        "abs_rel": 0.04408871543742855,
+        "rmse": 3.1818959876033235,
+        "delta_1_25": 0.9588662471197233
+      },
+      "coverage": null,
+      "ply_R3": {
+        "ply_psnr": 21.312346549261186,
+        "native_psnr": 29.00160262698219,
+        "export_gap_db": 7.689256077721005,
+        "ply_gaussians": 299710,
+        "ply_size_mb": 70.89
+      },
+      "ate_rmse_m": null,
+      "num_gaussians": 310129,
+      "train_time_s": 2330.138,
+      "peak_vram_mb": 2454,
+      "render_fps": 40.35290315406855,
+      "render_resolution": "704x188",
+      "gpu": null,
+      "protocol": "0.6",
+      "benchmark": null
+    },
+    {
+      "run_id": "20261127-205220-omnire-f7f0",
+      "scene_id": "kitti360_0003_long",
+      "split_id": "every8_stereo_t320_c2",
+      "approach": "omnire",
+      "options": {
+        "renderer": "3dgeer",
+        "extended_cam": false,
+        "campose": false,
+        "smpl": "none",
+        "fastgs": true,
+        "fastergs": false
+      },
+      "lidar": true,
+      "overall": {
+        "psnr": 23.732390721638996,
+        "ssim": 0.7981326523281279,
+        "lpips": 0.15860502138024285,
+        "vehicle_psnr": 19.887973285856702,
+        "dynamic_psnr": 19.887973285856702,
+        "occupied_psnr": 23.042357944306872
+      },
+      "per_camera": {
+        "image_00": {
+          "psnr": 23.732390721638996,
+          "ssim": 0.7981326523281279,
+          "lpips": 0.15860502138024285
+        },
+        "image_01": {
+          "psnr": 22.52286175319127,
+          "ssim": 0.7688366685594831,
+          "lpips": 0.16621219828015282
+        }
+      },
+      "shifted_R2": {
+        "cameras": [
+          "image_01"
+        ],
+        "num_images": 21,
+        "psnr": 22.52286175319127,
+        "ssim": 0.7688366685594831,
+        "lpips": 0.16621219828015282,
+        "psnr_cc": 22.796413512456986,
+        "lpips_cc": 0.1672793005903562
+      },
+      "depth_R4": {
+        "abs_rel": 0.047067149920391425,
+        "rmse": 2.1352387258147036,
+        "delta_1_25": 0.961701471507258
+      },
+      "coverage": null,
+      "ply_R3": {
+        "ply_psnr": 18.085294723510742,
+        "native_psnr": 23.75174259004139,
+        "export_gap_db": 5.666447866530646,
+        "ply_gaussians": 322589,
+        "ply_size_mb": 76.3
+      },
+      "ate_rmse_m": null,
+      "num_gaussians": 327856,
+      "train_time_s": 3637.838,
+      "peak_vram_mb": 2474,
+      "render_fps": 34.09801322362717,
+      "render_resolution": "704x188",
+      "gpu": null,
+      "protocol": "0.6",
+      "benchmark": null
+    }
+  ],
+  "merged": {
+    "bench_track": "B",
+    "label": "#16 thử: 2 chunk trên 320 khung (so với #15 một khối)",
+    "scene_id": "kitti360_0003_long",
+    "approach_ids": [
+      "omnire"
+    ],
+    "chunks": [
+      {
+        "split_id": "every8_stereo_t320_c1",
+        "run_id": "20261127-201027-omnire-2f64",
+        "approach_id": "omnire",
+        "frame_range": [
+          0,
+          175
+        ],
+        "psnr": 27.999527885800315,
+        "ssim": 0.860881473336901,
+        "lpips": 0.093203081261544,
+        "train_time_s": 2330.138,
+        "peak_vram_mb": 2454,
+        "ply_size_mb": 70.89,
+        "gpu": "NVIDIA GeForce RTX 4090"
+      },
+      {
+        "split_id": "every8_stereo_t320_c2",
+        "run_id": "20261127-205220-omnire-f7f0",
+        "approach_id": "omnire",
+        "frame_range": [
+          144,
+          319
+        ],
+        "psnr": 23.732390721638996,
+        "ssim": 0.7981326523281279,
+        "lpips": 0.15860502138024285,
+        "train_time_s": 3637.838,
+        "peak_vram_mb": 2474,
+        "ply_size_mb": 76.3,
+        "gpu": "NVIDIA GeForce RTX 4090"
+      }
+    ],
+    "psnr": 25.735026188385792,
+    "ssim": 0.8294285031465384,
+    "lpips": 0.12718325681411302,
+    "avg_error": 0.05195494041922021,
+    "shift_psnr": 24.30883480952336,
+    "shift_psnr_cc": 24.767930739965195,
+    "distance_m": 431.7469875896354,
+    "train_time_s": 5967.976000000001,
+    "peak_vram_mb": 2474,
+    "ply_size_mb": 147.19,
+    "gpu": "NVIDIA GeForce RTX 4090",
+    "train_s_per_100m": 1382.2854985782578,
+    "ply_mb_per_100m": 34.091725994832046,
+    "frames_measured": 39,
+    "bad_segments": {
+      "pinhole": [
+        {
+          "start_m": 325.54,
+          "end_m": 418.43,
+          "num_frames": 8,
+          "min_psnr": 17.719
+        }
+      ]
+    },
+    "seams": [
+      {
+        "index": 1,
+        "overlap": [
+          144,
+          175
+        ],
+        "at_m": 179.44,
+        "window_frames": 24,
+        "num_frames": 6,
+        "psnr_near": 25.97919241587321,
+        "drop_db": -0.483951250712078,
+        "overlap_frames": 3,
+        "overlap_psnr_before": 27.36022885640462,
+        "overlap_psnr_after": 28.667845408121746
+      }
+    ],
+    "warnings": []
+  },
+  "render_files": [
+    "chunk1_gt_render_error.jpg",
+    "chunk1_compare_gt_vs_render.mp4",
+    "chunk2_gt_render_error.jpg",
+    "chunk2_compare_gt_vs_render.mp4"
+  ]
+}

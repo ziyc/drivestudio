@@ -226,3 +226,11 @@ models/
 .vast_pulled*
 # kế hoạch làm việc nội bộ (XSIM, L2 renderer, ...): chỉ giữ ở máy
 /docs/drive2sim/*_PLAN.md
+
+# Tài nguyên và file làm việc của slide chỉ giữ ở local.
+/docs/slides/**/figures/
+/docs/slides/**/.lock
+/docs/slides/**/*.lock
+/docs/slides/**/.~lock.*#
+/docs/slides/**/build/
+/docs/slides/**/build.*
