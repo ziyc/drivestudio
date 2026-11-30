@@ -50,6 +50,18 @@ Khác nhỏ ngoài bảng của spec:
 - Studio: chọn approach `BezierGS` ở trang tạo run; chọn renderer (3DGS, 3DGUT, 3DGEER) và FastGS ở mục cấu hình (preset `ut`, `geer`, `fastgs`, `geer_fastgs`). Cảnh cần box 3D và mask vật động tinh (stage `prep.masks_segformer` với `dynamic: true` có trong approach).
 - Dòng lệnh: approach `beziergs` như mọi approach khác; hoặc chỉ stage train với `method=beziergs`, `renderer=3dgs`, `campose=false`.
 - Yêu cầu: split `every_nth_frame`; camera pinhole với 3DGS, thêm mắt cá và FTheta với 3DGUT, 3DGEER.
+- Đo dao động giữa seed và chạy `make test-gpu` trong cùng một phiên Kaggle T4×2 (mỗi run một GPU, test chạy sau run):
+
+  ```bash
+  for seed in 1 2; do
+    d2s run start beziergs --scene waymo_017_campose --split every4_3cams --preset fastgs \
+      --set train.drivestudio.seed=$seed --executor kaggle --no-push
+  done
+  d2s kaggle push <run_seed1> <run_seed2> --pytest
+  d2s kaggle pull <run_seed1> --light    # metric, và d2s/pytest_gpu.log
+  ```
+
+  Cùng cấu hình với run 6 (`28b2`, seed 0), nên ba run cho khoảng dao động của PSNR. Chưa chạy.
 - Kiểm hướng chuyển động sau khi train: `python -m drive2sim.recon.tools.check_bezier_motion --ckpt <run>/d2s/stages/train.drivestudio/checkpoint_final.pth --out bezier_motion.json`. Mỗi vật một dòng: cosin giữa bước dời đã học và bước dời box (1 là cùng hướng; chỉ các bước box dời ít nhất 5 cm), tỉ lệ độ dài bước, sai lệch độ dời kể từ khung box đầu, sai số khi coi vật là vật cứng; dòng tổng kết liệt kê vật có cosin nhỏ nhất dưới 0,9 (`wrong_heading`). Tool chỉ đo, không chặn run.
 
 ## Giới hạn
