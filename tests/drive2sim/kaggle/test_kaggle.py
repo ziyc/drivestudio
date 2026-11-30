@@ -14,6 +14,7 @@ import builtins
 import io
 import json
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -257,6 +258,44 @@ def test_notebook_probes_base_torch_without_importing_it_in_kernel(
     assert commands[0][0] == "nvidia-smi"
     assert commands[1][:2] == [sys.executable, "-c"]
     assert "import torch" in commands[1][2]
+
+
+def test_notebook_streams_shell_output_before_process_exits(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    notebook = json.loads(executor.build_notebook({}, "c0ffee", "https://x/r.git", "drive2sim"))
+    cell = next(cell for cell in notebook["cells"] if cell["cell_type"] == "code")
+    monkeypatch.setattr(subprocess, "run", lambda *args, **kwargs: None)
+    release = tmp_path / "release"
+    messages: list[str] = []
+
+    def record_output(message: str, **kwargs: object) -> None:
+        assert kwargs.get("flush")
+        messages.append(message)
+        if message.strip() == "READY":
+            release.touch()
+
+    namespace = {"print": record_output}
+    exec(compile("".join(cell["source"]), "kaggle-shell-helper", "exec"), namespace)
+    child = (
+        "import pathlib,time,sys\n"
+        f"release=pathlib.Path({str(release)!r})\n"
+        "print('READY',flush=True)\n"
+        "deadline=time.monotonic()+5\n"
+        "while not release.exists() and time.monotonic()<deadline: time.sleep(0.01)\n"
+        "assert release.exists(), 'output was buffered until process exit'\n"
+        "print('DONE',flush=True)\n"
+    )
+    namespace["_run_shell"](f"{shlex.quote(sys.executable)} -u -c {shlex.quote(child)}")
+    assert [line.strip() for line in messages] == ["READY", "DONE"]
+    with pytest.raises(subprocess.CalledProcessError) as error:
+        namespace["_run_shell"]("printf 'FAILED\\n'; exit 7")
+    assert error.value.returncode == 7
+    assert messages[-1].strip() == "FAILED"
+    for cell in notebook["cells"]:
+        if cell["cell_type"] == "code":
+            compile("".join(cell["source"]), "kaggle-generated-cell", "exec")
 
 
 def test_push_materialize_pull_and_resume(

@@ -889,6 +889,11 @@ d2s-worker --job job.json --result result.json
 
 ### 9.2 Gói job cho Kaggle
 
+Các ô cài môi trường và chạy pipeline chuyển từng dòng stdout/stderr của Bash sang log
+notebook ngay khi nhận được, qua hàm Python `_run_shell`; không dùng `%%bash` vì IPython 7
+giữ log tới cuối ô. Hai luồng của Bash được ghép thành một luồng; lỗi lệnh vẫn làm ô báo lỗi
+theo mã thoát. Riêng ô chạy pipeline giữ quy tắc đóng gói output khi run lỗi như dưới đây.
+
 Run được tạo trên máy (`executor: kaggle`) rồi đẩy lên Kaggle bằng `d2s kaggle push` (`d2s run start --executor kaggle` tự gọi). Gói job là vài file JSON nhỏ, nhúng thẳng vào notebook sinh từ `drive2sim/kaggle/templates/run.ipynb`:
 
 ```

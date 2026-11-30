@@ -279,6 +279,16 @@ của cách gói đã được người dùng cho phép trong phiên Claude; kh�
 hàng nghìn file nhỏ. Tar không nén tránh thêm thời gian nén checkpoint và ảnh. Chưa chạy bước
 gói trên notebook Kaggle thật; test local kiểm đường tải gói, tải file rời và dọn gói khi lỗi.
 
+**Log notebook (01/12/2026).** Các ô Bash của notebook train gọi hàm Python dùng
+`Popen`, đọc và in từng dòng stdout/stderr ngay khi có. Image Kaggle đã kiểm trên CPU
+dùng IPython 7.34.0: `%%bash` gọi `communicate()` rồi mới in toàn bộ đầu ra; phép thử
+hai dòng cách nhau 6 giây xác nhận cả hai chỉ xuất hiện ở cuối ô. Cách mới cho phép xem
+tiến độ mà không giữ toàn bộ log của một lần train trong RAM của Jupyter. Lệnh Bash,
+mã thoát, gói job và quy tắc giữ output khi run lỗi vẫn như cũ; stdout/stderr của Bash
+được ghép thành một luồng theo thứ tự nhận. Không nâng IPython của image để tránh đổi
+môi trường Jupyter do Kaggle quản lý. Phép thử lại trên Kaggle CPU với hàm mới nhận hai dòng
+log cách nhau đúng 6 giây. Chưa xác nhận hồi quy train GPU với cách ghi log mới.
+
 ### 2.9 Môi trường
 
 **Bổ sung kiểm tra local 30/11/2026 — context NuRec.** `train.nurec` 0.3.0 ghi whitelist
