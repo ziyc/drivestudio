@@ -1,14 +1,17 @@
-| Thuật ngữ | Nghĩa trong báo cáo | Ví dụ |
-|---|---|---|
-| Method (approach) | Một cách dựng cảnh có code riêng. Trong tool drive2sim, mỗi method là một approach. | OmniRe, Street GS, PVG, DeformableGS, Instant NuRec, MCGS-SLAM |
-| Cấu hình | Một method cộng các lựa chọn bên trong nó: renderer, luật densify, kỹ thuật tăng tốc. Mỗi run chạy đúng một cấu hình. | OmniRe + 3DGUT + FastGS + Faster-GS |
-| Renderer | Cách vẽ Gaussian ra ảnh. 3DGS chỉ vẽ được camera pinhole; 3DGUT và 3DGEER vẽ được cả camera fisheye. | 3DGS, 3DGUT, 3DGEER |
-| Luật densify | Cách thêm và bớt Gaussian trong lúc train. | gốc, MCMC, FastGS |
-| Dựng từng cảnh (per-scene optimization) | Tối ưu một mô hình riêng cho mỗi cảnh, thường mất vài giờ GPU. | OmniRe, Street GS |
-| Dựng tức thì (feed-forward) | Mạng đã train sẵn dựng cảnh mới trong vài giây, không tối ưu lại cho từng cảnh. | Instant NuRec |
-| Track benchmark A, B, C | Ba bảng xếp hạng riêng của benchmark. A: dựng từng cảnh trên đoạn ngắn (khoảng 200 khung). B: quãng đường dài từ 1 km. C: dựng tức thì (feed-forward). | Track A có ba ô A-LB, A-L, A-0 |
-| Ô A-LB, A-L, A-0 | Ba ô của track A, chia theo đầu vào: có LiDAR và box 3D (A-LB), chỉ có LiDAR (A-L), không có cả hai (A-0). | |
-| Vùng che fisheye 88° | Khi train và đánh giá, che các pixel có tia sáng lệch khỏi trục quang của camera quá 88°. Góc nhìn còn lại là 2 × 88° = 176°, không phải FOV 88°. | KITTI-360: ống kính nhìn tới 96,1° và 92,5° lệch trục |
-| Pinhole, fisheye | Loại camera: pinhole là camera thường, fisheye là camera góc rất rộng (khoảng 180°). Báo cáo không gọi loại camera là "track". | KITTI-360: 2 pinhole, 2 fisheye |
-| ID theo dõi (track ID) | Mã gắn cho cùng một vật thể qua các khung, để biết box ở hai khung là cùng một xe. | |
-| Mốc M0–M5 | Các mốc của kế hoạch tổng thể dự án (mục 2). | M2: benchmark nhiều method |
+| Thuật ngữ | Nghĩa trong báo cáo |
+|---|---|
+| Phương pháp và cấu hình | Phương pháp là OmniRe, PVG… Cấu hình là phương pháp cộng các lựa chọn như bộ dựng ảnh hoặc kỹ thuật tăng tốc. |
+| Gaussian, PLY | Gaussian là phần tử 3D có vị trí, màu, kích thước và độ đục để biểu diễn cảnh. PLY là tệp lưu các phần tử này, có thể chưa chứa đủ chuyển động của mô hình gốc. |
+| Bộ dựng ảnh (renderer) | Cách tạo ảnh từ mô hình 3D. 3DGS dùng cho camera thường (pinhole); 3DGUT và 3DGEER dùng được cả camera thường và mắt cá (fisheye). |
+| Huấn luyện và đánh giá | Ảnh huấn luyện dùng để tối ưu mô hình. Ảnh giữ lại dùng để kiểm tra chất lượng; nếu muốn đo ảnh chưa thấy thì không đưa chúng vào đầu vào. |
+| Track A, B, C | Ba nhóm xếp hạng riêng: A dựng từng cảnh, B quãng đường dài từ 1 km, C dựng tức thì bằng mạng đã học sẵn (feed-forward). |
+| Ô A-LB, A-L, A-0 | Cách chia theo đầu vào của track A: có LiDAR và hộp bao 3D; chỉ có LiDAR; không có cả hai. |
+| Giới hạn mắt cá 88° | Tính từ hướng nhìn thẳng ra mỗi phía của **từng camera**, giữ góc nhìn tối đa khoảng 176° qua tâm. Có bốn camera thì áp dụng riêng cho từng camera, không chia 176° cho bốn. Phần mép vượt giới hạn không dùng để học và chấm. |
+| Hộp bao, ID theo dõi, vùng che | Hộp bao 3D ghi vị trí và kích thước vật. ID theo dõi nối cùng một vật qua nhiều khung. Vùng che (mask) đánh dấu phần ảnh bị bỏ qua, như thân xe thu dữ liệu. |
+| Đoạn nhỏ (chunk), tối ưu tiếp (refine) | Chia đoạn là dựng riêng các phần của một chuỗi dài. Tối ưu tiếp là học thêm từ một cảnh đã dựng. Gộp điểm của các đoạn chưa có nghĩa đã ghép được cảnh. |
+| PSNR, SSIM, LPIPS | Đo chất lượng ảnh dựng so với ảnh thật. PSNR (dB) và SSIM càng cao càng tốt, LPIPS càng thấp càng tốt. Điểm ảnh cao chưa bảo đảm hình học đúng. |
+| ATE, AbsRel, Chamfer | Đo sai số đường xe đi (ATE, mét), độ sâu tương đối (AbsRel) và khoảng cách giữa hai tập điểm 3D (Chamfer). Cả ba càng thấp càng tốt. LiDAR là cảm biến đo khoảng cách để tạo điểm 3D. |
+| GPU, VRAM, GiB, FPS | GPU xử lý huấn luyện và dựng ảnh; VRAM là bộ nhớ GPU. Bộ nhớ đo được đổi từ MB sang GiB bằng cách chia 1024. FPS là số khung mỗi giây; tốc độ phát video khác tốc độ tính ảnh. |
+| SMPL, FastGS, Faster-GS | SMPL mô hình hóa cơ thể người. FastGS điều chỉnh số Gaussian khi huấn luyện (densify); Faster-GS tăng tốc tính toán. |
+| Mô phỏng vòng kín (closed-loop) | Xe nhận dữ liệu cảm biến, bộ điều khiển quyết định cách lái; chuyển động mới lại thay đổi dữ liệu cảm biến ở bước tiếp theo. |
+| Mốc M0–M5 | Các mốc của lộ trình dự án, được ghi tên và trạng thái ở mục 2 (Vị trí trên lộ trình). |
