@@ -3,7 +3,7 @@
     <python có gsplat> tools/ncore_refine.py scene_nurec.ply train_views.npz --out refined.ply
         [--iters 7000] [--strategy mcmc|none] [--cap-factor 1.5] [--max-side 1408]
         [--means-lr 1e-3] [--ssim-weight 0.2] [--max-gaussians 0] [--gpus 1]
-        [--overlap-m 50] [--seed 0]
+        [--overlap-m 50] [--seed 0] [--extra-views pseudo_views.npz --extra-weight 0.5]
 
 ``train_views.npz`` là file của ``ncore_eval_export.py`` (pose, thông số, ảnh, mask ego của các
 khung train). Gaussian của NuRec là điểm xuất phát: vị trí, hướng, kích thước, độ đục và màu (SH
@@ -31,6 +31,10 @@ và cộng gradient của cả trăm triệu Gaussian qua PCIe chậm hơn bư�
 bước, chia cho các GPU theo số view, nên mỗi view vẫn được thấy chừng ấy lần mà xong nhanh gần
 ``--gpus`` lần. Gaussian bị tỉa trong một đoạn giữ nguyên giá trị gốc (không mất). Chỉ dùng với
 ``--strategy none``.
+
+``--extra-views`` (một GPU): thêm view phụ cùng định dạng (ảnh lệch làn đã qua Fixer, xem
+``ncore_pseudo_views.py``) vào vòng tối ưu, lỗi của chúng nhân ``--extra-weight``. Như view train,
+lỗi chỉ tính ở pixel Gaussian đã phủ, nên Fixer sửa chỗ nhoè chứ không thêm vật mới vào cảnh.
 
 PLY ghi ra cùng cột với PLY gốc (``x y z``, ``rot_*``, ``scale_*``, ``opacity``, ``f_dc_*``...):
 các stage đọc PLY NuRec dùng được ngay. Cột phụ (``nx``, ``road_mask``, ``sky_mask``) giữ của
@@ -144,7 +148,8 @@ def ssim(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
     ).mean()
 
 
-def load_views(path: Path, max_side: int, subset: np.ndarray | None = None) -> list[dict]:
+def load_views(path: Path, max_side: int, subset: np.ndarray | None = None,
+               weight: float = 1.0) -> list[dict]:  # fmt: skip
     with np.load(path, allow_pickle=True) as npz:
         v = {k: npz[k] for k in npz.files}
     views = []
@@ -163,7 +168,7 @@ def load_views(path: Path, max_side: int, subset: np.ndarray | None = None) -> l
             "camera": str(v["camera"][i]), "fisheye": str(v["model"][i]) == "fisheye",
             "viewmat": v["viewmat"][i].astype(np.float32), "K": K,
             "radial": v["radial"][i].astype(np.float32), "image": np.ascontiguousarray(img),
-            "valid": torch.from_numpy(mask == 0), "w": w, "h": h,
+            "valid": torch.from_numpy(mask == 0), "w": w, "h": h, "weight": weight,
         })  # fmt: skip
     return views
 
@@ -236,7 +241,8 @@ def optimize(data: np.ndarray, views: list[dict], a: argparse.Namespace, iters: 
                     )
         return float(np.mean(values)) if values else float("nan")
 
-    probe = rng.choice(len(views), size=min(a.probe_views, len(views)), replace=False).tolist()
+    real = [i for i, view in enumerate(views) if not view.get("pseudo")]  # PSNR train: ảnh thật
+    probe = [real[j] for j in rng.choice(len(real), size=min(a.probe_views, len(real)), replace=False)]
     psnr_before = train_psnr(probe)
     print(f"PSNR train (mẫu {len(probe)} view) trước: {psnr_before:.2f} dB", flush=True)
     torch.cuda.reset_peak_memory_stats()
@@ -256,6 +262,7 @@ def optimize(data: np.ndarray, views: list[dict], a: argparse.Namespace, iters: 
             loss = loss + a.ssim_weight * (
                 1 - ssim(pred.permute(2, 0, 1)[None], gt.permute(2, 0, 1)[None])
             )
+        loss = loss * view.get("weight", 1.0)
         if strategy is not None:
             loss = loss + 0.01 * torch.sigmoid(params["opacities"]).mean()
             loss = loss + 0.01 * torch.exp(params["scales"]).mean()
@@ -509,6 +516,13 @@ def run_single(a: argparse.Namespace, began: float) -> None:
         print(f"tỉa {loaded:,} → {len(data):,} Gaussian (giữ Gaussian đục nhất) cho vừa VRAM",
               flush=True)  # fmt: skip
     views = load_views(Path(a.views), a.max_side)
+    probe_count = len(views)
+    if a.extra_views:
+        extra = load_views(Path(a.extra_views), a.max_side, weight=a.extra_weight)
+        for view in extra:
+            view["pseudo"] = True
+        views += extra
+        print(f"{len(views) - probe_count} view phụ (trọng số {a.extra_weight:g})", flush=True)
     result = optimize(data, views, a, a.iters, np.random.default_rng(a.seed))
     n0, n = result["n0"], result["n"]
     out = data.copy() if n == n0 else np.zeros(n, dtype=data.dtype)
@@ -516,7 +530,8 @@ def run_single(a: argparse.Namespace, began: float) -> None:
     target = Path(a.out)
     write_ply(target, header, out)
     stats = {
-        "iters": a.iters, "strategy": a.strategy, "views": len(views),
+        "iters": a.iters, "strategy": a.strategy, "views": probe_count,
+        "extra_views": len(views) - probe_count,
         "gaussians_loaded": loaded, "gaussians_before": n0, "gaussians_after": int(n),
         "train_psnr_before": round(result["psnr_before"], 3),
         "train_psnr_after": round(result["psnr_after"], 3),
@@ -543,6 +558,8 @@ def main() -> None:
     p.add_argument("--max-gaussians", type=int, default=0, help="tỉa nếu nhiều hơn; 0: theo VRAM")
     p.add_argument("--gpus", type=int, default=1, help="số GPU; 0: mọi GPU còn trống")
     p.add_argument("--overlap-m", type=float, default=50.0, help="ngữ cảnh quanh camera mỗi đoạn")
+    p.add_argument("--extra-views", default="", help="view phụ (ảnh Fixer), chỉ với một GPU")
+    p.add_argument("--extra-weight", type=float, default=0.5, help="trọng số lỗi của view phụ")
     p.add_argument("--probe-views", type=int, default=PROBE_VIEWS, help=argparse.SUPPRESS)
     p.add_argument("--worker", help=argparse.SUPPRESS)  # tiến trình con của --gpus
     a = p.parse_args()
@@ -553,6 +570,8 @@ def main() -> None:
         return
     gpus = free_gpus(a.gpus) if a.gpus != 1 else []
     if len(gpus) > 1:
+        if a.extra_views:
+            raise SystemExit("--extra-views chỉ dùng với một GPU")
         if a.strategy != "none":
             raise SystemExit("--gpus > 1 chỉ dùng với --strategy none")
         run_sharded(a, gpus, began)

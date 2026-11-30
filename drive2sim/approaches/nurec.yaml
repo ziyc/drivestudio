@@ -84,6 +84,17 @@ options:
       PLY quá lớn cho một GPU (Không giới hạn số Gaussian với clip dài): không phải tỉa, và xong
       nhanh gần bằng số GPU lần. Một GPU thì PLY quá lớn bị tỉa bớt Gaussian gần trong suốt.
     labels: ["1 GPU", "Mọi GPU trống"]
+  fixer:
+    choices: [false, true]
+    default: false
+    group: detail
+    label: "Fixer (thử nghiệm)"
+    help: >-
+      Sau khi tối ưu tiếp: render góc lệch làn ±1,5 m cứ 25 khung một lần, cho Fixer của NVIDIA
+      (diffusion một bước) vá các ảnh đó, rồi tối ưu thêm 10 nghìn bước trên ảnh train cộng ảnh
+      vá. Cần cài riêng (envs/install_fixer.sh, ~5,5 GB) và chỉ chạy trên 1 GPU. Fixer có thể vẽ
+      sai nội dung (xoá xe, vẽ lại mặt đường), nên so cả hai cách trước khi dùng.
+    labels: ["Tắt", "Bật"]
   include_dynamic:
     choices: [false, true]
     default: false
@@ -118,6 +129,7 @@ stages:
     params:
       iters: "${options.refine_iters}"
       gpus: "${options.refine_gpus}"
+      fixer: "${options.fixer}"
   - {stage: eval.ncore}
   - {stage: export.nurec_ply}
   - {stage: render.nurec_video}

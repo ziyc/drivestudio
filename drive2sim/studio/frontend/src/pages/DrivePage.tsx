@@ -1,6 +1,7 @@
 // Lái thử: lái tay xe ego trong CARLA (vật lý, bản đồ dựng theo đoạn đường) và nhìn bằng ảnh Gaussian
-// của run NuRec. Studio bật phiên ở nền (POST /api/runs/{id}/drive): CARLA nếu chưa chạy, server render
-// PLY mới nhất của run, vòng lái. Trang gửi lệnh lái 20 lần/giây theo phím đang giữ
+// của run (NuRec, hoặc approach có Renderer L2 như OmniRe, Street GS). Studio bật phiên ở nền
+// (POST /api/runs/{id}/drive): CARLA nếu chưa chạy, server render (PLY mới nhất của run NuRec, hoặc
+// chính run qua Renderer), vòng lái. Trang gửi lệnh lái 20 lần/giây theo phím đang giữ
 // (POST /api/drive/control) và tải ảnh mới nhất liên tục (GET /api/drive/frame/{gaussian,carla}).
 // Hai ảnh cạnh nhau: bên trái là ảnh Gaussian từ camera của xe, bên phải là thế giới 3D của chính CARLA
 // (camera đặt sau xe) để thấy xe đang ở đâu so với con đường.

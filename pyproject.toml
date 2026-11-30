@@ -46,6 +46,7 @@ target-version = "py39"
 # Fisheye Fusion Lab.
 extend-exclude = [
     "drive2sim/recon", "third_party", "drive2sim/kaggle/templates", "drive2sim/external/nurec/tools",
+    "drive2sim/external/fixer/te_shim",
 ]
 
 [tool.ruff.lint]
