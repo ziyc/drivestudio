@@ -11,6 +11,12 @@ tương phản thấp hơn ảnh thật nhiều). Stage này lấy ``scene_nurec
    mọi GPU còn trống) chia clip theo quãng đường cho các GPU, mỗi GPU tối ưu một đoạn: PLY quá
    lớn cho một GPU không phải tỉa, và xong nhanh gần ``gpus`` lần.
 
+3. ``fixer: true`` (mặc định tắt): sau bước 2, ``ncore_pseudo_views.py`` render góc lệch làn
+   (``fixer_shifts_m`` mét sang ngang, cứ ``fixer_every`` khung một lần) từ PLY vừa tối ưu, Fixer
+   (venv riêng, ``drive2sim.external.fixer``) vá các ảnh đó, rồi tối ưu thêm ``fixer_iters`` bước
+   trên ảnh train cộng ảnh đã vá (lỗi của ảnh vá nhân ``fixer_weight``). Như Difix3D+ (mục
+   "progressive 3D update"); chỉ dùng một GPU. Xem docs/methods/fixer.md.
+
 Kết quả ``scene_nurec.ply`` cùng định dạng với PLY của ``train.nurec`` nên ``eval.ncore``,
 ``export.nurec_ply``, ``render.nurec_video``, ``render.carla`` đứng sau dùng luôn (đầu vào
 ``model`` nhận stage gần nhất phía trước). ``train_stats.json`` cộng thời gian tối ưu vào thời gian
@@ -22,14 +28,15 @@ File này chứa ``RefineParams``, ``train_indices``, ``refine_command`` và ``T
 import json
 import shutil
 import sys
+import time
 from pathlib import Path
-from typing import ClassVar, Literal
+from typing import ClassVar, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from drive2sim.engine.registry import register_stage
 from drive2sim.engine.stage import Stage, StageContext
-from drive2sim.external import nurec
+from drive2sim.external import fixer, nurec
 from drive2sim.stages.commands import LOG_FILE, run_logged
 from drive2sim.stages.eval.ncore import clip_test_indices, clip_test_views
 from drive2sim.stages.prep.ncore import CLIP_FILE
@@ -37,6 +44,9 @@ from drive2sim.stages.train.nurec import MERGED_PLY, STATS_FILE
 
 VIEWS_FILE = "train_views.npz"
 REFINE_FILE = "refine.json"
+REFINE_BASE_FILE = "refine_base.json"
+PSEUDO_DIR = "fixer_views"
+FIXER_FILE = "fixer.json"
 
 
 class RefineParams(BaseModel):
@@ -56,6 +66,12 @@ class RefineParams(BaseModel):
             GPU còn trống. Chỉ dùng với ``strategy: none``.
         overlap_m: Với nhiều GPU: Gaussian của đoạn khác trong chừng này mét quanh camera của một
             đoạn được đưa vào làm ngữ cảnh khi tối ưu đoạn đó.
+        fixer: Bật vòng Fixer sau khi tối ưu (cần ``envs/install_fixer.sh``).
+        fixer_iters: Số bước tối ưu thêm trên ảnh train cộng ảnh Fixer.
+        fixer_every: Cứ chừng này khung lấy một khung làm góc lệch làn (10 Hz: 25 khung là
+            2,5 giây).
+        fixer_shifts_m: Các khoảng dời ngang (mét, âm là sang trái) của góc lệch làn.
+        fixer_weight: Trọng số lỗi của ảnh Fixer so với ảnh train thật.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -69,6 +85,11 @@ class RefineParams(BaseModel):
     max_gaussians: int = Field(default=0, ge=0, le=500_000_000)
     gpus: int = Field(default=1, ge=0, le=16)
     overlap_m: float = Field(default=50.0, ge=0, le=1000)
+    fixer: bool = False
+    fixer_iters: int = Field(default=10000, ge=1, le=200000)
+    fixer_every: int = Field(default=25, ge=1, le=1000)
+    fixer_shifts_m: list[float] = Field(default=[-1.5, 1.5], min_length=1, max_length=8)
+    fixer_weight: float = Field(default=0.5, gt=0, le=1)
 
 
 def train_indices(clip: dict, test_frames: list[int]) -> list[int]:
@@ -82,8 +103,22 @@ def train_indices(clip: dict, test_frames: list[int]) -> list[int]:
     return [i for i in range(len(clip["frame_ids"])) if i not in test]
 
 
-def refine_command(params: RefineParams, ply: Path, views: Path, out: Path) -> list[str]:
-    """Câu lệnh ``ncore_refine.py`` (môi trường chính, cần gsplat)."""
+def refine_command(
+    params: RefineParams, ply: Path, views: Path, out: Path, extra_views: Optional[Path] = None
+) -> list[str]:
+    """Câu lệnh ``ncore_refine.py`` (môi trường chính, cần gsplat).
+
+    Với ``extra_views`` (vòng Fixer): ``fixer_iters`` bước trên một GPU, thêm ảnh Fixer.
+    """
+    if extra_views is not None:
+        return [
+            sys.executable, "-u", str(nurec.TOOLS_DIR / "ncore_refine.py"), str(ply), str(views),
+            "--out", str(out), "--iters", str(params.fixer_iters), "--strategy", "none",
+            "--max-side", str(params.max_side), "--means-lr", str(params.means_lr),
+            "--ssim-weight", str(params.ssim_weight), "--max-gaussians", str(params.max_gaussians),
+            "--gpus", "1", "--extra-views", str(extra_views),
+            "--extra-weight", str(params.fixer_weight),
+        ]  # fmt: skip
     return [
         sys.executable, "-u", str(nurec.TOOLS_DIR / "ncore_refine.py"), str(ply), str(views),
         "--out", str(out), "--iters", str(params.iters), "--strategy", params.strategy,
@@ -100,7 +135,7 @@ class TrainNurecRefineStage(Stage):
 
     # 0.2.0 (lọc cặp khung–camera train) và 0.3.0 (refine nhiều GPU) tách nhánh từ 0.1.0; bản
     # gộp cả hai là hành vi mới.
-    version: ClassVar[str] = "0.4.0"
+    version: ClassVar[str] = "0.5.0"
     cacheable: ClassVar[bool] = False
     uses_lidar: ClassVar[bool] = False
     inputs: ClassVar[dict[str, str]] = {"model": "model", "clip": "ncore_clip", "split": "split"}
@@ -179,9 +214,17 @@ class TrainNurecRefineStage(Stage):
                 log,
                 should_stop=ctx.should_stop,
             )
+            fixer_stats = self._fixer_round(ctx, params, views, log) if params.fixer else None
         finally:
             views.unlink(missing_ok=True)  # ảnh mọi khung train: hàng chục GB, đã có trong cảnh
         refine = json.loads((out / REFINE_FILE).read_text(encoding="utf-8"))
+        if fixer_stats is not None:
+            refine["fixer"] = fixer_stats
+            refine["refine_time_s"] = round(refine["refine_time_s"] + fixer_stats["time_s"], 1)
+            refine["peak_vram_mb"] = max(
+                int(refine.get("peak_vram_mb", 0)), fixer_stats["refine"]["peak_vram_mb"]
+            )
+            (out / REFINE_FILE).write_text(json.dumps(refine, indent=2) + "\n")
         ctx.report_peak_vram(int(refine.get("peak_vram_mb", 0)))
         stats.update(
             {
@@ -195,3 +238,69 @@ class TrainNurecRefineStage(Stage):
         )
         (out / STATS_FILE).write_text(json.dumps(stats, indent=2) + "\n")
         return {"model": out}
+
+    def _fixer_round(
+        self, ctx: StageContext, params: RefineParams, views: Path, log: Path
+    ) -> dict:
+        """Vòng Fixer: render góc lệch làn, vá bằng Fixer, tối ưu thêm trên ảnh train + ảnh vá.
+
+        Ghi đè ``scene_nurec.ply``; ``refine.json`` giữ thống kê của lần tối ưu đầu, thống kê
+        của vòng thêm nằm trong ``fixer.json``. Ảnh render và ảnh vá (``fixer_views/``) giữ lại
+        để xem.
+
+        Returns:
+            Thống kê của vòng: số ảnh, thời gian từng bước, ``refine.json`` của vòng thêm.
+        """
+        out = ctx.output_dir
+        began = time.perf_counter()
+        pseudo = out / PSEUDO_DIR
+        tools = nurec.TOOLS_DIR / "ncore_pseudo_views.py"
+        shifts = ",".join(f"{shift:g}" for shift in params.fixer_shifts_m)
+        ctx.progress(0.6, f"Fixer: render góc lệch {shifts} m, mỗi {params.fixer_every} khung")
+        run_logged(
+            [
+                sys.executable, "-u", str(tools), "render", str(out / MERGED_PLY), str(views),
+                "--out-dir", str(pseudo / "render"), "--every", str(params.fixer_every),
+                f"--shifts={shifts}", "--max-side", str(params.max_side),
+            ],
+            log,
+            should_stop=ctx.should_stop,
+        )  # fmt: skip
+        rendered = time.perf_counter()
+        ctx.progress(0.7, "Fixer: vá ảnh")
+        run_logged(
+            fixer.fixer_command(pseudo / "render", pseudo / "fixed"),
+            log,
+            should_stop=ctx.should_stop,
+        )
+        fixed = time.perf_counter()
+        extra = pseudo / "pseudo_views.npz"
+        run_logged(
+            [
+                sys.executable, "-u", str(tools), "pack", str(pseudo / "render"),
+                "--fixed", str(pseudo / "fixed"), "--out", str(extra),
+            ],
+            log,
+            should_stop=ctx.should_stop,
+        )  # fmt: skip
+        (out / REFINE_FILE).replace(out / REFINE_BASE_FILE)
+        ctx.progress(0.75, f"Fixer: tối ưu thêm {params.fixer_iters} bước")
+        try:
+            run_logged(
+                refine_command(params, out / MERGED_PLY, views, out / MERGED_PLY, extra),
+                log,
+                should_stop=ctx.should_stop,
+            )
+        finally:
+            extra.unlink(missing_ok=True)  # ảnh vá đã có dạng PNG trong fixed/
+        round_stats = json.loads((out / REFINE_FILE).read_text(encoding="utf-8"))
+        (out / REFINE_BASE_FILE).replace(out / REFINE_FILE)
+        info = json.loads((pseudo / "render" / "pseudo.json").read_text(encoding="utf-8"))
+        stats = {
+            "views": info["views"], "frames": len(info["frames"]), "shifts_m": info["shifts_m"],
+            "iters": params.fixer_iters, "weight": params.fixer_weight,
+            "render_s": round(rendered - began, 1), "fix_s": round(fixed - rendered, 1),
+            "time_s": round(time.perf_counter() - began, 1), "refine": round_stats,
+        }  # fmt: skip
+        (out / FIXER_FILE).write_text(json.dumps(stats, indent=2) + "\n")
+        return stats

@@ -91,6 +91,13 @@ def main():
     p.add_argument("--out", required=True)
     p.add_argument("--max-side", type=int, default=1408, help="downscale views whose long side is larger")
     p.add_argument("--views-json", default="", help="drive2sim: score like eval.standard (see module doc)")
+    p.add_argument("--save-renders", default="", help="drive2sim: also write each scored render as PNG here")
+    p.add_argument("--renders-from", default="",
+                   help="drive2sim: score PNGs from this folder (same names as --save-renders) instead of "
+                        "the raw render, e.g. renders cleaned by Fixer; alpha still comes from the render")
+    p.add_argument("--fill-holes-only", action="store_true",
+                   help="drive2sim: with --renders-from, take the PNG only where the render is not opaque "
+                        "(rgb = alpha * render + (1 - alpha) * png), so observed pixels are kept")
     a = p.parse_args()
     plan = json.loads(Path(a.views_json).read_text()) if a.views_json else None
     if plan is not None:
@@ -152,6 +159,18 @@ def main():
             )
         rgb = rgb[0].clamp(0, 1).cpu().numpy()
         alpha = alpha[0, ..., 0].cpu().numpy()
+        name = f"{i:04d}_{cam}.png"
+        if a.save_renders:
+            Path(a.save_renders).mkdir(parents=True, exist_ok=True)
+            cv2.imwrite(str(Path(a.save_renders) / name), cv2.cvtColor(np.round(rgb * 255).astype(np.uint8), cv2.COLOR_RGB2BGR))
+        if a.renders_from:
+            fixed = cv2.imread(str(Path(a.renders_from) / name), cv2.IMREAD_COLOR)
+            if fixed is None:
+                raise SystemExit(f"missing {name} in {a.renders_from}")
+            fixed = cv2.cvtColor(cv2.resize(fixed, (w, h), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2RGB).astype(np.float32) / 255
+            if a.fill_holes_only:
+                fixed = alpha[..., None] * rgb + (1 - alpha[..., None]) * fixed
+            rgb = fixed
         gt = img.astype(np.float32) / 255
         valid = (~mask) & (alpha > 0.9)
         if plan is not None:

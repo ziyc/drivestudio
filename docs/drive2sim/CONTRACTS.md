@@ -1286,6 +1286,7 @@ Cảnh ảo được dựng lại ở `<workdir>/.runtime/<run_id>/scene_view/00
 `prep.ncore` tạo bản mask hiệu lực ở thư mục output của stage rồi truyền `--ego-masks` cho
 converter. `train.nurec_refine` ghi `train_views.json` (sensor → chỉ số khung clip → tên mask)
 và truyền `--views-json` cho exporter để giữ đúng từng cặp train, kể cả split trộn camera.
+Với `fixer: true` (mặc định tắt), stage ghi thêm `fixer.json` và thư mục `fixer_views/` (`render/`, `fixed/`: ảnh góc lệch làn trước và sau Fixer, `render/views.npz`, `render/pseudo.json`); `refine.json` có mục `fixer`. Xem docs/methods/fixer.md.
 
 Trạng thái editor thêm `draft_coverage` và `revision` (SHA-256) cho mỗi camera. Route mutation
 nhận query `revision` không bắt buộc cho client cũ; revision khác hiện tại trả HTTP 409 theo
