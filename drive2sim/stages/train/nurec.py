@@ -23,6 +23,7 @@ import math
 import os
 import shutil
 import time
+from collections.abc import Iterable
 from pathlib import Path
 from typing import ClassVar, Literal, Optional
 
@@ -48,6 +49,7 @@ PREDICT_TOOL = "nurec_predict.py"
 FRAME_RATE_HZ = 10.0  # chỉ số khung KITTI-360 đếm ở 10 Hz (ROSA lấy mỗi 5 khung)
 MAX_CHUNKS = 64  # clip KITTI-360 dài nhất (~8 phút ở 2 Hz) cần khoảng 55 đoạn
 STATS_FILE = "train_stats.json"
+CONTEXT_FRAMES_FILE = "context_frames.json"
 RAW_DIR = "nurec"
 UNLIMITED = 0  # n_gaussians = 0: không giới hạn (bỏ voxel hoá)
 NO_VOXELIZE = "--no-voxelize"  # cờ của tools/nurec_predict.py
@@ -168,6 +170,45 @@ def build_command(
     return command
 
 
+def context_frame_timestamps(
+    clip_frame_ids: list[int],
+    scene_frame_ids: list[int],
+    train_pairs: Iterable[tuple[int, str]],
+    sensors: dict[str, str],
+) -> dict[str, list[int]]:
+    """Đổi các cặp ảnh train thành timestamp context cho bộ lấy mẫu NuRec.
+
+    Converter đặt mốc thời gian ở khung gốc đầu tiên của clip, với nhịp KITTI-360 10 Hz.
+    Giữ mốc này để ảnh, pose và kết quả đánh giá cùng hệ thời gian; chỉ giới hạn ảnh context.
+
+    Args:
+        clip_frame_ids: Số hiệu khung gốc thực sự có trong clip NCore.
+        scene_frame_ids: Số hiệu khung gốc, theo thứ tự khung của toàn cảnh chuẩn.
+        train_pairs: Các cặp chỉ số khung cảnh và camera thuộc ``split.train``.
+        sensors: Camera context được chọn và tên sensor tương ứng trong NCore.
+
+    Returns:
+        Timestamp micro giây được phép chọn cho từng sensor, theo thứ tự tăng dần.
+
+    Raises:
+        ValueError: Nếu clip rỗng hoặc một sensor context không còn ảnh train trong clip.
+    """
+    if not clip_frame_ids:
+        raise ValueError("clip NuRec không có khung để chọn context")
+    available = set(clip_frame_ids)
+    origin = clip_frame_ids[0]
+    selected: dict[str, set[int]] = {sensor: set() for sensor in sensors.values()}
+    for frame, camera in train_pairs:
+        if camera not in sensors:
+            continue
+        raw_frame = scene_frame_ids[frame]
+        if raw_frame in available:
+            selected[sensors[camera]].add(round((raw_frame - origin) * 1_000_000 / FRAME_RATE_HZ))
+    if any(not frames for frames in selected.values()):
+        raise ValueError("camera context NuRec không có ảnh train trong clip; kiểm tra split")
+    return {sensor: sorted(frames) for sensor, frames in selected.items()}
+
+
 def nurec_env(checkpoint: Path) -> dict[str, str]:
     """Biến môi trường cho ``run_inference.py`` (như Fisheye Fusion Lab).
 
@@ -248,7 +289,7 @@ def _vertex_count(ply: Path) -> int:
 class TrainNurecStage(Stage):
     """Dựng cảnh từ clip NCore bằng Instant NuRec."""
 
-    version: ClassVar[str] = "0.2.0"
+    version: ClassVar[str] = "0.3.0"
     cacheable: ClassVar[bool] = False
     uses_lidar: ClassVar[bool] = False
     inputs: ClassVar[dict[str, str]] = {"clip": "ncore_clip"}
@@ -269,11 +310,20 @@ class TrainNurecStage(Stage):
     ) -> dict[str, Path]:
         """Chạy Instant NuRec, chép PLY đã ghép thành ``scene_nurec.ply``.
 
+        Context chỉ dùng các cặp ảnh train có mặt trong clip, còn clip đầy đủ vẫn dành
+        cho đánh giá. Timestamp được lưu trong thư mục model để có thể kiểm tra đầu vào.
+
+        Args:
+            ctx: Ngữ cảnh chứa cảnh chuẩn, split và thư mục ghi kết quả của stage.
+            inputs: Artifact ``clip`` do ``prep.ncore`` tạo.
+            params: Tham số mô hình NuRec và cách ghép Gaussian.
+
         Returns:
             ``{"model": <thư mục stage>}``.
 
         Raises:
             RuntimeError: Thiếu checkpoint hoặc NuRec không ghi PLY.
+            ValueError: Camera context không có ảnh train hợp lệ trong clip.
         """
         assert isinstance(params, TrainNurecParams)
         checkpoint = nurec.checkpoint_path(params.model)
@@ -288,6 +338,17 @@ class TrainNurecStage(Stage):
             {c: s for c, s in record["sensors"].items() if c not in ctx.split.test_only_cameras},
             params.model,
         )
+        scene_frame_ids = [
+            int(line) for line in (ctx.scene.root / "frame_ids.txt").read_text().split()
+        ]
+        allowed_frames = context_frame_timestamps(
+            record["frame_ids"],
+            scene_frame_ids,
+            ctx.split.train,
+            {camera: sensor for camera, sensor in record["sensors"].items() if sensor in cameras},
+        )
+        context_path = ctx.output_dir / CONTEXT_FRAMES_FILE
+        context_path.write_text(json.dumps(allowed_frames, indent=2) + "\n", encoding="utf-8")
         chunks = chunks_for(params, record["frame_ids"])
         params = params.model_copy(update={"max_chunks": chunks})
         raw_dir = ctx.output_dir / RAW_DIR
@@ -295,8 +356,10 @@ class TrainNurecStage(Stage):
         raw_dir.mkdir(parents=True, exist_ok=True)
         ctx.progress(0.0, f"Instant NuRec {params.model}, {chunks} đoạn")
         began = time.monotonic()
+        command = build_command(params, clip, raw_dir, cameras)
+        command += ["--context-frames", str(context_path.resolve())]
         run_logged(
-            build_command(params, clip, raw_dir, cameras),
+            command,
             ctx.output_dir / LOG_FILE,
             cwd=nurec.nurec_dir(),
             should_stop=ctx.should_stop,
@@ -318,6 +381,9 @@ class TrainNurecStage(Stage):
             "num_iters": 0,
             "model": params.model,
             "context_cameras": cameras,
+            "context_frames_per_camera": {
+                sensor: len(frames) for sensor, frames in allowed_frames.items()
+            },
             "max_chunks": chunks,
             "parts": len(parts) or 1,
             "source_ply": str(source.relative_to(ctx.output_dir)),

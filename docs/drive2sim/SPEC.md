@@ -271,7 +271,9 @@ Bước đánh giá PLY bổ sung phải giữ khả năng mở báo cáo chính
 - `test_only_cameras` không vào context NuRec hoặc refinement. Refinement chỉ dùng các cặp
   `split.train`; điểm test của camera có train vào `overall`, camera chỉ test vào `shifted`,
   kể cả PSNR/LPIPS khớp màu. Nếu `image_00` chỉ test thì approach báo lý do không chạy được.
-  NuRec vẫn dùng khung test theo thời gian của camera context trong lượt suy luận ban đầu.
+  Từ `train.nurec` 0.3.0, context suy luận cũng chỉ được chọn từ `split.train`: giữ clip đầy đủ
+  cho đánh giá, nhưng lọc timestamp trước khi tìm ảnh context gần nhất. Không còn ảnh train
+  cho camera context thì báo lỗi; kết quả cũ chưa được dựng lại theo quy tắc này.
 - Protocol `0.6` chuẩn hoá phần ngoài mask ngay trong scorer chung. Benchmark không xếp hạng
   chung NuRec protocol `0.5` cũ với scorer chung; kết quả lịch sử không bị sửa.
 - Chuyển camera trong editor rồi quay lại vẫn hiện bản nháp đang có. Bỏ nháp xoá file nháp

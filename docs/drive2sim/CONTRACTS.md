@@ -1272,6 +1272,17 @@ Run cũ thiếu digest dùng cảnh hiện tại, giữ khả năng đọc dữ 
 Mask hiệu lực ưu tiên file cảnh, xác nhận `none`, rồi asset mặc định. Mask cảm biến theo khung
 vẫn được giữ. NuRec rectify mask theo ảnh; MCGS khử méo ảnh pinhole và mask theo cùng K.
 Camera `test_only_cameras` không vào context hoặc refinement của NuRec; metric ghi ở `shifted`.
+
+Từ `train.nurec` 0.3.0, stage ghi `context_frames.json` trong thư mục model: ánh xạ tên sensor
+NCore sang danh sách timestamp micro giây được phép lấy làm context. Danh sách là giao của
+`split.train` với các khung thực có trong clip; mốc 0 vẫn là khung gốc đầu tiên của clip,
+nhịp 10 Hz theo converter KITTI-360. Wrapper nội bộ `nurec_predict.py` nhận
+`--context-frames <file>` và bỏ cờ này trước khi gọi CLI NuRec. Bộ lấy mẫu tìm ảnh gần nhất
+trong danh sách cho phép rồi đổi chỉ số về clip đầy đủ; camera không có ảnh train thì báo
+lỗi, không dùng ảnh test thay thế. `train_stats.json` có thêm `context_frames_per_camera`.
+Clip của `prep.ncore` và dữ liệu đánh giá giữ nguyên. Đây là thay đổi chọn đầu vào suy luận,
+không biến các kết quả lịch sử thành kết quả đã loại ảnh test; cần chạy lại trên máy đủ VRAM.
+
 Protocol chung mới `0.6` chuẩn hoá pixel ngoài mask trong hàm metric dùng chung. NuRec protocol
 `0.5` được phân biệt khi benchmark đọc run lịch sử; kết quả cũ giữ nguyên.
 

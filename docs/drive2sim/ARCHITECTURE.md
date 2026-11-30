@@ -281,6 +281,16 @@ gói trên notebook Kaggle thật; test local kiểm đường tải gói, tải
 
 ### 2.9 Môi trường
 
+**Bổ sung kiểm tra local 30/11/2026 — context NuRec.** `train.nurec` 0.3.0 ghi whitelist
+timestamp theo `split.train` vào `context_frames.json`. Wrapper `external/nurec/tools/nurec_predict.py`
+lọc tập timestamp đầu vào của hai sampler trong revision đã chốt, rồi ánh xạ chỉ số được chọn
+về clip gốc. Clip NCore đầy đủ vẫn dùng cho đánh giá; không sao chép ảnh hoặc đổi pose, thời gian.
+Lý do: chỉ bỏ camera dành riêng cho test chưa ngăn ảnh test theo thời gian lọt vào context.
+Ưu điểm là loại rò rỉ mà không nhân đôi dữ liệu; nhược điểm là wrapper phụ thuộc interface
+sampler của revision đã chốt, nên cần kiểm lại khi nâng NuRec. Đã kiểm hai sampler bằng CPU
+và test hồi quy; chưa chạy suy luận NuRec đầy đủ vì laptop không có môi trường, trọng số và
+VRAM phù hợp. Các số cũ vẫn mang giới hạn đầu vào cũ.
+
 **Khái niệm.** Một conda env hoặc venv chứa đúng phiên bản Python, PyTorch, CUDA và thư viện.
 
 **Quyết định.**
@@ -953,7 +963,7 @@ KITTI-360 và PHENIKAA đã dùng chung `StandardPixelSource`; có ánh xạ tê
 | Studio: nút cài môi trường chính trên máy chạy Studio (`engine/env_install.py`, route `/api/environment/install`, ô môi trường ở trang tạo run) | Xong trong code; test với script cài giả chạy thật (bước, log, cài tiếp, dừng nhóm tiến trình); chưa cài thật hết 8 bước qua Studio | |
 | Studio: trợ lý hỏi đáp (`studio/api/assistant.py`, route `/api/assistant`, ngăn Trợ lý; Anthropic qua SDK, OpenAI, Gemini, OpenRouter, endpoint tự đặt; đề xuất cấu hình mở trang tạo run) | Xong trong code; test với nhà cung cấp giả (cả gói `anthropic` giả); chưa gọi nhà cung cấp thật | |
 | Studio: thời gian còn lại của stage đang chạy (`frontend/src/eta.ts`: từ sự kiện `progress`, còn lại = đã chạy × (1 − f) / (f − f0) tính từ lần báo đầu của stage; hiện ở ngăn Hoạt động và đường stage của trang run) và của việc nền có `progress` (tải từ Drive) | Xong trong code; kiểm công thức bằng script; chưa xem trên run train thật | |
-| Approach Instant NuRec (`approaches/nurec.yaml`, `external/nurec/`, stage `prep.ncore`, `train.nurec`, `eval.ncore`, `export.nurec_ply`, `render.nurec_video`; môi trường `nurec` cài bằng `envs/install_nurec.sh` hoặc nút trên Studio; notebook Colab, Kaggle) | Chạy thật trên máy lab với KITTI-360 `drive_0005` (120 khung, 4 camera): xem `docs/methods/nurec.md`. Chỉ có đường KITTI-360; `pq-front` chưa chọn được | |
+| Approach Instant NuRec (`approaches/nurec.yaml`, `external/nurec/`, stage `prep.ncore`, `train.nurec`, `eval.ncore`, `export.nurec_ply`, `render.nurec_video`; môi trường `nurec` cài bằng `envs/install_nurec.sh` hoặc nút trên Studio; notebook Colab, Kaggle) | Chạy thật trên máy lab với KITTI-360 `drive_0005` (120 khung, 4 camera): xem `docs/methods/nurec.md`. Chỉ có đường KITTI-360; `pq-front` chưa chọn được  Bổ sung 30/11: train.nurec 0.3.0 giới hạn context theo split.train; đã kiểm sampler CPU, chưa dựng lại NuRec đầy đủ.| |
 | Approach PVG, DeformableGS (`approaches/pvg.yaml`, `deformablegs.yaml`: mặc định là config DriveStudio có sẵn, 3DGS, CamPose; từ 26/11/2026 thêm renderer 3DGUT, 3DGEER (vẽ được mắt cá, tắt CamPose), CamPose tắt được, Faster-GS, và FastGS chỉ cho DeformableGS vì PVG refine theo cách riêng không áp mask của FastGS; `ut_densify=screen` chỉ cho OmniRe, Street GS vì trainer của nó là MultiTrainer; không cần box 3D, mask không có vật động) và lựa chọn OmniRe nhiều camera (`extended_cam`, `omnire_extended_cam.yaml`). `train.drivestudio` tự tắt `data.pixel_source.load_dynamic_mask`, `load_objects` khi cảnh không có mask vật động, box; `export_preview.py` bỏ node RigidNodes rỗng | PVG chạy thật (thử nhanh) trên KITTI-360 không box: đủ năm stage, PSNR 13,8 (`docs/methods/nurec.md`). DeformableGS, OmniRe nhiều camera chưa chạy thật. Các biến thể 3DGUT, 3DGEER, FastGS, Faster-GS của PVG, DeformableGS mới kiểm `approach check` và test config, chưa chạy thật | |
 | Approach BezierGS (`approaches/beziergs.yaml`, method `beziergs` của `train.drivestudio`, `configs/methods/beziergs.yaml`): node `BezierNodes` (`recon/models/nodes/bezier.py`, toán ở `bezier_math.py`) thay `RigidNodes`, `BezierTrainer` (`recon/trainers/bezier.py`) thêm lần vẽ vật động, bản đồ vận tốc và ba loss; chỉ 3DGS, không CamPose, cần box 3D và mask động (`docs/methods/beziergs.md`) | Xong trong code; test CPU (với `pytorch3d`, `gsplat` giả); đã chạy 30k iteration trên Kaggle T4 với Waymo 017: PSNR 27,2–27,8 so với 29,9 của BezierGS gốc; StreetGS cùng cảnh, cùng quy trình đạt 27,4, nên khoảng cách nằm ở phần chung với framework, chưa rõ nguyên nhân; thử biến thể `fastgs` (`beziergs_fastgs.yaml`): ít hơn 7 lần Gaussian, PSNR gần như giữ nguyên; `make test-gpu` chưa chạy | |
 | Studio: trang Thư viện (`engine/libraries.py`, route `/api/libraries`): môi trường chính, Instant NuRec, renderer CUDA, NCore, công cụ dựng người, SegFormer, SDK 7 dataset, uv, Colab CLI, Anthropic SDK, Node.js; trạng thái và nút cài qua `InstallFlow` (`start_command` cho lệnh pip, tải weight, `uv tool`) | Danh mục đọc đúng trạng thái trên máy lab; test với lệnh cài thật (Python) và route; chưa bấm cài SDK nào thật | |
