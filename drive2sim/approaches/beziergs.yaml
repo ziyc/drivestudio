@@ -2,30 +2,83 @@
 # thường, vật động là các nhóm Gaussian đi theo đường Bézier bậc 3. Cần box 3D và mask vật động
 # tinh (prep.masks_segformer với dynamic: true). Định dạng file: CONTRACTS mục 4.1.
 #
-# DriveStudio chỉ có một config cho method này (drive2sim/configs/methods/beziergs.yaml): renderer
-# 3DGS, tắt CamPose (bảng CONFIG_FILES trong drive2sim/stages/train/drivestudio.py).
+# Mỗi tổ hợp mục cấu hình được phép ứng với một file config có sẵn trong drive2sim/configs/methods/
+# (bảng CONFIG_FILES trong drive2sim/stages/train/drivestudio.py); luôn tắt CamPose như BezierGS
+# gốc. 3DGUT và 3DGEER chưa chạy thật với BezierGS (docs/methods/beziergs.md).
 # export.preview ghi vật động BezierNodes như xe cứng: pose mỗi khung khớp từ vị trí Gaussian
 # (drive2sim/recon/tools/bezier_export.py); phần chuyển động không cứng bị mất.
 schema_version: d2s-approach/0.3
 approach_id: beziergs
 name: "BezierGS"
-version: 0.1.0
+version: 0.2.0
 codebase: drivestudio
 level: L1
 dynamics: boxes
 kind: per_scene
 requires:
-  camera_models: [opencv_pinhole]
+  camera_models: [opencv_pinhole, opencv_fisheye, ftheta]   # với ít nhất một renderer
   cuboids: required
   split_strategies: [every_nth_frame]
 
+groups:                           # nhóm mục cấu hình trên Studio, theo thứ tự hiện
+  core:
+    label: "Cách dựng"
+    help: "Cách vẽ Gaussian thành ảnh camera."
+  speedup:
+    label: "Thuật toán phụ trợ"
+    help: "Thuật toán gắn thêm vào quá trình train, ví dụ để giữ ít Gaussian hơn hay train nhanh hơn. Tổ hợp nào chưa có file config thì bị khoá."
+
+options:
+  renderer:
+    choices: [3dgs, 3dgut, 3dgeer]
+    default: 3dgs
+    group: core
+    label: "Renderer"
+    help: "Cách vẽ các Gaussian thành ảnh camera, dùng cho cả ảnh chính, ảnh chỉ vật động và bản đồ vận tốc của BezierGS."
+    camera_models:                # loại camera từng renderer vẽ được (recon/trainers/base.py)
+      - [opencv_pinhole]
+      - [opencv_pinhole, opencv_fisheye, ftheta]
+      - [opencv_pinhole, opencv_fisheye, ftheta]
+    labels: ["3DGS (gốc)", "3DGUT", "3DGEER"]
+    descriptions:
+      - "Cách vẽ gốc của 3D Gaussian Splatting, cho camera pinhole. Đã chạy thật với BezierGS (Waymo 017)."
+      - "Renderer của NVIDIA (3D Gaussian Unscented Transform): vẽ được cho camera có độ méo ống kính lớn. Chưa chạy thật với BezierGS."
+      - "Renderer của Bosch Research (docs/methods/3dgeer.md): chiếu chính xác cho camera góc rộng và mắt cá. Chưa chạy thật với BezierGS."
+  fastgs:
+    choices: [false, true]
+    default: false
+    group: speedup
+    label: "FastGS"
+    help: "Quy tắc thêm và bớt Gaussian theo FastGS (docs/methods/fastgs.md), áp cho cả nền và vật động."
+    labels: ["Tắt", "Bật"]
+    descriptions:
+      - "Dùng quy tắc thêm, bớt Gaussian của DriveStudio."
+      - "Render vài view train, tìm vùng ảnh sai nhiều; chỉ tách hoặc nhân Gaussian góp vào vùng sai đó, và bỏ thêm Gaussian mờ hoặc gây sai. Trên Waymo 017: PSNR gần như giữ nguyên với ít hơn 7 lần Gaussian."
+
+constraints:
+  - when: {renderer: 3dgut}
+    forbid: {fastgs: true}
+    reason: "chưa có config BezierGS cho 3DGUT kèm FastGS"
+
+presets:
+  ut: {renderer: 3dgut}
+  geer: {renderer: 3dgeer}
+  fastgs: {fastgs: true}
+  geer_fastgs: {renderer: 3dgeer, fastgs: true}
+
+preset_help:
+  ut: "Renderer 3DGUT."
+  geer: "Renderer 3DGEER."
+  fastgs: "Quy tắc FastGS trên renderer 3DGS."
+  geer_fastgs: "Renderer 3DGEER kèm quy tắc FastGS."
 stages:
   - {stage: prep.masks_segformer, params: {dynamic: true}}
   - stage: train.drivestudio
     params:
       method: beziergs
-      renderer: 3dgs
+      renderer: "${options.renderer}"
       campose: false
+      fastgs: "${options.fastgs}"
   - {stage: eval.standard}
   - {stage: export.ply_world}
   - {stage: export.preview}
