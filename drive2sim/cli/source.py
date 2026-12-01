@@ -67,6 +67,74 @@ def _suggestion(report: SourceReport) -> str:
     return command
 
 
+_STATUS_LABELS = {
+    "ready": "sẵn sàng",
+    "ready_with_warnings": "chạy được (có cảnh báo)",
+    "blocked": "chưa đủ dữ liệu",
+    "disabled": "tạm tắt",
+}
+
+
+def _format_probe_sections(probe: dict[str, object]) -> list[str]:
+    """Định dạng phần cây thư mục, nhóm file, mục mơ hồ và dự báo method cho ``source inspect``."""
+    lines: list[str] = []
+    tree = probe.get("tree")
+    if isinstance(tree, list) and tree:
+        lines.append("cây thư mục:\n" + "\n".join(f"  {line}" for line in tree))
+    groups = probe.get("groups")
+    if isinstance(groups, list) and groups:
+        rows = [
+            [
+                g.get("role", ""),
+                g.get("path", ""),
+                g.get("count", 0),
+                "hợp lệ" if g.get("valid") else "lỗi",
+                g.get("detail", ""),
+            ]
+            for g in groups
+            if isinstance(g, dict)
+        ]
+        if rows:
+            lines.append(
+                format_table(["nhóm", "vị trí", "số file", "trạng thái", "chi tiết"], rows)
+            )
+    ambiguities = probe.get("ambiguities")
+    if isinstance(ambiguities, list) and ambiguities:
+        lines.append("cần xác nhận trước khi ingest:")
+        for amb in ambiguities:
+            if isinstance(amb, dict):
+                choices = "/".join(str(c) for c in amb.get("choices") or ())
+                lines.append(
+                    f"  - {amb.get('field')}: {amb.get('message')} "
+                    f"[{choices}] (gợi ý: {amb.get('suggested')})"
+                )
+    readiness = probe.get("method_readiness")
+    if isinstance(readiness, list) and readiness:
+        rows = []
+        for item in readiness:
+            if not isinstance(item, dict):
+                continue
+            status = _STATUS_LABELS.get(str(item.get("status")), str(item.get("status")))
+            detail = ""
+            if item.get("status") in ("ready", "ready_with_warnings"):
+                opts = item.get("recommended_options") or {}
+                if isinstance(opts, dict) and opts:
+                    detail = ", ".join(f"{k}={v}" for k, v in opts.items())
+                if item.get("camera_subset"):
+                    subset = ", ".join(str(c) for c in item["camera_subset"])  # type: ignore[union-attr]
+                    detail = (f"{detail}; " if detail else "") + f"camera: {subset}"
+            else:
+                reasons = item.get("reasons") or []
+                detail = str(reasons[0]) if isinstance(reasons, list) and reasons else ""
+            rows.append([item.get("approach_id", ""), status, detail])
+        if rows:
+            lines.append(
+                "dự báo theo phương pháp:\n"
+                + format_table(["phương pháp", "trạng thái", "gợi ý / lý do"], rows)
+            )
+    return lines
+
+
 def inspect(args: argparse.Namespace) -> int:
     """In những gì có trong một thư mục dữ liệu gốc.
 
@@ -90,7 +158,9 @@ def inspect(args: argparse.Namespace) -> int:
     if report.dataset:
         lines.append(f"LiDAR:    {_yes_no(report.has_lidar)}")
         lines.append(f"box 3D:   {_yes_no(report.has_cuboids)}")
-    if report.inventory:
+    if report.probe:
+        lines.extend(_format_probe_sections(report.probe))
+    elif report.inventory:
         images = [item for item in report.inventory if item["kind"] == "images"]
         others = [item for item in report.inventory if item["kind"] == "files"]
         if images:

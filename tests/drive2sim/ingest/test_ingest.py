@@ -196,20 +196,23 @@ def test_inspect_drivestudio_datasets(
 
 
 @pytest.mark.parametrize(
-    "layout,dataset",
+    "layout,dataset,supported",
     [
-        (["sparse/0/cameras.bin"], "colmap"),
-        (["clip/x.ncore4.zarr.itar"], "ncore"),
+        (["sparse/0/cameras.bin"], "colmap", True),
+        (["clip/x.ncore4.zarr.itar"], "ncore", False),
     ],
 )
-def test_inspect_signatures(tmp_path: Path, layout: list[str], dataset: str) -> None:
+def test_inspect_signatures(
+    tmp_path: Path, layout: list[str], dataset: str, supported: bool
+) -> None:
     for name in layout:
         (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / name).write_bytes(b"x")
     report = inspect_source(tmp_path)
     assert report.dataset == dataset
-    assert not report.ingest_supported
-    assert "chưa hỗ trợ" in report.notes[0]
+    assert report.ingest_supported is supported
+    if not supported:
+        assert "chưa hỗ trợ" in report.notes[0]
 
 
 def test_inspect_unknown_lists_inventory(tmp_path: Path) -> None:
@@ -338,7 +341,7 @@ def test_plan_ingest(tmp_path: Path) -> None:
     with pytest.raises(IngestRequestError, match="không có chuỗi"):
         plan_ingest(report, sequence="scene-9999")
     with pytest.raises(IngestRequestError, match="chưa hỗ trợ"):
-        plan_ingest(report, source_type="colmap")
+        plan_ingest(report, source_type="ncore")
     with pytest.raises(IngestRequestError, match="không nhận ra"):
         plan_ingest(inspect_source(tmp_path / "v1.0-mini"))
 
