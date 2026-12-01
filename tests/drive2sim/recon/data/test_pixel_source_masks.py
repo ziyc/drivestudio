@@ -91,3 +91,30 @@ def test_mask_frames_match_float32_storage(
         for name in MASK_NAMES:
             assert actual[name].dtype == torch.float32
             assert torch.equal(actual[name], expected[name])
+
+
+def test_rgb_images_keep_uint8_and_match_float32_storage(tmp_path: Path) -> None:
+    camera = _make_camera(tmp_path)
+    img_paths = []
+    expected_arrays = []
+    for frame in range(2):
+        arr = np.resize(np.arange(0, 256, 7, dtype=np.uint8), (4, 6, 3))
+        arr = np.roll(arr, frame, axis=1)
+        path = tmp_path / f"rgb_{frame}.png"
+        Image.fromarray(arr).save(path)
+        img_paths.append(str(path))
+        expected_arrays.append(arr)
+    camera.img_filepaths = np.array(img_paths)
+    camera.load_images()
+    assert camera.images.dtype == torch.uint8
+    assert camera.images.numel() * camera.images.element_size() == 2 * 4 * 6 * 3
+    reference = copy.copy(camera)
+    reference.images = torch.from_numpy(np.stack(expected_arrays, axis=0)) / 255
+    for scale in (1.0, 0.5):
+        camera.downscale_factor = scale
+        reference.downscale_factor = scale
+        for frame in range(2):
+            actual, _ = camera.get_image(frame)
+            expected, _ = reference.get_image(frame)
+            assert actual["pixels"].dtype == torch.float32
+            assert torch.equal(actual["pixels"], expected["pixels"])

@@ -1,6 +1,6 @@
 from drive2sim.core.config import load_config
 from drive2sim.paths import CONFIGS_DIR
-from omegaconf import OmegaConf
+from omegaconf import DictConfig, OmegaConf
 import json
 import numpy as np
 import os
@@ -20,6 +20,7 @@ from drive2sim.recon.utils.logging import MetricLogger, setup_logging
 from drive2sim.recon.utils.step_profile import StepProfiler
 from drive2sim.recon.rendering.videos import render_images, save_videos
 from drive2sim.recon.data.driving_dataset import DrivingDataset
+from drive2sim.recon.trainers.base import BasicTrainer
 
 logger = logging.getLogger()
 current_time = time.strftime("%Y-%m-%d_%H-%M-%S", time.localtime())
@@ -128,20 +129,30 @@ def intermediate_eval_steps(cfg, num_iters: int) -> set:
     return {int(s) for s in steps if 0 < int(s) < num_iters}
 
 
-def evaluate_at_step(cfg, trainer, dataset, step: int, train_time_s: float) -> str:
-    """drive2sim: test metrics and Gaussian counts of the model at ``step``, without videos.
+def evaluate_at_step(
+    cfg: DictConfig, trainer: BasicTrainer, dataset: DrivingDataset, step: int, train_time_s: float
+) -> str:
+    """Đo metric tại một mốc train mà không giữ ảnh hay xuất video.
 
-    Same protocol as the final evaluation (render_images: 8-bit render, valid_masks, per camera),
-    written to ``<log_dir>/metrics_steps/test_<step>.json``. A separate folder so eval.standard,
-    which reads the newest ``metrics/images_test_*.json``, never takes it for the final metrics.
+    Dùng cùng protocol với đánh giá cuối, ghi vào ``metrics_steps/test_<step>.json`` để không
+    bị đọc nhầm thành kết quả cuối. Các ảnh được giải phóng sau khi đo để tránh đầy RAM.
+
+    Args:
+        cfg: Cấu hình run chứa thư mục log.
+        trainer: Model đang train, đã tới bước cần đo.
+        dataset: Dataset chứa phần test; không có ảnh test thì bỏ qua.
+        step: Bước train đã hoàn tất.
+        train_time_s: Tổng thời gian tối ưu thực, tính bằng giây.
 
     Returns:
-        Path of the file written ("" when the split has no test images).
+        Đường dẫn file metric vừa ghi, hoặc chuỗi rỗng nếu không có ảnh test.
     """
     if dataset.test_image_set is None:
         return ""
     with torch.no_grad():
-        results = render_images(trainer=trainer, dataset=dataset.test_image_set, compute_metrics=True)
+        results = render_images(
+            trainer=trainer, dataset=dataset.test_image_set, compute_metrics=True, retain_images=False
+        )
     keys = ("psnr", "ssim", "lpips", "occupied_psnr", "masked_psnr", "human_psnr", "vehicle_psnr")
     per_node = {k: int(v) for k, v in trainer.get_gaussian_count().items()}
     record = {

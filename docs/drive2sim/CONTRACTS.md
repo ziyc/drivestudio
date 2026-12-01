@@ -513,6 +513,8 @@ Huỷ run (`d2s run cancel`, `POST /api/runs/{run_id}/cancel`) chỉ ghi file `c
 
 ### 6.3 `summary.json`
 
+Đánh giá tại các mốc trung gian (`metrics_steps/test_<step>.json`) chỉ giữ số đo: `render_images(retain_images=False)` giải phóng buffer ảnh từng frame. Giá trị và định dạng metric không đổi; đánh giá cuối vẫn xuất ảnh/video theo đường hiện có.
+
 Tóm tắt metric theo protocol của SPEC mục 9, do stage đánh giá ghi vào `d2s/stages/<eval.stage>/summary.json`. Studio và report lấy stage `eval.*` thành công cuối cùng theo thứ tự pipeline trong `run.json`. Stage đang chạy lại chưa được dùng, kể cả khi còn file từ lần chạy trước. Run cũ thiếu danh sách stage dùng vị trí của `eval.standard`.
 
 ```json

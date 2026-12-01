@@ -176,6 +176,8 @@ Nút của mức mà approach không đạt được ẩn đi, kèm ghi chú.
 
 ## 9. Đánh giá
 
+Đánh giá giữa các mốc train chỉ giữ metric, giải phóng ảnh sau mỗi lần đo; bộ nhớ ảnh không tăng theo số ảnh test. Đánh giá cuối có xuất video thì ghi từng timestamp. Cách tính metric và tập ảnh được chấm không thay đổi.
+
 Với XSIM, worker train lưu checkpoint theo chu kỳ để có thể tiếp tục một run bị gián đoạn. Approach XSIM nhận gói quan sát xuất từ cùng loader DriveStudio như OmniRe và được chấm bằng cùng hàm, ảnh thật và mask, nên số đo so được với approach DriveStudio trên cùng cảnh, split, độ phân giải. Phần train và render native còn chờ kiểm chứng trên GPU.
 
 Khi pipeline có nhiều bước đánh giá, bảng so sánh hiển thị kết quả của bước đánh giá thành công cuối cùng theo thứ tự pipeline.

@@ -277,8 +277,24 @@ class CameraData(object):
                     self.distortions[ix].numpy(),
                 )
             images.append(rgb)
-        # normalize the images to [0, 1]
-        self.images = images = torch.from_numpy(np.stack(images, axis=0)) / 255
+        # Lưu uint8 (1 byte/kênh) thay vì float32 (4 byte/kênh): tiết kiệm 75% RAM ảnh (~7,42 GiB
+        # cho 6 camera x 200 khung 960x768) và đổi sang float32 [0, 1] theo từng khung ở
+        # image_float() với giá trị giống hệt.
+        self.images = torch.from_numpy(np.stack(images, axis=0)).to(torch.uint8)
+
+    def image_float(self, frame_idx: int) -> Tensor:
+        """Lấy ảnh RGB của một khung ở dạng float32 trong đoạn [0, 1].
+
+        Args:
+            frame_idx: Chỉ số khung trong đoạn dữ liệu đã nạp.
+
+        Returns:
+            Tensor ``(H, W, 3)`` kiểu ``float32`` trên thiết bị hiện tại của ``self.images``.
+        """
+        frame = self.images[frame_idx]
+        if frame.dtype == torch.uint8:
+            return frame.float() / 255.0
+        return frame
     
     def load_egocar_mask(self):
         """Nạp mask hiệu lực của cảnh để loại thân xe khỏi loss và chấm điểm.
@@ -535,7 +551,7 @@ class CameraData(object):
         egocar_mask = None
         
         if self.images is not None:
-            rgb = self.images[frame_idx]
+            rgb = self.image_float(frame_idx)
             if self.downscale_factor != 1.0:
                 rgb = (
                     torch.nn.functional.interpolate(

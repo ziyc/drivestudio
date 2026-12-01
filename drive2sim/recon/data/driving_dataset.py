@@ -757,6 +757,8 @@ class DrivingDataset(SceneDataset):
                 points_color = cam.images[frame_idx][
                     _cam_points[:, 1].long(), _cam_points[:, 0].long()
                 ]
+                if points_color.dtype == torch.uint8:
+                    points_color = points_color.float() / 255.0
                 self.lidar_source.colors[visible_indices] = points_color
 
             cam.load_depth(

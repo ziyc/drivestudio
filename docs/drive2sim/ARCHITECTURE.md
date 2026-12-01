@@ -512,6 +512,8 @@ Nguồn: `drive2sim/recon/trainers/base.py`, `camera_rasterization_kwargs` (3DGS
 
 ### 2.17 Benchmark: một bộ đo trong vòng render, gom bảng bằng Python thuần
 
+**Bộ nhớ ảnh và đánh giá.** Ba chỗ giảm đỉnh CPU RAM (không đổi ảnh, metric hay kết quả train): (1) `CameraData.load_images` lưu ảnh RGB dạng `uint8` (1 byte/kênh thay vì `float32`, tiết kiệm ~7,42 GiB cho 6 camera × 200 khung 960×768) và đổi sang `float32 / 255.0` theo từng khung ở `image_float()`; (2) `evaluate_at_step` gọi `render_images(retain_images=False)` để giải phóng buffer ảnh từng frame thay vì giữ cả clip (hai lượt PHENIKAA pinhole 114 ảnh test bị SIGKILL ở bước 15.000 gần ảnh 70 khi RAM ở mức ~27,5/30 GiB); (3) `save_videos` ở chế độ ghi nhiều video song song (`save_seperate_video=True`) giới hạn `-threads 1` và `rc-lookahead=1:ref=1:bframes=0` cho `ffmpeg` (đo thực tế trên 9 luồng 2880×1536 giảm từ 3,20 GiB xuống 2,22 GiB RSS). Kiểm tra hồi quy so khớp từng bit trên CPU/CUDA và đo số mảng còn sống; xác nhận trên cảnh thật bằng cách chạy tiếp Kaggle từ checkpoint 15.000.
+
 **Khái niệm.** Benchmark xếp hạng các run đã có kết quả theo mức phù hợp với closed-loop và chi phí, không chỉ PSNR trên ảnh nội suy. Bộ yêu cầu hiện hành là bản sửa ngày 25/11/2026 (`docs/superpowers/specs/2026-11-25-benchmark-requirements.md`) của R1–R8 ở báo cáo tuần 03 mục 4.2; số hiệu R giữ nguyên để khớp code và CONTRACTS mục 6.5. Mỗi nhóm run (track A, B, C, ô A-LB, A-L, A-0, cùng cảnh và split) được xếp theo Avg của Mip-NeRF; các track không so chéo với nhau.
 
 | # | Đo gì | Vai trò trong xếp hạng | Nơi tính | Trạng thái |
@@ -966,6 +968,7 @@ KITTI-360 và PHENIKAA đã dùng chung `StandardPixelSource`; có ánh xạ tê
 
 | Việc | Trạng thái | Commit |
 |---|---|---|
+| Giảm RAM ảnh (`uint8`), đánh giá giữa chừng (`retain_images=False`) và giới hạn RAM `ffmpeg` | Test đối chiếu từng bit (CPU/CUDA), bộ nhớ và writer đạt; chạy lại Kaggle từ checkpoint PHENIKAA 15.000 bước | |
 | Nhập nguồn PHENIKAA: calib riêng, camera thiếu ảnh, tên camera viết thường; Studio nhận calib, camera và khoảng khung KITTI-360; thư viện ingest trong bản cài Studio | Đã triển khai và có test hồi quy; nghiệm thu local bằng dataset giả lập từ 30 khung PHENIKAA, không train | |
 | XSIM | **Tạm dừng, đã tắt trong tool (28/11/2026, `disabled` trong `approaches/xsim.yaml`)**: pipeline chạy hết trên Kaggle tới `train.xsim` (loss giảm đều) nhưng T4 16 GB hết VRAM ở bước densify khoảng 7.000–7.800/40.000. Code, môi trường riêng (`envs/install_xsim.sh`), gói quan sát chung (`prep.observations`) và scorer chung được giữ. | `0cf5106`, `19e3d5b`, `ab087e3` |
 | Bàn giao `d2s pack`, ingest và môi trường thân thiện, SMPL theo split | Code và test local hoàn tất; chưa nghiệm thu train GPU cho thay đổi loader; gói 11 run thật đã ghi trên USB và kiểm đủ 15.708 mã băm sau giải nén; Studio đọc 11 run, đã render thử một frame bằng GPU có sẵn | |

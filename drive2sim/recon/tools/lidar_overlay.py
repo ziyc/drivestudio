@@ -121,7 +121,7 @@ def lidar_check(scene_dir: Path, num_frames: int = NUM_FRAMES) -> dict[str, Any]
                 name = str(cam.cam_name)
                 if cam.lidar_depth_maps is None:
                     continue
-                image = cam.images[index].detach().cpu().numpy()
+                image = cam.image_float(index).detach().cpu().numpy()
                 depth = cam.lidar_depth_maps[index].detach().cpu().numpy().astype(np.float32)
                 values = depth[depth > 0]
                 entry = stats.setdefault(name, {"points": [], "depths": [], "pixels": []})
