@@ -15,7 +15,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
-from drive2sim.ingest.readers.geometry import Matrix4, invert_se3, quat_to_matrix4
+from drive2sim.ingest.readers.geometry import (
+    Matrix4,
+    invert_se3,
+    natural_sort_key,
+    quat_to_matrix4,
+)
 
 # Bảng mã camera COLMAP (colmap/src/colmap/sensor/models.h): id -> (tên, số tham số).
 _COLMAP_MODELS: dict[int, tuple[str, int]] = {
@@ -157,7 +162,7 @@ def read_colmap_images(sparse_dir: Path) -> list[ColmapImage]:
             offset += 8 + num_pts2d * 24  # mỗi điểm 2D: (x: double, y: double, point3D_id: int64)
             w2c = quat_to_matrix4(qvec, tvec, order="wxyz")
             images.append(ColmapImage(int(img_id), int(cam_id), name, invert_se3(w2c)))
-        images.sort(key=lambda img: img.name)
+        images.sort(key=lambda img: natural_sort_key(img.name))
         return images
 
     txt_path = sparse_dir / "images.txt"

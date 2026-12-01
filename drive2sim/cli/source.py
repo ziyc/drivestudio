@@ -51,13 +51,18 @@ def _suggestion(report: SourceReport) -> str:
     ``--calib``) và ``--calib`` người dùng đã truyền, để lệnh chép ra chạy được ngay.
     """
     # Đặt trong ngoặc khi cần: tên chuỗi, đường dẫn có thể có dấu cách (PHENIKAA: COMPLEX CITY).
-    command = f"d2s scene ingest {shlex.quote(str(report.path))} --source-type {report.dataset}"
-    for version, sequences in report.versions.items():
-        if sequences:
-            if version:
-                command += f" --version {shlex.quote(version)}"
-            command += f" --sequence {shlex.quote(sequences[0])}"
-            break
+    if report.dataset in ("custom", "colmap"):
+        command = f"d2s scene ingest {shlex.quote(str(report.path))}"
+    else:
+        command = (
+            f"d2s scene ingest {shlex.quote(str(report.path))} --source-type {report.dataset}"
+        )
+        for version, sequences in report.versions.items():
+            if sequences:
+                if version:
+                    command += f" --version {shlex.quote(version)}"
+                command += f" --sequence {shlex.quote(sequences[0])}"
+                break
     if report.calib:
         command += f" --calib {shlex.quote(str(report.calib))}"
     elif report.suggested_args:

@@ -59,7 +59,7 @@ from drive2sim.ingest.images import read_image_size
 from drive2sim.ingest.manifest import frame_indices, outdated_message, outdated_output_version
 
 _SHOWN_FRAMES = 10
-_SAMPLE_LIMIT = 16
+_SAMPLE_LIMIT = 200
 _SE3_TOL = 5e-2
 _POSE_JUMP_MIN_M = 5.0
 _POSE_JUMP_RATIO = 5.0

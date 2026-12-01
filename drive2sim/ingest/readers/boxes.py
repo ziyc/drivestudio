@@ -16,7 +16,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
-from drive2sim.ingest.readers.geometry import Matrix4, mat_mul, quat_to_matrix4
+from drive2sim.ingest.readers.geometry import (
+    Matrix4,
+    mat_mul,
+    natural_sort_key,
+    quat_to_matrix4,
+)
 
 
 @dataclass(frozen=True)
@@ -104,7 +109,7 @@ def read_kitti_labels(
 ) -> list[Box3D]:
     """Đọc các file KITTI ``label_2/*.txt`` và chuyển box sang hệ world."""
     boxes: list[Box3D] = []
-    txts = sorted(label_dir.glob("*.txt"))
+    txts = sorted(label_dir.glob("*.txt"), key=lambda p: natural_sort_key(p.name))
     for idx, path in enumerate(txts[:num_frames]):
         frame = int(path.stem) if path.stem.isdigit() and int(path.stem) < num_frames else idx
         cam0_to_world = mat_mul(ego_to_world[frame], cam0_to_ego)

@@ -7,9 +7,25 @@ OpenCV (+X phải, +Y xuống, +Z trước) và phép biến đổi ``T_a_b`` đ
 """
 
 import math
+import re
 from collections.abc import Sequence
 
 Matrix4 = list[list[float]]
+_NATURAL_SPLIT_RE = re.compile(r"(\d+)")
+
+
+def natural_sort_key(value: object) -> list[tuple[int, object]]:
+    """Khoá sắp xếp tự nhiên theo số (``frame_2`` đứng trước ``frame_10``).
+
+    Tách các đoạn chữ số thành ``(0, int)`` và đoạn chữ thành ``(1, str)`` để so sánh an toàn
+    giữa mọi tên file mà không bao giờ gây ``TypeError``.
+    """
+    return [
+        (0, int(part)) if part.isdigit() else (1, part.lower())
+        for part in _NATURAL_SPLIT_RE.split(str(value))
+        if part
+    ]
+
 
 # Ma trận xoay đổi từ hệ trục OpenCV (+X phải, +Y xuống, +Z trước) sang hệ FLU/ROS
 # (+X trước, +Y trái, +Z lên): v_flu = R_FLU_FROM_CV @ v_cv.

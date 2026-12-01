@@ -22,6 +22,7 @@ from drive2sim.ingest.readers.geometry import (
     Matrix4,
     flat_to_matrix4,
     is_se3,
+    natural_sort_key,
     quat_to_matrix4,
 )
 
@@ -112,7 +113,7 @@ def parse_timestamps_file(path: Path) -> Optional[list[int]]:
 
 def parse_pose_directory(directory: Path) -> Optional[ParsedPoses]:
     """Đọc thư mục chứa nhiều file ma trận pose ``*.txt`` (mỗi khung một file)."""
-    txt_files = sorted(directory.glob("*.txt"))
+    txt_files = sorted(directory.glob("*.txt"), key=lambda p: natural_sort_key(p.name))
     if not txt_files:
         return None
     poses: list[Matrix4] = []

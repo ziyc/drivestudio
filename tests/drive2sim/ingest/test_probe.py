@@ -211,3 +211,80 @@ def test_probe_insufficient_video_and_gps_reports_clear_tree_and_errors(tmp_path
     assert any("ảnh camera" in m for m in report.missing)
     assert any("GPS" in e for e in report.errors)
     assert any(g.role == "container_unsupported" for g in report.groups)
+
+
+def test_probe_natural_sort_shared_images_and_mid_frame_corruption(tmp_path: Path) -> None:
+    # 1. Tên file không đệm số 0 (frame_1..frame_12) phải sắp tự nhiên, không đảo frame_10
+    s_nat = tmp_path / "nat"
+    (s_nat / "cam0").mkdir(parents=True)
+    for f in range(1, 13):
+        (s_nat / "cam0" / f"frame_{f}.png").write_bytes(_png(64, 48))
+    (s_nat / "calib.json").write_text(
+        json.dumps(
+            {
+                "cam0": {
+                    "model": "ideal_pinhole",
+                    "fx": 40,
+                    "fy": 40,
+                    "cx": 32,
+                    "cy": 24,
+                    "convention": "opencv",
+                    "camera_to_ego": identity_se3(),
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    (s_nat / "poses.txt").write_text(
+        "".join(f"1 0 0 {f}.0 0 1 0 0 0 0 1 0\n" for f in range(12)), encoding="utf-8"
+    )
+    rep_nat = probe_folder(s_nat)
+    assert [p.name for p in rep_nat.matched_cameras[0].image_files[:4]] == [
+        "frame_1.png",
+        "frame_2.png",
+        "frame_3.png",
+        "frame_4.png",
+    ]
+    # Ảnh hỏng ở khung 5 giữa chuỗi phải bị bắt ngay lúc probe
+    (s_nat / "cam0" / "frame_5.png").write_bytes(b"corrupt")
+    rep_bad = probe_folder(s_nat)
+    assert any("frame_5.png" in err for err in rep_bad.errors)
+
+    # 2. Thư mục images/ dùng chung nhiều camera (cam_front_000.png, cam_rear_000.png) tự tách đúng
+    s_shared = tmp_path / "shared"
+    (s_shared / "images").mkdir(parents=True)
+    for f in range(4):
+        (s_shared / "images" / f"cam_front_{f:03d}.png").write_bytes(_png(64, 48))
+        (s_shared / "images" / f"cam_rear_{f:03d}.png").write_bytes(_png(64, 48))
+    (s_shared / "calib.json").write_text(
+        json.dumps(
+            {
+                "cam_front": {
+                    "model": "ideal_pinhole",
+                    "fx": 40,
+                    "fy": 40,
+                    "cx": 32,
+                    "cy": 24,
+                    "convention": "opencv",
+                    "camera_to_ego": identity_se3(),
+                },
+                "cam_rear": {
+                    "model": "ideal_pinhole",
+                    "fx": 40,
+                    "fy": 40,
+                    "cx": 32,
+                    "cy": 24,
+                    "convention": "opencv",
+                    "camera_to_ego": identity_se3(),
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    (s_shared / "poses.txt").write_text(
+        "".join(f"1 0 0 {f}.0 0 1 0 0 0 0 1 0\n" for f in range(4)), encoding="utf-8"
+    )
+    rep_shared = probe_folder(s_shared)
+    assert rep_shared.status == "ready"
+    assert rep_shared.cameras == ["cam_front", "cam_rear"]
+    assert rep_shared.num_frames == 4

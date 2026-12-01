@@ -273,6 +273,7 @@ def assess_probe_readiness(
     has_cuboids: bool,
     dataset: str = "custom",
     extra_warnings: Sequence[str] = (),
+    camera_ids: Optional[Sequence[str]] = None,
 ) -> list[dict[str, object]]:
     """Dự báo độ sẵn sàng của từng method ngay từ kết quả quét nguồn (trước khi ingest).
 
@@ -283,6 +284,7 @@ def assess_probe_readiness(
         has_cuboids: Có dữ liệu box 3D không.
         dataset: Tên dataset nguồn (mặc định ``"custom"``).
         extra_warnings: Cảnh báo bổ sung từ bước quét nguồn.
+        camera_ids: Tên camera thật tương ứng với ``camera_models``; bỏ trống thì đặt ``cam_0..``.
 
     Returns:
         Danh sách kết quả cùng định dạng với ``assess_scene_readiness``; rỗng nếu không có camera.
@@ -290,9 +292,14 @@ def assess_probe_readiness(
     if not camera_models or num_frames < 1:
         return []
     track = "fisheye" if any(CAMERA_TRACK[m] == "fisheye" for m in camera_models) else "pinhole"
+    names = (
+        [str(c) for c in camera_ids]
+        if camera_ids is not None and len(camera_ids) == len(camera_models)
+        else [f"cam_{index}" for index in range(len(camera_models))]
+    )
     cameras = [
         {
-            "camera_id": f"cam_{index}",
+            "camera_id": names[index],
             "model": model,
             "resolution": [1280, 720],
             "shutter": "GLOBAL",

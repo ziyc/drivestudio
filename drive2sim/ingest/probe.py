@@ -44,6 +44,7 @@ from drive2sim.ingest.readers.geometry import (
     convert_extrinsics,
     identity_se3,
     invert_se3,
+    natural_sort_key,
 )
 from drive2sim.ingest.readers.nerfstudio import find_transforms_json, read_nerfstudio_transforms
 from drive2sim.ingest.readers.pointcloud import (
@@ -274,11 +275,64 @@ def _extract_digits(name: str) -> Optional[str]:
     return found[-1].lstrip("0") or "0" if found else None
 
 
-def _sample_paths(paths: list[Path], limit: int = 5) -> list[Path]:
+def _sample_paths(paths: list[Path], limit: int = 200) -> list[Path]:
+    """Lấy mẫu đường dẫn: kiểm tra đủ nếu ít hơn ``limit`` file, ngược lại lấy mẫu đều."""
     if len(paths) <= limit:
         return paths
-    step = (len(paths) - 1) / (limit - 1)
-    return [paths[round(i * step)] for i in range(limit)]
+    sample_count = min(64, limit)
+    step = (len(paths) - 1) / (sample_count - 1)
+    return [paths[round(i * step)] for i in range(sample_count)]
+
+
+def _split_shared_image_dir(
+    directory: Path, img_list: list[Path], fallback_name: str
+) -> list[tuple[str, list[Path]]]:
+    """Tách một thư mục ảnh chứa chung nhiều camera thành từng nhóm theo tiền tố hoặc hậu tố.
+
+    Hỗ trợ hai quy ước hay gặp khi người dùng gom mọi ảnh vào chung một thư mục ``images/``:
+    - Tiền tố camera + số khung: ``cam_front_000.png``, ``cam_rear_000.png``;
+    - Số khung + hậu tố camera: ``000_0.png``, ``000_1.png`` hoặc ``0000_front.png``.
+    """
+    prefix_groups: dict[str, list[Path]] = {}
+    prefix_ok = True
+    for path in img_list:
+        match = re.match(r"^([a-zA-Z][a-zA-Z0-9_-]*?)[_-](\d+)$", path.stem)
+        if not match:
+            prefix_ok = False
+            break
+        prefix_groups.setdefault(match.group(1), []).append(path)
+    if (
+        prefix_ok
+        and len(prefix_groups) >= 2
+        and all(len(items) >= 2 for items in prefix_groups.values())
+    ):
+        return [
+            (cam, sorted(items, key=lambda p: natural_sort_key(p.name)))
+            for cam, items in sorted(prefix_groups.items(), key=lambda kv: natural_sort_key(kv[0]))
+        ]
+
+    suffix_groups: dict[str, list[Path]] = {}
+    suffix_ok = True
+    for path in img_list:
+        match = re.match(r"^(\d+)[_-]([a-zA-Z0-9-]+)$", path.stem)
+        if not match:
+            suffix_ok = False
+            break
+        suffix_groups.setdefault(match.group(2), []).append(path)
+    if (
+        suffix_ok
+        and len(suffix_groups) >= 2
+        and all(len(items) >= 2 for items in suffix_groups.values())
+    ):
+        return [
+            (
+                f"cam_{cam}" if cam.isdigit() else cam,
+                sorted(items, key=lambda p: natural_sort_key(p.name)),
+            )
+            for cam, items in sorted(suffix_groups.items(), key=lambda kv: natural_sort_key(kv[0]))
+        ]
+
+    return [(fallback_name, sorted(img_list, key=lambda p: natural_sort_key(p.name)))]
 
 
 def _project_lidar_score(
@@ -433,7 +487,9 @@ def _probe_scene_spec(root: Path, spec_path: Path, tree: list[str]) -> ProbeRepo
             detail=f"{len(cam_ids)} camera, {len(frames)} khung",
         )
     ]
-    readiness = assess_probe_readiness(cam_models, len(frames), has_lidar, has_cuboids)
+    readiness = assess_probe_readiness(
+        cam_models, len(frames), has_lidar, has_cuboids, camera_ids=cam_ids
+    )
     return ProbeReport(
         root=root,
         kind="scene_spec",
@@ -499,7 +555,12 @@ def _probe_colmap(root: Path, sparse_dir: Path, tree: list[str]) -> ProbeReport:
         )
     ]
     readiness = assess_probe_readiness(
-        cam_models, num_frames, has_lidar=False, has_cuboids=False, dataset="colmap"
+        cam_models,
+        num_frames,
+        has_lidar=False,
+        has_cuboids=False,
+        dataset="colmap",
+        camera_ids=cam_names,
     )
     return ProbeReport(
         root=root,
@@ -548,7 +609,9 @@ def _probe_nerfstudio(root: Path, transforms_path: Path, tree: list[str]) -> Pro
             errors=errors,
         )
     ]
-    readiness = assess_probe_readiness(cam_models, num_frames, has_lidar=False, has_cuboids=False)
+    readiness = assess_probe_readiness(
+        cam_models, num_frames, has_lidar=False, has_cuboids=False, camera_ids=cam_names
+    )
     return ProbeReport(
         root=root,
         kind="nerfstudio",
@@ -616,7 +679,9 @@ def _probe_canonical(root: Path, tree: list[str]) -> ProbeReport:
         )
     if has_cuboids:
         groups.append(FileGroup("cuboids", "instances", 2, True, "box 3D chuẩn"))
-    readiness = assess_probe_readiness(cam_models, num_frames, has_lidar, has_cuboids)
+    readiness = assess_probe_readiness(
+        cam_models, num_frames, has_lidar, has_cuboids, camera_ids=cam_names
+    )
     return ProbeReport(
         root=root,
         kind="canonical",
@@ -909,11 +974,11 @@ def probe_folder(root: Path) -> ProbeReport:
                 )
                 break
 
-    # Phân tách ảnh theo camera và mask thân xe (thư mục mask hoặc chỉ có 1 ảnh)
+    # Phân tách ảnh theo camera và mask thân xe (thư mục mask hoặc thư mục ảnh chung nhiều cam)
     camera_image_groups: list[tuple[str, Path, list[Path], tuple[int, int]]] = []
     ego_masks: dict[str, Path] = {}
     for directory, img_list in sorted(image_dirs.items()):
-        img_list.sort()
+        img_list.sort(key=lambda p: natural_sort_key(p.name))
         if "mask" in directory.name.lower():
             for mask_file in img_list:
                 ego_masks[mask_file.stem.lower()] = mask_file
@@ -927,41 +992,45 @@ def probe_folder(root: Path) -> ProbeReport:
                 )
             )
             continue
-        # Kiểm mẫu ảnh để bắt ảnh hỏng
-        sample_errs: list[str] = []
-        resolution: Optional[tuple[int, int]] = None
-        for sample in _sample_paths(img_list):
-            size = read_image_size(sample)
-            if size is None:
-                sample_errs.append(f"ảnh hỏng: {sample.name}")
-            elif resolution is None:
-                resolution = size
-            elif size != resolution:
-                sample_errs.append(f"lệch độ phân giải ở {sample.name}: {size[0]}x{size[1]}")
-        cam_name = directory.name if directory != root else "cam_0"
-        valid = resolution is not None and not sample_errs
-        if sample_errs:
-            errors.extend(f"{_rel(root, directory)}: {e}" for e in sample_errs)
-        groups.append(
-            FileGroup(
-                role="images",
-                path=_rel(root, directory),
-                count=len(img_list),
-                valid=valid,
-                detail=f"{len(img_list)} ảnh"
-                + (f" ({resolution[0]}×{resolution[1]})" if resolution else ""),
-                camera_hint=cam_name,
-                resolution=resolution,
-                errors=sample_errs,
+        fallback_name = directory.name if directory != root else "cam_0"
+        for cam_name, cam_files in _split_shared_image_dir(directory, img_list, fallback_name):
+            # Kiểm tra toàn bộ header ảnh (<= 200 ảnh) hoặc mẫu đều 64 ảnh để bắt ảnh hỏng
+            sample_errs: list[str] = []
+            resolution: Optional[tuple[int, int]] = None
+            for sample in _sample_paths(cam_files, 200):
+                size = read_image_size(sample)
+                if size is None:
+                    sample_errs.append(f"ảnh hỏng: {sample.name}")
+                elif resolution is None:
+                    resolution = size
+                elif size != resolution:
+                    sample_errs.append(f"lệch độ phân giải ở {sample.name}: {size[0]}x{size[1]}")
+            valid = resolution is not None and not sample_errs
+            rel_label = _rel(root, directory)
+            if cam_name != fallback_name:
+                rel_label = f"{rel_label} ({cam_name})"
+            if sample_errs:
+                errors.extend(f"{rel_label}: {e}" for e in sample_errs[:5])
+            groups.append(
+                FileGroup(
+                    role="images",
+                    path=rel_label,
+                    count=len(cam_files),
+                    valid=valid,
+                    detail=f"{len(cam_files)} ảnh"
+                    + (f" ({resolution[0]}×{resolution[1]})" if resolution else ""),
+                    camera_hint=cam_name,
+                    resolution=resolution,
+                    errors=sample_errs[:5],
+                )
             )
-        )
-        if resolution is not None:
-            camera_image_groups.append((cam_name, directory, img_list, resolution))
+            if resolution is not None:
+                camera_image_groups.append((cam_name, directory, cam_files, resolution))
 
     # Kiểm tra các nhóm LiDAR
     chosen_lidar: list[Path] = []
     for directory, pc_files in sorted(lidar_dirs.items()):
-        pc_files.sort()
+        pc_files.sort(key=lambda p: natural_sort_key(p.name))
         sample_info = [inspect_pointcloud(p) for p in _sample_paths(pc_files, 3)]
         bad = [info.error for info in sample_info if not info.valid and info.error]
         valid = bool(sample_info) and all(info.valid for info in sample_info)
@@ -1165,6 +1234,7 @@ def probe_folder(root: Path) -> ProbeReport:
         has_lidar=bool(chosen_lidar),
         has_cuboids=boxes_source is not None,
         extra_warnings=extra_warnings,
+        camera_ids=[m.camera_id for m in matched],
     )
     status = "needs_confirmation" if ambiguities else "ready"
     confidence = "medium" if ambiguities else "high"
