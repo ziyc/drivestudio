@@ -1,0 +1,145 @@
+# Dữ liệu tự thu / định dạng riêng (`custom`)
+
+Hướng dẫn đưa một bộ dữ liệu lái xe mới (không thuộc 9 nguồn hỗ trợ sẵn như KITTI-360, nuScenes,
+PHENIKAA, PhysicalAI...) vào `drive2sim` **mà không cần viết loader hay file config `<k>cams.yaml`
+mới**.
+
+Sau khi chuyển dữ liệu về đúng khung thư mục chuẩn bên dưới với `source.dataset: custom`, toàn bộ
+luồng phía sau (`d2s scene validate`, `prep.masks_segformer`, `prep.smpl`, `prep.observations`,
+`train.drivestudio`, `eval.*`, `export.*`, Studio và Viewer L2) sẽ tự chạy bằng cấu hình chung
+`drive2sim/configs/datasets/standard.yaml` và `StandardPixelSource`.
+
+## 1. Quy ước hệ toạ độ và định dạng file
+
+```
+data/custom_<tên_chuỗi>/
+├── manifest.yaml                 do build_manifest sinh (source.dataset: custom)
+├── images/<khung>_<cam>.<ext>    khung 3 chữ số (000..), cam 0..K-1; đuôi .jpg, .jpeg hoặc .png
+├── intrinsics/
+│   ├── <cam>.txt                 pinhole (9 số) / ideal_pinhole (4 hoặc 9 số) / fisheye (8 số)
+│   └── <cam>.json                F-theta (khi cameras[].model == "ftheta")
+├── extrinsics/<cam>.txt          ma trận 4×4 cố định: camera (trục OpenCV) → ego
+├── ego_pose/<khung>.txt          ma trận 4×4: ego → world (khung 0 nên là ma trận đơn vị)
+├── lidar/<khung>.bin             tuỳ chọn; float32 Nx4 [x, y, z, intensity] trong hệ ego
+├── timestamps.txt                mốc thời gian nguyên (micro giây), tăng ngặt, mỗi khung 1 dòng
+├── ego_masks/<camera_id>.png     tuỳ chọn; ảnh xám cùng cỡ ảnh gốc (255: thân xe, 0: giữ)
+├── instances/                    tuỳ chọn; instances_info.json + frame_instances.json (khung KITTI)
+└── reports/validation.json       kết quả kiểm tra cấu trúc sau khi xuất
+```
+
+**Quy ước quan trọng:**
+- **Hệ camera:** trục OpenCV (`+x` phải, `+y` xuống, `+z` hướng nhìn tới trước).
+- **Hệ xe (`ego`) và LiDAR:** điểm LiDAR trong `lidar/<khung>.bin` nằm trong chính hệ `ego`;
+  `extrinsics/<cam>.txt` đưa điểm từ hệ camera sang hệ `ego`.
+- **Hệ `world`:** nên đặt trùng hệ `ego` ở khung đầu tiên (`inv(pose_0) @ pose_t`) để toạ độ nhỏ
+  và ổn định khi tối ưu Gaussian Splatting.
+- **Bốn mô hình camera hỗ trợ trong `StandardPixelSource`:**
+
+| `cameras[].model` | File intrinsics | Nội dung | Renderer chạy được |
+|---|---|---|---|
+| `opencv_pinhole` | `intrinsics/<cam>.txt` | 9 số: `fx fy cx cy k1 k2 p1 p2 k3` | `3dgs`, `3dgut`, `3dgeer` |
+| `ideal_pinhole` | `intrinsics/<cam>.txt` | 4 số: `fx fy cx cy` (hoặc 9 số với méo = 0) | `3dgs`, `3dgut`, `3dgeer` |
+| `opencv_fisheye` | `intrinsics/<cam>.txt` | 8 số: `fx fy cx cy k1 k2 k3 k4` (`cv2.fisheye`) | `3dgut`, `3dgeer` |
+| `ftheta` | `intrinsics/<cam>.json` | JSON gồm `resolution`, `principal_point`, `reference_poly`, `pixeldist_to_angle_poly`, `angle_to_pixeldist_poly`, `max_angle`, `linear_cde` | `3dgut`, `3dgeer`* |
+
+*\*`3dgeer` với `ftheta` yêu cầu bản `gsplat` có `ftheta_coeffs` trong `get_camera_tanfov`.*
+
+## 2. Chuyển dữ liệu bằng script mẫu có sẵn
+
+### Cách A: Không cần viết code trong `drive2sim` (dùng file JSON spec)
+
+Tạo một file `scene_spec.json` trỏ tới ảnh, calib, pose và LiDAR của bạn:
+
+```json
+{
+  "scene_id": "custom_vinfast-01",
+  "sequence_id": "vinfast-01",
+  "lidar_id": "LIDAR_TOP",
+  "cameras": [
+    {
+      "camera_id": "front_wide",
+      "model": "opencv_pinhole",
+      "intrinsics": [1100.0, 1100.0, 960.0, 540.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+      "camera_to_ego": [
+        [0, 0, 1, 1.5],
+        [-1, 0, 0, 0.0],
+        [0, -1, 0, 1.4],
+        [0, 0, 0, 1.0]
+      ],
+      "ego_mask": "masks/front_wide.png"
+    },
+    {
+      "camera_id": "side_ftheta",
+      "model": "ftheta",
+      "intrinsics": {
+        "resolution": [1920, 1080],
+        "principal_point": [960.0, 540.0],
+        "reference_poly": "PIXELDIST_TO_ANGLE",
+        "pixeldist_to_angle_poly": [0.0, 0.001, 0.0, 0.0, 0.0, 0.0],
+        "angle_to_pixeldist_poly": [0.0, 1000.0, 0.0, 0.0, 0.0, 0.0],
+        "max_angle": 1.4,
+        "linear_cde": [1.0, 0.0, 0.0]
+      },
+      "camera_to_ego": [
+        [1, 0, 0, 0.0],
+        [0, 1, 0, 0.8],
+        [0, 0, 1, 1.2],
+        [0, 0, 0, 1.0]
+      ]
+    }
+  ],
+  "frames": [
+    {
+      "timestamp_us": 1000000,
+      "ego_to_world": [
+        [1, 0, 0, 0.0],
+        [0, 1, 0, 0.0],
+        [0, 0, 1, 0.0],
+        [0, 0, 0, 1.0]
+      ],
+      "images": ["raw/000_front.jpg", "raw/000_side.png"],
+      "lidar_bin": "raw/000_lidar.bin"
+    }
+  ]
+}
+```
+
+Sau đó chạy:
+
+```bash
+python -m drive2sim.scripts.convert_custom_scene --spec scene_spec.json --workdir .
+```
+
+Script tự dựng `data/custom_vinfast-01/`, đưa `ego_pose` về gốc khung 0, ghi `manifest.yaml` và
+chạy kiểm tra cấu trúc vào `reports/validation.json`.
+
+### Cách B: Gọi hàm Python từ script converter riêng của bạn
+
+Nếu nguồn thô của bạn là ROS bag, `.laz`, `.pcd` hoặc format riêng, chỉ cần đọc dữ liệu thô rồi gọi
+hàm `write_custom_scene(...)` trong `drive2sim/scripts/convert_custom_scene.py` (không cần tự viết
+lại `manifest.yaml` hay `validation.json`).
+
+## 3. Kiểm chứng bắt buộc sau khi xuất
+
+Chạy kiểm tra hình học và chiếu LiDAR lên ảnh:
+
+```bash
+d2s scene validate custom_vinfast-01
+```
+
+Sau đó mở trang cảnh trong Studio (`make studio WORKDIR=.`) và kiểm tra:
+1. **`reports/validation.json`:** 0 lỗi.
+2. **`reports/rig.json`:** hướng nhìn các camera và quỹ đạo xe khớp thực tế.
+3. **`reports/lidar_overlay/`:** điểm LiDAR chồng khít cột đèn, vỉa hè, thân xe trên từng camera.
+   Nếu lệch, hầu hết là do ngược chiều ma trận `camera_to_ego` (`ego → cam` thay vì `cam → ego`),
+   sai trục OpenCV hoặc nhầm thứ tự quaternion `xyzw`/`wxyz`.
+
+## 4. Giới hạn hiện tại
+
+- **Global shutter:** `StandardPixelSource` hiện giả định camera gắn cố định trên xe và màn trập
+  toàn cục (`GLOBAL`). Nếu dataset cần rolling shutter theo từng dòng quét, cần mở rộng hợp đồng
+  pose đầu/cuối phơi sáng (xem `ARCHITECTURE.md` mục 2.4).
+- **Điều kiện dữ liệu của từng method:** OmniRe và Street GS cần LiDAR (và box 3D nếu muốn tách
+  node xe/người); cảnh không có LiDAR chỉ chạy được các method không đòi LiDAR.
+- **Instant NuRec:** `prep.ncore` hiện chỉ mở cho KITTI-360 và tự khoá kèm lý do trên cảnh
+  `custom`.
