@@ -1144,6 +1144,7 @@
   "ingest.field.num_frames_hint": "At most this many frames (KITTI-360 --num-frames). Empty: the longest continuous stretch, which can be long and slow.",
   "ingest.field.num_frames_all": "whole stretch",
   "ingest.blocked": "Fix the problem above, then press Check again before importing.",
+  "ingest.custom_note": "Custom or unlisted dataset: convert your raw data to the canonical scene layout (source.dataset: custom; manifest.yaml, images/, intrinsics/<idx>.txt or .json for ftheta, extrinsics/, ego_pose/, lidar/ per CONTRACTS section 2), place it under data/<scene_id>/, and run d2s scene validate <scene_id> to train and view immediately without adding a new loader or config.",
   "nav.menu.benchmark": "Benchmark",
   "upload.cancelled": "Upload stopped; press Resume to continue from what is already there.",
   "upload.done": "Upload finished, inspecting the folder…",

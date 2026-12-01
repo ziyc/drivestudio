@@ -195,6 +195,7 @@ export function IngestDrawer({ onClose }: { onClose: () => void }) {
           void inspect(pulled);
         }}
       />
+      <Note kind="info">{t("ingest.custom_note")}</Note>
       <ErrorBox error={error} />
 
       {report && (

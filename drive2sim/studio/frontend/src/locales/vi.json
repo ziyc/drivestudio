@@ -1144,6 +1144,7 @@
   "ingest.field.num_frames_hint": "Nạp tối đa chừng này khung (--num-frames của KITTI-360). Để trống: cả đoạn liền nhau dài nhất, có thể rất dài và lâu.",
   "ingest.field.num_frames_all": "cả đoạn",
   "ingest.blocked": "Sửa vấn đề phía trên rồi bấm Kiểm tra lại trước khi nạp.",
+  "ingest.custom_note": "Dataset tự thu / định dạng riêng (không có trong danh sách hỗ trợ): tự chuyển dữ liệu sang thư mục cảnh chuẩn (source.dataset: custom; gồm manifest.yaml, images/, intrinsics/<idx>.txt hoặc .json cho ftheta, extrinsics/, ego_pose/, lidar/ theo CONTRACTS mục 2), đặt vào data/<scene_id>/ rồi chạy d2s scene validate <scene_id> để dùng ngay mà không cần sửa loader hay config.",
   "nav.menu.benchmark": "Benchmark",
   "upload.cancelled": "Đã dừng tải; bấm Tải tiếp để đi tiếp từ chỗ đã có.",
   "upload.done": "Tải xong, đang xem thư mục…",
