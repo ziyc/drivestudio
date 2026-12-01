@@ -57,6 +57,15 @@ from drive2sim.ingest.images import read_image_size
 from drive2sim.ingest.manifest import frame_indices, outdated_message, outdated_output_version
 
 _SHOWN_FRAMES = 10
+_FTHETA_REQUIRED_KEYS = (
+    "resolution",
+    "principal_point",
+    "reference_poly",
+    "pixeldist_to_angle_poly",
+    "angle_to_pixeldist_poly",
+    "max_angle",
+    "linear_cde",
+)
 
 
 def _check(
@@ -143,7 +152,38 @@ def validate_scene(scene_dir: Path, manifest: Manifest) -> ValidationReport:
                     camera_id,
                 )
             )
-        if not (scene_dir / "intrinsics" / f"{index}.txt").is_file():
+        if camera.model == "ftheta":
+            ftheta_path = scene_dir / "intrinsics" / f"{index}.json"
+            if not ftheta_path.is_file():
+                checks.append(
+                    _check(
+                        "calib.intrinsics_missing",
+                        "error",
+                        f"thiếu intrinsics/{index}.json (F-theta) của {camera_id}",
+                        camera_id,
+                    )
+                )
+            else:
+                try:
+                    payload = json.loads(ftheta_path.read_text(encoding="utf-8"))
+                    missing_keys = [
+                        key
+                        for key in _FTHETA_REQUIRED_KEYS
+                        if not isinstance(payload, dict) or key not in payload
+                    ]
+                except (OSError, ValueError):
+                    missing_keys = ["<json>"]
+                if missing_keys:
+                    checks.append(
+                        _check(
+                            "calib.intrinsics_missing",
+                            "error",
+                            f"intrinsics/{index}.json của {camera_id} thiếu trường F-theta: "
+                            f"{', '.join(missing_keys)}",
+                            camera_id,
+                        )
+                    )
+        elif not (scene_dir / "intrinsics" / f"{index}.txt").is_file():
             checks.append(
                 _check(
                     "calib.intrinsics_missing",

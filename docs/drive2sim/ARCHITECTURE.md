@@ -172,6 +172,13 @@ theo từng mốc. Không thay loader, định dạng cảnh hay cách chọn ca
 - Nhược điểm: loader phụ thuộc manifest và khung KITTI; một camera phải dùng cùng đuôi ảnh trong đoạn được nạp. NuScenes và các dataset DriveStudio khác vẫn dùng loader riêng. Chuẩn hoá pose theo từng ảnh, rolling shutter và các dạng LiDAR khác nằm ngoài đợt gộp này.
 - Kiểm chứng: test hồi quy dựng nguồn ảnh qua `DrivingDataset.build_data_source` bằng cả tên lớp hiện tại và tên cũ. Kiểm tra local: 29 test loader trên CPU trong môi trường `drive2sim`, 38 test contracts và stage train đạt; chưa chạy train GPU cho đợt gộp này.
 
+**Mở rộng Unified Data Layer cho cảnh chuẩn (`custom`, số camera bất kỳ, đủ 3 mô hình ống kính — 01/12/2026).**
+- Thêm `drive2sim/configs/datasets/standard.yaml` (`StandardPixelSource` + `KITTILiDARSource`) và mở `dataset: custom` cho `train.drivestudio`, `prep.observations`, `prep.smpl` (`smpl/run.py --dataset standard --cameras ...`), `lidar_overlay` và `scene_rig`.
+- `dataset_config_for()` vẫn ưu tiên giữ nguyên `<thư mục>/<k>cams.yaml` đã có (tương thích ngược 100% với run và cache key cũ), nhưng không còn báo lỗi khi chọn số camera lẻ: cảnh chuẩn fallback sang `standard.yaml`, dataset DriveStudio cũ fallback sang config lớn nhất cùng thư mục để giữ đúng loader riêng; `build_command()` tự đồng bộ `downscale_when_loading` khi số camera khác độ dài config nền.
+- `StandardPixelSource` (`standard.py`) hỗ trợ đủ `opencv_pinhole`, `ideal_pinhole` (4 hoặc 9 số), `opencv_fisheye` (8 số) và `ftheta` (`intrinsics/<idx>.json`, global shutter); `ingest/validate.py` kiểm tra file JSON F-theta; ngăn kéo nạp cảnh của Studio có ghi chú hướng dẫn nạp cảnh `custom`.
+- Chủ động hoãn theo KISS: (1) rolling shutter trên `StandardPixelSource` (chưa có dataset chuẩn cần ngoài PhysicalAI đã có loader riêng); (2) chuyển `prep.ncore` + nhánh Instant NuRec sang `canonical_to_ncore` (cần mở rộng vai trò ngữ nghĩa camera và kiểm chứng thật trên môi trường `nvidia-ncore` có GPU).
+- Chưa chạy train GPU thật cho nhánh `ftheta` của `StandardPixelSource`; đã kiểm bằng unit test CPU/GPU và kiểm tra hồi quy.
+
 **Khi nào gộp.** Khi có một trong các điều kiện: thêm một nguồn không ghi được theo khung của dataset nào có sẵn; một sửa đổi phải lặp lại ở từ ba loader trở lên; teammate không còn sửa loader trên `main`.
 
 **Cách gộp khi tới lúc.** Một loader chung từ mã có sẵn, cộng một bảng quy ước nhỏ cho từng dataset (cách lưu pose, gốc toạ độ, trục camera, hệ số méo, danh sách camera); dữ liệu trên đĩa và script tiền xử lý giữ nguyên; PhysicalAI giữ loader riêng vì khác quá nhiều. Kiểm tra bằng cách cho loader cũ và loader chung đọc cùng một cảnh giả theo khung của từng dataset rồi so từng giá trị (pose, intrinsics, đường dẫn ảnh, box); cần môi trường test có PyTorch bản CPU. Loader cũ chỉ xoá khi phép so khớp hoàn toàn.
@@ -968,7 +975,8 @@ KITTI-360 và PHENIKAA đã dùng chung `StandardPixelSource`; có ánh xạ tê
 
 | Việc | Trạng thái | Commit |
 |---|---|---|
-| Giảm RAM ảnh (`uint8`), đánh giá giữa chừng (`retain_images=False`) và giới hạn RAM `ffmpeg` | Test đối chiếu từng bit (CPU/CUDA), bộ nhớ và writer đạt; chạy lại Kaggle từ checkpoint PHENIKAA 15.000 bước | |
+| Unified Data Layer cho cảnh chuẩn (`standard.yaml`, fallback số camera, `custom` cho DriveStudio/`prep.smpl`, `ideal_pinhole`/`ftheta` trong `StandardPixelSource`, ghi chú UI Studio) | Xong code, test CPU/GPU, build Studio và docs; nhánh `ftheta` của `StandardPixelSource` chưa train GPU thật; hoãn rolling shutter trên `StandardPixelSource` và `canonical_to_ncore` cho NuRec | |
+| Giảm RAM ảnh (`uint8`), đánh giá giữa chừng (`retain_images=False`) và giới hạn RAM `ffmpeg` | Test đối chiếu từng bit (CPU/CUDA), bộ nhớ và writer đạt; chạy lại Kaggle từ checkpoint PHENIKAA 15.000 bước | `f7415c0` |
 | Nhập nguồn PHENIKAA: calib riêng, camera thiếu ảnh, tên camera viết thường; Studio nhận calib, camera và khoảng khung KITTI-360; thư viện ingest trong bản cài Studio | Đã triển khai và có test hồi quy; nghiệm thu local bằng dataset giả lập từ 30 khung PHENIKAA, không train | |
 | XSIM | **Tạm dừng, đã tắt trong tool (28/11/2026, `disabled` trong `approaches/xsim.yaml`)**: pipeline chạy hết trên Kaggle tới `train.xsim` (loss giảm đều) nhưng T4 16 GB hết VRAM ở bước densify khoảng 7.000–7.800/40.000. Code, môi trường riêng (`envs/install_xsim.sh`), gói quan sát chung (`prep.observations`) và scorer chung được giữ. | `0cf5106`, `19e3d5b`, `ab087e3` |
 | Bàn giao `d2s pack`, ingest và môi trường thân thiện, SMPL theo split | Code và test local hoàn tất; chưa nghiệm thu train GPU cho thay đổi loader; gói 11 run thật đã ghi trên USB và kiểm đủ 15.708 mã băm sau giải nén; Studio đọc 11 run, đã render thử một frame bằng GPU có sẵn | |

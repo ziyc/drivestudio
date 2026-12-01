@@ -468,3 +468,62 @@ def test_validate_reads_lidar_projection_and_camera_tilt(tmp_path: Path) -> None
     # file hỏng: coi như chưa chiếu
     (scene_dir / "reports" / "lidar_check.json").write_text("{bad")
     assert "projection.not_run" in [c.check_id for c in validate_scene(scene_dir, manifest).checks]
+
+
+def test_validate_scene_checks_ftheta_json_for_custom_dataset(tmp_path: Path) -> None:
+    scene_dir = tmp_path / "custom_vinfast_01"
+    for folder in ("images", "intrinsics", "extrinsics", "ego_pose"):
+        (scene_dir / folder).mkdir(parents=True)
+    # Minimal 1x1 PNG
+    png_bytes = (
+        b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
+        b"\x08\x02\x00\x00\x00\x90wS\xde\x00\x00\x00\x0cIDATx\x9cc\xf8\xcf\xc0"
+        b"\x00\x00\x03\x01\x01\x00\x18\xdd\x8d\xb0\x00\x00\x00\x00IEND\xaeB`\x82"
+    )
+    (scene_dir / "images" / "000_0.png").write_bytes(png_bytes)
+    (scene_dir / "extrinsics" / "0.txt").write_text("1 0 0 0\n0 1 0 0\n0 0 1 0\n0 0 0 1\n")
+    (scene_dir / "ego_pose" / "000.txt").write_text("1 0 0 0\n0 1 0 0\n0 0 1 0\n0 0 0 1\n")
+    (scene_dir / "timestamps.txt").write_text("1000000\n")
+    manifest = Manifest.model_validate(
+        {
+            "schema_version": "d2s-manifest/1.2",
+            "scene_id": "custom_vinfast_01",
+            "source": {
+                "dataset": "custom",
+                "sequence_id": "01",
+                "converter": "custom.script",
+                "converter_version": "0.1.0",
+            },
+            "track": "fisheye",
+            "cameras": [
+                {
+                    "camera_id": "front_ftheta",
+                    "model": "ftheta",
+                    "resolution": [1, 1],
+                    "shutter": "GLOBAL",
+                }
+            ],
+            "lidars": [],
+            "timeline": {"reference_sensor": "front_ftheta", "num_frames": 1},
+            "available": {"lidar": False, "cuboids": "none", "egocar_mask": False},
+        }
+    )
+    missing_report = validate_scene(scene_dir, manifest)
+    assert any(c.check_id == "calib.intrinsics_missing" for c in missing_report.checks)
+
+    (scene_dir / "intrinsics" / "0.json").write_text(
+        json.dumps(
+            {
+                "resolution": [1, 1],
+                "principal_point": [0.5, 0.5],
+                "reference_poly": "PIXELDIST_TO_ANGLE",
+                "pixeldist_to_angle_poly": [0.0, 0.01, 0.0, 0.0, 0.0, 0.0],
+                "angle_to_pixeldist_poly": [0.0, 100.0, 0.0, 0.0, 0.0, 0.0],
+                "max_angle": 1.2,
+                "linear_cde": [1.0, 0.0, 0.0],
+            }
+        ),
+        encoding="utf-8",
+    )
+    ok_report = validate_scene(scene_dir, manifest)
+    assert ok_report.summary.errors == 0
