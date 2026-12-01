@@ -340,6 +340,7 @@ export function NovelRenders({
   refreshKey,
   canRender,
   novelStage,
+  compactEmpty = false,
   onOpenDialog,
 }: {
   runId: string;
@@ -348,6 +349,7 @@ export function NovelRenders({
   refreshKey: number;
   canRender: boolean;
   novelStage?: { status: string; error?: { message?: string } | null };
+  compactEmpty?: boolean;
   onOpenDialog: () => void;
 }) {
   const { t, locale } = useI18n();
@@ -403,9 +405,18 @@ export function NovelRenders({
       )}
 
       {items.length === 0 ? (
-        <Empty title={t("run.novel.empty")}>
-          <p>{t("run.novel.empty_hint")}</p>
-        </Empty>
+        compactEmpty ? (
+          <div className="compact-empty">
+            <div>
+              <strong style={{ fontSize: 13 }}>{t("run.novel.empty")}</strong>
+              <div className="small muted">{t("run.novel.empty_hint")}</div>
+            </div>
+          </div>
+        ) : (
+          <Empty title={t("run.novel.empty")}>
+            <p>{t("run.novel.empty_hint")}</p>
+          </Empty>
+        )
       ) : (
         <div className="stack" style={{ gap: 12 }}>
           {items.map((item) => {

@@ -474,8 +474,8 @@ export function RunPage({ runId }: { runId: string }) {
               <div className="stack">
                 {row &&
                   visibleGroups([row]).map((group) => (
-                    <section key={group.id} className="stack" style={{ gap: 8 }}>
-                      <h3 className="small muted row" style={{ gap: 2 }}>
+                    <section key={group.id} className="stack" style={{ gap: 12 }}>
+                      <h3 className="metric-group-title row" style={{ gap: 4 }}>
                         {t(group.label)}
                         <InfoTip>
                           {t(group.hint)}
@@ -489,19 +489,17 @@ export function RunPage({ runId }: { runId: string }) {
                               })}
                         </InfoTip>
                       </h3>
-                      <div className="panel">
-                        <div className="stat-row">
-                          {group.metrics.map((metric) => (
-                            <Stat
-                              key={metric.key}
-                              better={metric.better}
-                              label={t(metric.label)}
-                              hint={metric.hint ? t(metric.hint, { resolution: summary.render_resolution ?? "–" }) : undefined}
-                              value={metric.format(row)}
-                              unit={metric.unit}
-                            />
-                          ))}
-                        </div>
+                      <div className="stat-row">
+                        {group.metrics.map((metric) => (
+                          <Stat
+                            key={metric.key}
+                            better={metric.better}
+                            label={t(metric.label)}
+                            hint={metric.hint ? t(metric.hint, { resolution: summary.render_resolution ?? "–" }) : undefined}
+                            value={metric.format(row)}
+                            unit={metric.unit}
+                          />
+                        ))}
                       </div>
                     </section>
                   ))}
@@ -602,7 +600,7 @@ export function RunPage({ runId }: { runId: string }) {
                           <>
                             {duration(s.duration_s)}
                             {s.stage_id.startsWith("train.") && trainBreakdown(s.duration_s) && (
-                              <div className="small muted" style={{ whiteSpace: "normal", textAlign: "right" }}>
+                              <div className="stage-time-note">
                                 {trainBreakdown(s.duration_s)}
                               </div>
                             )}
@@ -616,7 +614,22 @@ export function RunPage({ runId }: { runId: string }) {
                           </span>
                         )}
                       </td>
-                      <td className="small muted">{paramsLabel(approaches?.[data.approach.approach_id], (s.params ?? {}) as Record<string, unknown>) || "–"}</td>
+                      <td className="small muted">
+                        {(() => {
+                          const text = paramsLabel(approaches?.[data.approach.approach_id], (s.params ?? {}) as Record<string, unknown>);
+                          if (!text) return "–";
+                          if (text.length <= 100) return text;
+                          return (
+                            <details className="stage-params">
+                              <summary>
+                                <span className="stage-params-preview">{text}</span>
+                                <span className="stage-params-toggle">{t("run.stages.params_more")}</span>
+                              </summary>
+                              <div className="stage-params-full">{text}</div>
+                            </details>
+                          );
+                        })()}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -643,6 +656,7 @@ export function RunPage({ runId }: { runId: string }) {
                 refreshKey={novelRefresh}
                 canRender={canNovelRender}
                 novelStage={novelStage}
+                compactEmpty={(videos.data?.items ?? []).length > 0}
                 onOpenDialog={() => setNovelOpen(true)}
               />
               {(videos.data?.items ?? []).length === 0 ? (

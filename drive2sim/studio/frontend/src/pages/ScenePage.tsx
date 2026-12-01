@@ -48,34 +48,6 @@ export function ScenePage({ sceneId }: { sceneId: string }) {
     <div className="page">
       <PageHead
         title={manifest.scene_id}
-        meta={
-          <dl className="facts">
-            <div>
-              <dt>{t("scene.facts.source")}</dt>
-              <dd>{`${manifest.source.dataset} ${manifest.source.sequence_id}`}</dd>
-            </div>
-            <div>
-              <dt>{t("scene.facts.frames")}</dt>
-              <dd>{manifest.timeline.num_frames}</dd>
-            </div>
-            <div>
-              <dt>{t("scene.facts.cameras")}</dt>
-              <dd>{manifest.cameras.length}</dd>
-            </div>
-            <div>
-              <dt>LiDAR</dt>
-              <dd>{yesNo(manifest.available.lidar, t)}</dd>
-            </div>
-            <div>
-              <dt>{t("scene.facts.cuboids")}</dt>
-              <dd>{manifest.available.cuboids}</dd>
-            </div>
-            <div>
-              <dt>{t("scene.facts.converter")}</dt>
-              <dd>{manifest.source.converter}</dd>
-            </div>
-          </dl>
-        }
         actions={
           <>
             <button className="btn ghost icon" onClick={() => setDeleting(true)} title={t("scene.action.delete")} aria-label={t("scene.action.delete")}>
@@ -111,6 +83,7 @@ export function ScenePage({ sceneId }: { sceneId: string }) {
         </Note>
       )}
 
+      <div className="workspace-grid">
       <section className="panel">
         <Tabs<Tab>
           value={tab}
@@ -123,7 +96,6 @@ export function ScenePage({ sceneId }: { sceneId: string }) {
             { value: "runs", label: t("scene.tab.runs"), badge: runs.data?.total },
           ]}
         />
-        <div className={tab === "frames" ? "workspace-grid" : undefined}>
         <div className="panel-body">
           {tab === "frames" &&
             (kaggle ? (
@@ -244,26 +216,28 @@ export function ScenePage({ sceneId }: { sceneId: string }) {
               <Empty title={t("runs.empty.title")} action={<a className="btn" href={href({ page: "new", sceneId })}>{t("nav.menu.new_run")}</a>} />
             ))}
         </div>
-        {tab === "frames" && <aside className="inspector" style={{ paddingTop: 20 }}>
-          <h2>{t("workspace.details")}</h2>
-          <dl className="facts">
-            <div><dt>{t("scene.facts.source")}</dt><dd>{manifest.source.dataset}</dd></div>
-            <div><dt>{t("scene.facts.frames")}</dt><dd>{manifest.timeline.num_frames}</dd></div>
-            <div><dt>{t("scene.facts.cameras")}</dt><dd>{manifest.cameras.length}</dd></div>
-            <div><dt>LiDAR</dt><dd>{yesNo(manifest.available.lidar, t)}</dd></div>
-          </dl>
-          <div className="inspector-section">
-            <h3>{t("scene.tab.checks")}</h3>
-            <p className="small muted" style={{ marginTop: 10 }}>{validation ? t("scene.checks.summary", { errors: validation.summary.errors, warnings: validation.summary.warnings }) : t("workspace.validation.none")}</p>
-            <button className="btn sm" style={{ marginTop: 12 }} onClick={() => setTab("checks")}>{t("workspace.run.open")}</button>
-          </div>
-          <div className="inspector-section"><h3>{t("scene.tab.cameras")}</h3>
-            {manifest.cameras.map((camera) => <p key={camera.camera_id} className="small muted" style={{ marginTop: 8 }}>{camera.camera_id} · {camera.model}</p>)}
-            <button className="btn ghost sm" onClick={() => setTab("cameras")}>{t("scene.tab.cameras")}</button>
-          </div>
-        </aside>}
-        </div>
       </section>
+      <aside className="inspector">
+        <h2>{t("workspace.details")}</h2>
+        <dl className="facts">
+          <div><dt>{t("scene.facts.source")}</dt><dd>{`${manifest.source.dataset} · ${manifest.source.sequence_id}`}</dd></div>
+          <div><dt>{t("scene.facts.frames")}</dt><dd>{manifest.timeline.num_frames}</dd></div>
+          <div><dt>{t("scene.facts.cameras")}</dt><dd>{manifest.cameras.length}</dd></div>
+          <div><dt>LiDAR</dt><dd>{yesNo(manifest.available.lidar, t)}</dd></div>
+          <div><dt>{t("scene.facts.cuboids")}</dt><dd>{manifest.available.cuboids}</dd></div>
+          <div><dt>{t("scene.facts.converter")}</dt><dd>{manifest.source.converter}</dd></div>
+        </dl>
+        <div className="inspector-section">
+          <h3>{t("scene.tab.checks")}</h3>
+          <p className="small muted" style={{ marginTop: 10 }}>{validation ? t("scene.checks.summary", { errors: validation.summary.errors, warnings: validation.summary.warnings }) : t("workspace.validation.none")}</p>
+          <button className="btn sm" style={{ marginTop: 12 }} onClick={() => setTab("checks")}>{t("workspace.run.open")}</button>
+        </div>
+        <div className="inspector-section"><h3>{t("scene.tab.cameras")}</h3>
+          {manifest.cameras.map((camera) => <p key={camera.camera_id} className="small muted" style={{ marginTop: 8 }}>{camera.camera_id} · {camera.model}</p>)}
+          <button className="btn ghost sm" style={{ marginTop: 8 }} onClick={() => setTab("cameras")}>{t("scene.tab.cameras")}</button>
+        </div>
+      </aside>
+      </div>
 
       {deleting && (
         <Confirm
@@ -548,32 +522,33 @@ function Splits({
 
   return (
     <div className="grid-2">
-      <div className="stack" style={{ gap: 10 }}>
-        <h3>{t("scene.splits.title")}</h3>
-        {splits.length === 0 && <p className="muted">{t("scene.splits.none")}</p>}
-        {splits.map((id) => (
-          <div key={id} className="row panel" style={{ padding: "10px 12px" }}>
-            <span className="grow stack" style={{ gap: 2, minWidth: 0 }}>
-              <span className="id ellipsis">{id}</span>
-              {splitCameras[id] && (
-                <span className="small muted ellipsis">
-                  {lensSummary(splitCameras[id].map(modelOf), t)} · {splitCameras[id].join(", ")}
-                </span>
-              )}
-            </span>
-            <a className="btn sm" href={href({ page: "new", sceneId, splitId: id })}>
-              <Play size={15} />
-              {t("scene.splits.run")}
-            </a>
-            <a className="btn sm ghost" href={href({ page: "compare", sceneId, splitId: id })}>
-              {t("nav.menu.compare")}
-            </a>
-            <button className="btn sm ghost icon" onClick={() => setDeleting(id)} aria-label={t("scene.splits.delete", { split: id })}>
-              <Trash2 size={16} />
-            </button>
-          </div>
-        ))}
-      </div>
+      <Panel title={t("scene.splits.title")}>
+        <div className="stack" style={{ gap: 10 }}>
+          {splits.length === 0 && <p className="muted">{t("scene.splits.none")}</p>}
+          {splits.map((id) => (
+            <div key={id} className="split-row">
+              <span className="grow stack" style={{ gap: 2, minWidth: 0 }}>
+                <span className="id ellipsis">{id}</span>
+                {splitCameras[id] && (
+                  <span className="small muted ellipsis">
+                    {lensSummary(splitCameras[id].map(modelOf), t)} · {splitCameras[id].join(", ")}
+                  </span>
+                )}
+              </span>
+              <a className="btn sm" href={href({ page: "new", sceneId, splitId: id })}>
+                <Play size={15} />
+                {t("scene.splits.run")}
+              </a>
+              <a className="btn sm ghost" href={href({ page: "compare", sceneId, splitId: id })}>
+                {t("nav.menu.compare")}
+              </a>
+              <button className="btn sm ghost icon" onClick={() => setDeleting(id)} aria-label={t("scene.splits.delete", { split: id })}>
+                <Trash2 size={16} />
+              </button>
+            </div>
+          ))}
+        </div>
+      </Panel>
       <Panel title={t("scene.splits.new")}>
         <div className="stack" style={{ gap: 15 }}>
           <label className="field" style={{ maxWidth: 252 }}>

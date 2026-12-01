@@ -40,10 +40,12 @@ export function StoragePage({ focus }: { focus?: string }) {
         title={t("storage.page.title")}
         info={t("storage.page.lede")}
         actions={
-          <button className="btn" onClick={preview} disabled={!cache.data?.total}>
-            <Eraser size={19} />
-            {t("storage.gc.action")}
-          </button>
+          section === "cache" ? (
+            <button className="btn" onClick={preview} disabled={!cache.data?.total}>
+              <Eraser size={19} />
+              {t("storage.gc.action")}
+            </button>
+          ) : undefined
         }
       />
       <Segmented label={t("storage.page.title")} value={section} onChange={setSection} options={[
@@ -55,7 +57,7 @@ export function StoragePage({ focus }: { focus?: string }) {
       <ErrorBox error={cache.error} onRetry={cache.reload} />
       {cache.data && (
         <section className="panel">
-          <div className="stat-row">
+          <div className="stat-row cols-3">
             <div className="stat">
               <div className="label">{t("storage.stat.entries")}</div>
               <div className="value">{cache.data.total}</div>

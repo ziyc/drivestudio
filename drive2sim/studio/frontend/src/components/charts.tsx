@@ -113,8 +113,8 @@ export function ScatterChart({
   /** Mỗi nhóm một đường Pareto riêng (ví dụ mỗi split), thay vì một đường chung. */
   frontByGroup?: boolean;
 }) {
-  // Chừa 15% lề để chấm nhỏ nhất và lớn nhất không nằm sát trục.
-  const { xRange, yRange, px, py } = project(points, 0.15);
+  // Chừa 22% lề để chấm và nhãn không nằm sát trục hoặc đè lên đơn vị trục ngang.
+  const { xRange, yRange, px, py } = project(points, 0.22);
   const best = Math.max(...points.map((p) => p.y));
   const groups = groupOrder ?? [...new Set(points.map((p) => p.group ?? p.name ?? ""))];
   const groupOf = (p: Point) => p.group ?? p.name ?? "";
@@ -124,12 +124,15 @@ export function ScatterChart({
       ? groups.map((g) => ({ group: g, points: paretoFront(points.filter((p) => groupOf(p) === g), xBetter) }))
       : [{ group: "", points: paretoFront(points, xBetter) }];
   const marked = (p: Point) => (xBetter ? fronts.some((f) => f.points.includes(p)) : p.y === best);
-  // Đẩy nhãn của các chấm gần nhau ra xa theo chiều dọc để không đè lên nhau.
+  // Đẩy nhãn của các chấm gần nhau ra xa theo chiều dọc và giữ cách trục đáy để không đè trục.
   const labelY = new Map<Point, number>();
   const placed: { x: number; y: number }[] = [];
+  const maxLabelY = H - PAD.bottom - 18;
   for (const p of [...points].sort((a, b) => py(a.y) - py(b.y))) {
-    let y = py(p.y) + 5;
-    while (placed.some((q) => Math.abs(q.x - px(p.x)) < 170 && Math.abs(q.y - y) < 19)) y += 19;
+    let y = Math.min(maxLabelY, Math.max(PAD.top + 12, py(p.y) + 5));
+    while (placed.some((q) => Math.abs(q.x - px(p.x)) < 170 && Math.abs(q.y - y) < 19)) {
+      y = y + 19 <= maxLabelY ? y + 19 : y - 19;
+    }
     placed.push({ x: px(p.x), y });
     labelY.set(p, y);
   }

@@ -449,6 +449,7 @@
   "run.stages.seconds": "Time",
   "run.stages.vram": "VRAM (MB)",
   "run.stages.params": "Parameters",
+  "run.stages.params_more": "Show all parameters",
   "run.stages.reused": "reused from cache",
   "run.stages.from_cache": "reused from cache",
   "run.videos.none": "No videos yet",

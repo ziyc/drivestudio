@@ -116,7 +116,7 @@ function GroupTable({ group }: { group: BenchmarkGroup }) {
         )}
         {rows.length > 0 && (
         <div className="table-wrap">
-          <table className="centered">
+          <table>
             <thead>
               <tr>
                 {headers.map((h) => (
@@ -230,7 +230,7 @@ function StudyPanel({ study }: { study: StudyResult }) {
         )}
         {study.points.length > 0 && (
         <div className="table-wrap">
-          <table className="centered">
+          <table>
             <thead>
               <tr>
                 <th className="num">{xLabel}</th>

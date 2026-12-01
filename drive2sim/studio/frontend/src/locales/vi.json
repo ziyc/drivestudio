@@ -449,6 +449,7 @@
   "run.stages.seconds": "Thời gian",
   "run.stages.vram": "VRAM (MB)",
   "run.stages.params": "Tham số",
+  "run.stages.params_more": "Xem đủ tham số",
   "run.stages.reused": "dùng lại cache",
   "run.stages.from_cache": "dùng lại cache",
   "run.videos.none": "Chưa có video",
