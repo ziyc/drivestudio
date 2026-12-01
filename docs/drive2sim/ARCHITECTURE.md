@@ -739,7 +739,8 @@ Chạy script bằng `python -m`, ví dụ `python -m drive2sim.recon.tools.trai
 | Cần thêm | Đặt ở | Tên file, tên lớp | Đăng ký hoặc khai báo ở |
 |---|---|---|---|
 | Dataset đã có script tiền xử lý của DriveStudio | `drive2sim/ingest/drivestudio.py` | Một dòng `DriveStudioSource` trong `SOURCES` (camera, LiDAR, cách đổi tên chuỗi sang `--scene_ids`) | Hàm `_detect_<dataset>` trong `drive2sim/ingest/detect.py`, thêm vào `_DETECTORS` |
-| Nguồn dữ liệu mới chưa có script (CARLA, COLMAP, dữ liệu mentor) | `drive2sim/ingest/` | `<dataset>.py`, lớp `<Dataset>Converter`; ghi ra định dạng chuẩn (CONTRACTS mục 2.1) | Nhánh trong `drive2sim/ingest/dispatch.py` và hàm nhận dạng trong `detect.py` |
+| Nguồn dữ liệu mới chưa có script (CARLA, dữ liệu hãng xe riêng) | `drive2sim/ingest/` và `drive2sim/ingest/readers/` | Bộ đọc định dạng trong `readers/` (`pointcloud.py`, `calib.py`, `poses.py`, `boxes.py`, `colmap.py`, `nerfstudio.py`), bộ quét tự động `probe.py` và converter chuẩn `custom.py`; COLMAP, Nerfstudio và thư mục tự thu đi trực tiếp qua `d2s scene ingest` | Nhánh trong `drive2sim/ingest/dispatch.py` và hàm nhận dạng trong `detect.py` |
+| Đánh giá độ sẵn sàng theo từng method | `drive2sim/engine/readiness.py` | `assess_scene_readiness`, `assess_probe_readiness` | `d2s scene validate/show/ingest`, `d2s source inspect`, `GET /api/scenes/{scene_id}` |
 | Phát quỹ đạo đã render trong viewer trình duyệt | `drive2sim/studio/frontend/src/viewer/` | `renderedTrajectory.ts`: đọc pose, nội tham số, ánh xạ bước phát sang khung cảnh | `ViewerPage.tsx`; API danh sách render cung cấp `trajectory_url` (CONTRACTS mục 11.1) |
 | Stage mới | `drive2sim/stages/<nhóm>/` | `<tên>.py`, lớp `<Nhóm><Tên>Stage`, `stage_id` là `<nhóm>.<tên>` | `@register_stage("<nhóm>.<tên>")` trong chính file đó |
 | Loại artifact mới | `drive2sim/core/schema.py` | giá trị mới của `artifact_type` | Bảng CONTRACTS mục 5.4 |
@@ -975,6 +976,7 @@ KITTI-360 và PHENIKAA đã dùng chung `StandardPixelSource`; có ánh xạ tê
 
 | Việc | Trạng thái | Commit |
 |---|---|---|
+| Auto-Intake đa định dạng (`ingest/readers/`, `probe.py`, `custom.py`, COLMAP/Nerfstudio/unstructured, kiểm tra nội dung/chất lượng `validate.py`, `engine/readiness.py`, Studio UI `IngestDrawer` & `ScenePage`) | Xong code, test `.venv` / GPU / Python 3.9, build Studio và docs; chưa chạy train GPU thật trên cảnh tự thu ngoài đời thực | |
 | Unified Data Layer cho cảnh chuẩn (`standard.yaml`, fallback số camera, `custom` cho DriveStudio/`prep.smpl`, `ideal_pinhole`/`ftheta` trong `StandardPixelSource`, ghi chú UI Studio, script mẫu `convert_custom_scene.py` và `docs/datasets/custom.md`) | Xong code, test CPU/GPU, build Studio và docs; nhánh `ftheta` của `StandardPixelSource` chưa train GPU thật; hoãn rolling shutter trên `StandardPixelSource` và `canonical_to_ncore` cho NuRec | |
 | Giảm RAM ảnh (`uint8`), đánh giá giữa chừng (`retain_images=False`) và giới hạn RAM `ffmpeg` | Test đối chiếu từng bit (CPU/CUDA), bộ nhớ và writer đạt; chạy lại Kaggle từ checkpoint PHENIKAA 15.000 bước | `f7415c0` |
 | Nhập nguồn PHENIKAA: calib riêng, camera thiếu ảnh, tên camera viết thường; Studio nhận calib, camera và khoảng khung KITTI-360; thư viện ingest trong bản cài Studio | Đã triển khai và có test hồi quy; nghiệm thu local bằng dataset giả lập từ 30 khung PHENIKAA, không train | |

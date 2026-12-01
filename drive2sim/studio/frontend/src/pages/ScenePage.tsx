@@ -206,6 +206,58 @@ export function ScenePage({ sceneId }: { sceneId: string }) {
                     </tbody>
                   </table>
                 </div>
+                {scene.data.readiness && scene.data.readiness.length > 0 && (
+                  <div className="stack" style={{ gap: 6 }}>
+                    <h3>{t("scene.readiness.title")}</h3>
+                    <div className="table-wrap">
+                      <table>
+                        <thead>
+                          <tr>
+                            <th>{t("scene.readiness.method")}</th>
+                            <th>{t("scene.readiness.status")}</th>
+                            <th>{t("scene.readiness.detail")}</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {scene.data.readiness.map((item) => {
+                            const opts = Object.entries(item.recommended_options ?? {})
+                              .map(([k, v]) => `${k}=${String(v)}`)
+                              .join(", ");
+                            const detail =
+                              item.status === "ready" || item.status === "ready_with_warnings"
+                                ? [
+                                    opts,
+                                    item.camera_subset ? `camera: ${item.camera_subset.join(", ")}` : "",
+                                    item.warnings[0] ?? "",
+                                  ]
+                                    .filter(Boolean)
+                                    .join(" · ")
+                                : item.reasons[0] ?? "";
+                            const cls =
+                              item.status === "ready"
+                                ? "check-info"
+                                : item.status === "ready_with_warnings"
+                                  ? "check-warning"
+                                  : "check-error";
+                            return (
+                              <tr key={item.approach_id}>
+                                <td className="nowrap">
+                                  <strong>{item.name}</strong> <code className="faint">{item.approach_id}</code>
+                                </td>
+                                <td className="nowrap">
+                                  <span className={`status ${cls}`}>
+                                    {t(`scene.readiness.status.${item.status}`)}
+                                  </span>
+                                </td>
+                                <td className="small muted">{detail}</td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
                 {manifest.available.lidar && <LidarOverlay sceneId={sceneId} kaggle={Boolean(kaggle)} onChange={scene.reload} />}
                 {!kaggle && <EgoMaskEditor sceneId={sceneId} />}
               </div>

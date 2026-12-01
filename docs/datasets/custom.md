@@ -44,7 +44,28 @@ data/custom_<tên_chuỗi>/
 
 *\*`3dgeer` với `ftheta` yêu cầu bản `gsplat` có `ftheta_coeffs` trong `get_camera_tanfov`.*
 
-## 2. Chuyển dữ liệu bằng script mẫu có sẵn
+## 2. Cách nạp tự động 1 bước (khuyến nghị)
+
+Chỉ cần trỏ thẳng vào thư mục dữ liệu gốc (hoặc chọn trong hộp thoại **Nạp cảnh** của Studio):
+
+```bash
+d2s source inspect /path/to/raw_folder   # xem cây thư mục, phân nhóm file, dự báo method chạy được
+d2s scene ingest /path/to/raw_folder     # tự chuyển sang cảnh chuẩn + kiểm tra + bảng Method Readiness
+```
+
+Hệ thống tự nhận diện và chuyển đổi các dạng sau:
+- **COLMAP** (`sparse/0/cameras.{bin,txt}`, `images.{bin,txt}` + ảnh)
+- **Nerfstudio / Instant-NGP** (`transforms.json`, tự đổi OpenGL → OpenCV)
+- **`scene_spec.json`** hoặc **thư mục đã ở bố cục chuẩn** (`images/`, `intrinsics/`, `extrinsics/`)
+- **Thư mục tự do** gồm ảnh camera (`.jpg/.png`), calib (`.txt`, `.json`, OpenCV/ROS `.yaml`, `ftheta` JSON), pose (thư mục 4×4, KITTI `poses.txt`, TUM, CSV, JSON), LiDAR tuỳ chọn (`.bin` 4/5/6 float32, `.pcd`, `.ply`, `.las/.laz`), và box 3D tuỳ chọn (`instances/`, KITTI `label_2`, JSON/OpenLABEL).
+
+Nếu file extrinsics trần không ghi nhãn chiều/hệ trục (và không có LiDAR tự kiểm chứng chéo), lệnh dừng và báo rõ 1–2 cờ cần xác nhận, ví dụ:
+
+```bash
+d2s scene ingest /path/to/raw_folder --extrinsics-dir cam_to_ego --convention opencv
+```
+
+## 2.1 Chuyển thủ công bằng script mẫu có sẵn
 
 ### Cách A: Không cần viết code trong `drive2sim` (dùng file JSON spec)
 

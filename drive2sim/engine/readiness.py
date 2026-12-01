@@ -30,7 +30,7 @@ from drive2sim.core.schema import (
 )
 from drive2sim.core.split import make_split
 from drive2sim.engine.approaches import list_approach_ids, load_approach
-from drive2sim.engine.registry import load_builtin_stages
+from drive2sim.engine.registry import REGISTRY, StageRegistry, load_builtin_stages
 from drive2sim.engine.resolve import ApproachDisabledError, BlockedError, ResolveError, resolve
 
 MIN_RECOMMENDED_FRAMES = 10
@@ -99,6 +99,7 @@ def _try_resolve_approach(
     approach: Approach,
     manifest: Manifest,
     cameras: Sequence[str],
+    registry: StageRegistry = REGISTRY,
 ) -> tuple[bool, dict[str, OptionValue], list[str]]:
     """Thử tìm một tổ hợp lựa chọn hợp lệ cho ``approach`` trên tập ``cameras``.
 
@@ -109,7 +110,7 @@ def _try_resolve_approach(
     best_reasons: list[str] = []
     for options in _candidate_option_sets(approach):
         try:
-            plan = resolve(approach, manifest, split, option_values=options)
+            plan = resolve(approach, manifest, split, option_values=options, registry=registry)
             return True, dict(plan.options), []
         except BlockedError as error:
             reasons = [reason.message for reason in error.reasons]
@@ -144,6 +145,7 @@ def _scene_quality_warnings(
 def assess_scene_readiness(
     manifest: Manifest,
     validation: Optional[ValidationReport] = None,
+    registry: Optional[StageRegistry] = None,
 ) -> list[dict[str, object]]:
     """Đánh giá khả năng chạy của cảnh đối với mọi approach đang có trong tool.
 
@@ -154,6 +156,7 @@ def assess_scene_readiness(
     Args:
         manifest: Manifest của cảnh cần đánh giá.
         validation: Báo cáo kiểm tra ``ValidationReport``, nếu đã có.
+        registry: Bảng stage tuỳ chọn (mặc định dùng ``REGISTRY`` sau khi nạp stage sẵn có).
 
     Returns:
         Danh sách dict theo thứ tự nhóm hướng tiếp cận rồi tên method, mỗi mục gồm:
@@ -161,7 +164,11 @@ def assess_scene_readiness(
         (``"ready" | "ready_with_warnings" | "blocked" | "disabled"``),
         ``recommended_options``, ``camera_subset``, ``reasons``, ``warnings``.
     """
-    load_builtin_stages()
+    if registry is None:
+        load_builtin_stages()
+        active_registry = REGISTRY
+    else:
+        active_registry = registry
     validation_errors, base_warnings = _scene_quality_warnings(manifest, validation)
     all_cameras = [camera.camera_id for camera in manifest.cameras]
     approaches = sorted(
@@ -190,7 +197,9 @@ def assess_scene_readiness(
         camera_subset: Optional[list[str]] = None
         extra_warnings: list[str] = []
         try:
-            ok, options, reasons = _try_resolve_approach(approach, manifest, all_cameras)
+            ok, options, reasons = _try_resolve_approach(
+                approach, manifest, all_cameras, registry=active_registry
+            )
         except ApproachDisabledError as error:
             results.append(
                 {
@@ -214,7 +223,9 @@ def assess_scene_readiness(
                 if _normalize_model(camera.model) in approach.requires.camera_models
             ]
             if compatible and len(compatible) < len(all_cameras):
-                sub_ok, sub_options, _ = _try_resolve_approach(approach, manifest, compatible)
+                sub_ok, sub_options, _ = _try_resolve_approach(
+                    approach, manifest, compatible, registry=active_registry
+                )
                 if sub_ok:
                     ok = True
                     options = sub_options
