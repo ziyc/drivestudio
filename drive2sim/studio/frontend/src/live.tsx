@@ -24,13 +24,19 @@ interface Live {
   progress: Record<string, RunProgress>;
   jobs: Job[];
   refreshJobs: () => void;
+  connection: "connecting" | "connected" | "reconnecting";
+  jobsError: boolean;
+  lastUpdated: number | null;
 }
 
-const LiveContext = createContext<Live>({ tick: 0, statuses: {}, progress: {}, jobs: [], refreshJobs: () => undefined });
+const LiveContext = createContext<Live>({ tick: 0, statuses: {}, progress: {}, jobs: [], refreshJobs: () => undefined, connection: "connecting", jobsError: false, lastUpdated: null });
 
 export function LiveProvider({ children }: { children: ReactNode }) {
   const { t } = useI18n();
   const toast = useToast();
+  const [connection, setConnection] = useState<Live["connection"]>("connecting");
+  const [jobsError, setJobsError] = useState(false);
+  const [lastUpdated, setLastUpdated] = useState<number | null>(null);
   const [tick, setTick] = useState(0);
   const [statuses, setStatuses] = useState<Record<string, string>>({});
   const [progress, setProgress] = useState<Record<string, RunProgress>>({});
@@ -46,7 +52,12 @@ export function LiveProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const source = new EventSource("/api/events");
-    const read = (raw: MessageEvent) => ({ ...JSON.parse(raw.data), event: raw.type }) as RunEvent;
+    source.onopen = () => setConnection("connected");
+    source.onerror = () => setConnection("reconnecting");
+    const read = (raw: MessageEvent): RunEvent => {
+      setLastUpdated(Date.now());
+      return { ...JSON.parse(raw.data), event: raw.type } as RunEvent;
+    };
     source.addEventListener("status", (raw) => {
       const event = read(raw as MessageEvent);
       if (event.stage_id == null && event.status) setStatuses((s) => ({ ...s, [event.run_id]: event.status! }));
@@ -107,10 +118,14 @@ export function LiveProvider({ children }: { children: ReactNode }) {
           }
           known.current[job.job_id] = job.status;
         }
+        setJobsError(false);
         setJobs(data.items);
         schedule(data.items.some((job) => job.status === "queued" || job.status === "running"));
       })
-      .catch(() => schedule(false));
+      .catch(() => {
+        if (alive) setJobsError(true);
+        schedule(false);
+      });
     return () => {
       alive = false;
       window.clearTimeout(timer);
@@ -118,7 +133,7 @@ export function LiveProvider({ children }: { children: ReactNode }) {
   }, [jobPoll]);
 
   const refreshJobs = () => setJobPoll((n) => n + 1);
-  return <LiveContext.Provider value={{ tick, statuses, progress, jobs, refreshJobs }}>{children}</LiveContext.Provider>;
+  return <LiveContext.Provider value={{ tick, statuses, progress, jobs, refreshJobs, connection, jobsError, lastUpdated }}>{children}</LiveContext.Provider>;
 }
 
 export function useLive(): Live {

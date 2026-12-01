@@ -5,7 +5,7 @@ import {
   Bot,
   Box,
   Boxes,
-  Gauge,
+  Gamepad2,
   HardDrive,
   Package,
   Languages,
@@ -16,7 +16,6 @@ import {
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
-  Play,
   Search,
   Sun,
   Trophy,
@@ -41,32 +40,24 @@ interface MenuItem {
 }
 
 const ICON = 17;
-const MENU: { group: string | null; items: MenuItem[] }[] = [
-  {
-    group: null,
-    items: [{ key: "nav.menu.overview", route: { page: "overview" }, pages: ["overview"], icon: <LayoutDashboard size={ICON} /> }],
-  },
-  {
-    group: "nav.group.data",
-    items: [{ key: "nav.menu.scenes", route: { page: "scenes" }, pages: ["scenes", "scene"], icon: <Boxes size={ICON} /> }],
-  },
-  {
-    group: "nav.group.experiments",
-    items: [
-      { key: "nav.menu.new_run", route: { page: "new" }, pages: ["new"], icon: <Play size={ICON} /> },
-      { key: "nav.menu.runs", route: { page: "runs" }, pages: ["runs", "run"], icon: <ListChecks size={ICON} /> },
-      { key: "nav.menu.compare", route: { page: "compare" }, pages: ["compare"], icon: <Trophy size={ICON} /> },
-      { key: "nav.menu.benchmark", route: { page: "benchmark" }, pages: ["benchmark"], icon: <ListOrdered size={ICON} /> },
-    ],
-  },
-  {
-    group: "nav.group.results",
-    items: [
-      { key: "nav.menu.viewer", route: { page: "viewer" }, pages: ["viewer"], icon: <Box size={ICON} /> },
-      { key: "nav.menu.storage", route: { page: "storage" }, pages: ["storage"], icon: <HardDrive size={ICON} /> },
-      { key: "nav.menu.libraries", route: { page: "libraries" }, pages: ["libraries"], icon: <Package size={ICON} /> },
-    ],
-  },
+const MENU: { group: string; items: MenuItem[] }[] = [
+  { group: "workspace.navigation", items: [
+    { key: "nav.menu.overview", route: { page: "overview" }, pages: ["overview"], icon: <LayoutDashboard size={ICON} /> },
+    { key: "nav.menu.scenes", route: { page: "scenes" }, pages: ["scenes", "scene"], icon: <Boxes size={ICON} /> },
+    { key: "nav.menu.runs", route: { page: "runs" }, pages: ["runs", "run", "new"], icon: <ListChecks size={ICON} /> },
+  ] },
+  { group: "workspace.analysis", items: [
+    { key: "nav.menu.compare", route: { page: "compare" }, pages: ["compare"], icon: <Trophy size={ICON} /> },
+    { key: "nav.menu.benchmark", route: { page: "benchmark" }, pages: ["benchmark"], icon: <ListOrdered size={ICON} /> },
+  ] },
+  { group: "workspace.spatial", items: [
+    { key: "nav.menu.viewer", route: { page: "viewer" }, pages: ["viewer"], icon: <Box size={ICON} /> },
+    { key: "nav.menu.drive", route: { page: "drive" }, pages: ["drive"], icon: <Gamepad2 size={ICON} /> },
+  ] },
+  { group: "workspace.system", items: [
+    { key: "nav.menu.storage", route: { page: "storage" }, pages: ["storage"], icon: <HardDrive size={ICON} /> },
+    { key: "nav.menu.libraries", route: { page: "libraries" }, pages: ["libraries"], icon: <Package size={ICON} /> },
+  ] },
 ];
 
 type Theme = "system" | "light" | "dark";
@@ -75,7 +66,8 @@ const THEME_KEY = "d2s.theme";
 function useTheme(): [Theme, () => void] {
   const [theme, setTheme] = useState<Theme>(() => {
     try {
-      return (localStorage.getItem(THEME_KEY) as Theme) || "system";
+      const saved = localStorage.getItem(THEME_KEY);
+      return saved === "dark" || saved === "light" || saved === "system" ? saved : "system";
     } catch {
       return "system";
     }
@@ -190,15 +182,11 @@ export function Layout({ route, children }: { route: Route; children: ReactNode 
   const ThemeIcon = theme === "dark" ? Moon : theme === "light" ? Sun : Monitor;
   return (
     <div className={`shell${collapsed ? " nav-collapsed" : ""}`}>
+      <a className="skip-link" href="#main-content" onClick={(event) => { event.preventDefault(); document.getElementById("main-content")?.focus(); }}>{t("workspace.skip")}</a>
       <nav className="nav" aria-label="drive2sim">
         <div className="brand-row">
           <a className="brand" href="#/">
-            <span className="brand-mark" aria-hidden="true">
-              <Gauge size={20} />
-            </span>
-            <span className="brand-name">
-              drive<b>2</b>sim
-            </span>
+            <span className="brand-name">drive2sim<small>STUDIO</small></span>
           </a>
           <button
             className="btn ghost icon nav-toggle"
@@ -211,10 +199,10 @@ export function Layout({ route, children }: { route: Route; children: ReactNode 
           </button>
         </div>
         {MENU.map((section) => (
-          <div key={section.group ?? "top"} style={{ display: "contents" }}>
+          <div key={section.group} className={`nav-section${section.group === "workspace.system" ? " nav-system" : ""}`}>
             {section.group && <div className="nav-group">{t(section.group)}</div>}
             {section.items.map((item) => (
-              <a key={item.key} href={href(item.route)} aria-current={item.pages.includes(route.page) ? "page" : undefined} title={t(item.key)}>
+              <a key={item.key} href={href(item.route)} aria-current={item.pages.includes(route.page) ? "page" : undefined} title={t(item.key)} aria-label={t(item.key)}>
                 {item.icon}
                 <span className="label-long">{t(item.key)}</span>
                 {item.key === "nav.menu.runs" && runningCount > 0 && <span className="count">{runningCount}</span>}
@@ -222,13 +210,17 @@ export function Layout({ route, children }: { route: Route; children: ReactNode 
             ))}
           </div>
         ))}
+        <div className="workspace-connection" role="status">
+          <span className={`connection-dot ${live.connection}`} />
+          <span>{t(`workspace.connection.${live.connection}`)}</span>
+        </div>
       </nav>
       <div className="main">
         <header className="topbar">
           <Crumbs route={route} />
           {studio.data?.demo && (
-            <span className="demo-badge">
-              {t("nav.demo.label")}
+            <span className="demo-badge" aria-label={t("nav.demo.label")}>
+              <span className="demo-label">{t("nav.demo.label")}</span><span className="demo-short">{t("workspace.demo.short")}</span>
               <InfoTip>{t("nav.demo.info", { workdir: studio.data.workdir })}</InfoTip>
             </span>
           )}
@@ -249,15 +241,21 @@ export function Layout({ route, children }: { route: Route; children: ReactNode 
             <ThemeIcon size={20} />
           </button>
           <button
-            className="btn ghost sm"
             onClick={() => setLocale(locale === "vi" ? "en" : "vi")}
+            className="btn ghost sm locale-toggle"
             title={t("nav.menu.language")}
           >
             <Languages size={19} />
             {locale === "vi" ? "VI" : "EN"}
           </button>
         </header>
-        <main className="content">{children}</main>
+        {(live.connection === "reconnecting" || live.jobsError) && (
+          <div className="connection-banner" role="status">
+            {t(live.connection === "reconnecting" ? "workspace.connection.warning" : "workspace.jobs.warning")}
+            <button className="btn ghost sm" onClick={live.refreshJobs}>{t("workspace.retry")}</button>
+          </div>
+        )}
+        <main className={`content page-${route.page}`} id="main-content" tabIndex={-1}>{children}</main>
       </div>
       {palette && <CommandPalette onClose={() => setPalette(false)} />}
       {activity && <ActivityDrawer onClose={() => setActivity(false)} />}

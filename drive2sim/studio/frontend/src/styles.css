@@ -1,15 +1,6 @@
-/* Studio: công cụ của một nhóm tái dựng cảnh lái xe. Phong cách "minh hoạ hiện đại":
-   - Giao diện sáng là mặc định: trắng thuần, panel phân biệt bằng viền; giao diện tối đen thuần,
-     cùng bộ màu nhấn.
-   - Hai màu nhấn, mỗi màu một việc: xanh ngọc đậm cho hành động và mục đang chọn; vàng vạch đường
-     cho thứ đang chuyển động (stage đang chạy, tiến độ), logo và minh hoạ. Không dùng vàng cho chữ.
-   - Màu trạng thái: xanh lá xong, xanh dương đang chạy, đỏ lỗi, cam cảnh báo.
-   - Dữ liệu số (metric) tô theo bảng màu Turbo, cùng bảng màu hay dùng để tô điểm LiDAR.
-   - Bộ chữ của P-087: Plus Jakarta Sans cho chữ giao diện; IBM Plex Mono cho lớp "kỹ thuật":
-     tiêu đề cột và nhãn trường (chữ hoa nhỏ, giãn chữ), giá trị, ID, mã, thời điểm, log (chữ số
-     đều cột).
-   - Bo góc theo cấp: khung ứng dụng 0, panel 16px, nút và ô nhập 10px, nhãn tròn hẳn.
-   - Minh hoạ phẳng (components/Illustration.tsx) ở Tổng quan, màn chọn nguồn 3D, trạng thái trống. */
+/* Widget Studio: camera, video, biểu đồ, trạng thái, mask và viewer.
+   Token và bố cục workspace theo gallery v2 nằm trong workspace.css (nạp sau file này).
+   Giữ các quy tắc widget kế thừa để không thay đổi phép chiếu và hành vi công cụ. */
 
 :root {
   --bg: #ffffff;
@@ -758,7 +749,7 @@ th button.sorted .sort-icon { color: var(--accent-ink); opacity: 1; }
 
 /* ------------------------------------------------------------------ chữ kỹ thuật (theo P-087) */
 
-/* Tiêu đề cột và nhãn trường: mono, nhỏ, chữ hoa, giãn chữ. */
+/* Kiểu chữ kế thừa; workspace.css đặt lại nhãn theo font hệ thống. */
 th, .facts dt, .stat .label {
   font-family: var(--font-code); font-size: 12px; line-height: 1.35; font-weight: 600;
   letter-spacing: 0.05em; text-transform: uppercase;

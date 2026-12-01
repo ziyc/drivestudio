@@ -139,6 +139,16 @@ Yêu cầu riêng cho chế độ Colab:
 
 Studio là giao diện web chạy trên máy đang dùng. Nhóm A–D chỉ cần approach đạt L1. Trừ viewer 3DGS ở chế độ chính, nhóm A–D không cần GPU CUDA.
 
+**Bố cục workspace.** Giao diện theo gallery v2: sidebar theo nhóm công việc, toolbar thống nhất,
+nền trung tính và inspector theo đối tượng; sáng/tối, tiếng Việt/Anh, sử dụng được bằng bàn phím.
+Inspector chuyển xuống dưới ở màn hẹp. Tổng quan ưu tiên việc cần chú ý và run đang chạy.
+Danh sách run cho chọn để xem tóm tắt rồi mở chi tiết. Tab cảnh/run giữ khi reload và Back.
+Nạp dữ liệu có nguồn trên server, upload hoặc Drive, kèm probe và xác nhận quy ước;
+bảng sẵn sàng theo cảnh giữ ở phần kiểm tra. Kết quả chunked có bảng chunk và chỗ nối riêng,
+không xếp hạng cùng nhóm thường. Khi mất cập nhật trực tiếp hoặc phải dùng preview gần đúng,
+giao diện nêu rõ trạng thái. Các số trên ảnh mockup chỉ minh hoạ, hành vi theo CONTRACTS.
+
+
 **A. Dữ liệu đầu vào**
 - Tổng quan cảnh: nguồn, số khung, thời lượng, những gì có và thiếu (từ manifest).
 - Sơ đồ rig nhìn từ trên xuống: vị trí, hướng, FOV, loại ống kính của từng camera.

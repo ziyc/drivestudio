@@ -98,7 +98,7 @@ export function Empty({ title, children, action }: { title: ReactNode; children?
 }
 
 /** Hộp lỗi API. Ở tiếng Anh, tiêu đề dịch theo error.code; thông báo gốc tiếng Việt vẫn hiện. */
-export function ErrorBox({ error }: { error: ApiError | null | undefined }) {
+export function ErrorBox({ error, onRetry }: { error: ApiError | null | undefined; onRetry?: () => void }) {
   const { t, locale } = useI18n();
   if (!error) return null;
   const reasons = (error.details?.reasons as { message: string }[] | undefined) ?? [];
@@ -108,6 +108,7 @@ export function ErrorBox({ error }: { error: ApiError | null | undefined }) {
       <div>
         <strong>{locale === "en" ? t(`errors.${error.code}`) : error.message}</strong>
         {locale === "en" && <div className="detail">{error.message}</div>}
+        {onRetry && <button className="btn sm" onClick={onRetry}>{t("workspace.retry")}</button>}
         {reasons.length > 0 && (
           <ul>
             {reasons.map((reason) => (
@@ -139,11 +140,22 @@ export function Tabs<T extends string>({
   items: { value: T; label: ReactNode; badge?: ReactNode }[];
 }) {
   return (
-    <div className="tabs" role="tablist">
+    <div className="tabs" role="tablist" onKeyDown={(event) => {
+      if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+      event.preventDefault();
+      const current = items.findIndex((item) => item.value === value);
+      const index = event.key === "Home" ? 0 : event.key === "End" ? items.length - 1
+        : (current + (event.key === "ArrowRight" ? 1 : -1) + items.length) % items.length;
+      if (!items[index]) return;
+      onChange(items[index].value);
+      event.currentTarget.querySelectorAll<HTMLButtonElement>("[role=tab]")[index]?.focus();
+    }}>
       {items.map((item) => (
         <button
           key={item.value}
           role="tab"
+          type="button"
+          tabIndex={item.value === value ? 0 : -1}
           aria-selected={item.value === value}
           onClick={() => onChange(item.value)}
         >
@@ -186,13 +198,60 @@ export function Segmented<T extends string | number | boolean>({
   );
 }
 
-/** Bắt phím Escape để đóng lớp phủ. */
-function useEscape(onClose: () => void) {
+/** Giữ focus trong lớp phủ trên cùng và trả lại nút mở khi đóng. */
+export function useDialogFocus() {
+  const ref = useRef<HTMLDivElement>(null);
+  // Ghi nhớ trước commit: autoFocus của con chạy trước useEffect.
+  const previousRef = useRef(document.activeElement as HTMLElement | null);
   useEffect(() => {
-    const handler = (event: KeyboardEvent) => event.key === "Escape" && onClose();
+    const previous = previousRef.current;
+    const container = ref.current;
+    if (!container) return;
+    const elements = () => Array.from(container.querySelectorAll<HTMLElement>(
+      'button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex="0"]',
+    )).filter((element) => element.getClientRects().length > 0);
+    (container.querySelector<HTMLElement>("[data-initial-focus]") ?? elements()[0] ?? container).focus();
+    const onKey = (event: KeyboardEvent) => {
+      const dialogs = document.querySelectorAll('[aria-modal="true"]');
+      if (!container.contains(dialogs[dialogs.length - 1]) && container !== dialogs[dialogs.length - 1]) return;
+      if (event.key !== "Tab") return;
+      const focusable = elements();
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (!first) { event.preventDefault(); container.focus(); return; }
+      if (event.shiftKey && (document.activeElement === first || !container.contains(document.activeElement))) {
+        event.preventDefault(); last.focus();
+      } else if (!event.shiftKey && (document.activeElement === last || !container.contains(document.activeElement))) {
+        event.preventDefault(); first.focus();
+      }
+    };
+    document.addEventListener("keydown", onKey, true);
+    return () => {
+      document.removeEventListener("keydown", onKey, true);
+      if (previous?.isConnected) previous.focus();
+    };
+  }, []);
+  return ref;
+}
+
+/** Đóng lớp phủ trên cùng bằng Escape; tooltip đã xử lý phím thì không đóng tiếp. */
+function useEscape(onClose: () => void, disabled = false, container?: { current: HTMLDivElement | null }) {
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  useEffect(() => {
+    const handler = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || disabled) return;
+      const dialogs = document.querySelectorAll('[aria-modal="true"]');
+      const top = dialogs[dialogs.length - 1];
+      if (container?.current && top && !container.current.contains(top)) return;
+      // Tooltip xử lý Escape trên document trước listener của lớp phủ.
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      closeRef.current();
+    };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [onClose]);
+  }, [disabled]);
 }
 
 /** Hộp thoại xác nhận trước một việc khó hoàn tác (xoá). Liệt kê những gì sẽ bị ảnh hưởng. */
@@ -216,9 +275,8 @@ export function Confirm({
   const { t } = useI18n();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
-  const confirmRef = useRef<HTMLButtonElement>(null);
-  useEscape(onClose);
-  useEffect(() => confirmRef.current?.focus(), []);
+  const dialogRef = useDialogFocus();
+  useEscape(onClose, busy, dialogRef);
   const run = async () => {
     setBusy(true);
     setError(null);
@@ -233,7 +291,7 @@ export function Confirm({
     }
   };
   return (
-    <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div ref={dialogRef} className="overlay" onMouseDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
       <div className="dialog" role="alertdialog" aria-modal="true" aria-label={typeof title === "string" ? title : undefined}>
         <div className="dialog-body">
           <h2>{title}</h2>
@@ -248,10 +306,10 @@ export function Confirm({
           <ErrorBox error={error} />
         </div>
         <div className="dialog-foot">
-          <button className="btn" onClick={onClose}>
+          <button data-initial-focus={danger ? "" : undefined} className="btn" onClick={onClose} disabled={busy}>
             {t("common.action.cancel")}
           </button>
-          <button ref={confirmRef} className={`btn ${danger ? "danger solid" : "primary"}`} onClick={run} disabled={busy}>
+          <button data-initial-focus={!danger ? "" : undefined} className={`btn ${danger ? "danger solid" : "primary"}`} onClick={run} disabled={busy}>
             {confirmLabel}
           </button>
         </div>
@@ -274,12 +332,14 @@ export function Drawer({
   foot?: ReactNode;
 }) {
   const { t } = useI18n();
-  useEscape(onClose);
+  const dialogRef = useDialogFocus();
+  useEscape(onClose, false, dialogRef);
+  const titleId = useId();
   return (
-    <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <aside className="drawer" role="dialog" aria-modal="true">
+    <div ref={dialogRef} className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <aside className="drawer" role="dialog" aria-modal="true" aria-labelledby={titleId}>
         <header className="drawer-head">
-          <h2>{title}</h2>
+          <h2 id={titleId}>{title}</h2>
           {info && <InfoTip>{info}</InfoTip>}
           <span className="grow" />
           <button className="btn ghost icon" onClick={onClose} aria-label={t("common.action.close")}>
@@ -326,7 +386,9 @@ export function InfoTip({ children, label, warn }: { children: ReactNode; label?
     const onDown = (event: Event) => {
       if (!ref.current?.contains(event.target as Node)) hide();
     };
-    const onKey = (event: KeyboardEvent) => event.key === "Escape" && hide();
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); hide(); }
+    };
     document.addEventListener("pointerdown", onDown);
     document.addEventListener("keydown", onKey);
     window.addEventListener("scroll", hide, true);

@@ -43,6 +43,7 @@ export function NewRunPage({
   const [sceneId, setSceneId] = useState(initialScene ?? "");
   const scene = useApi<SceneDetail>(sceneId ? `/api/scenes/${seg(sceneId)}` : null);
   const [splitId, setSplitId] = useState(initialSplit ?? "");
+  const [kindFilter, setKindFilter] = useState<string>("per_scene");
   const [approachId, setApproachId] = useState(initialApproach ?? "");
   const autoApproach = useRef(!initialApproach); // approach hiện tại do trang tự chọn
   // preset đề xuất (Trợ lý): điền sau khi approach, cảnh và split đã nạp, sau bước về mặc định
@@ -56,11 +57,13 @@ export function NewRunPage({
   const [colabStatus, setColabStatus] = useState<ColabSetupStatus | null>(null);
   const [check, setCheck] = useState<CheckResult | null>(null);
   const [checkError, setCheckError] = useState<ApiError | null>(null);
+  const [checkedKey, setCheckedKey] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState<ApiError | null>(null);
 
   const approach = approaches.data?.items.find((a) => a.approach_id === approachId);
+  useEffect(() => { if (approach) setKindFilter(approach.kind ?? "per_scene"); }, [approachId, approach?.kind]);
   const specs = approach?.options ?? {};
   const raw = (name: string): OptionValue => (name in options ? options[name] : (specs[name]?.default as OptionValue));
   // Preset khớp khi mọi mục cấu hình đúng bằng giá trị preset (mục preset không ghi thì là mặc định).
@@ -110,7 +113,10 @@ export function NewRunPage({
     setPendingPreset(undefined);
   }, [pendingPreset, approach, scene.data, splitId]);
 
-  // Kiểm tra lại mỗi khi lựa chọn đổi.
+  const configurationKey = JSON.stringify([sceneId, splitId, approachId, preset, options, quick]);
+  const checkIsCurrent = Boolean(check && checkedKey === configurationKey && !checking);
+
+  // Kiểm tra lại mỗi khi lựa chọn đổi; chỉ dùng kết quả khớp chính xác cấu hình đang hiện.
   useEffect(() => {
     if (!sceneId || !splitId || !approachId) {
       setCheck(null);
@@ -119,7 +125,7 @@ export function NewRunPage({
     let cancelled = false;
     setChecking(true);
     post<CheckResult>(`/api/approaches/${seg(approachId)}/check`, { scene_id: sceneId, split_id: splitId, preset, options, quick })
-      .then((result) => !cancelled && (setCheck(result), setCheckError(null)))
+      .then((result) => !cancelled && (setCheck(result), setCheckedKey(configurationKey), setCheckError(null)))
       .catch((err) => !cancelled && (setCheck(null), setCheckError(asApiError(err))))
       .finally(() => !cancelled && setChecking(false));
     return () => {
@@ -128,6 +134,7 @@ export function NewRunPage({
   }, [sceneId, splitId, approachId, preset, options, quick]);
 
   const start = async () => {
+    if (!checkIsCurrent || starting) return;
     setStarting(true);
     setStartError(null);
     try {
@@ -180,8 +187,8 @@ export function NewRunPage({
   };
   const presetFit = (name: string) => (name ? approach?.camera_support.presets[name] : approach?.camera_support.default);
 
-  const blockedReason = (option: string, choice: OptionValue) => check?.blocked_choices[option]?.find((b) => b.choice === choice)?.message;
-  const decided = check?.options ?? {};
+  const blockedReason = (option: string, choice: OptionValue) => (checkIsCurrent ? check?.blocked_choices[option] : undefined)?.find((b) => b.choice === choice)?.message;
+  const decided = checkIsCurrent ? check?.options ?? {} : {};
   const cached = check?.stages.filter((s) => s.cache_hit).length ?? 0;
   // Số iteration của stage train; không có khi lấy theo file config của method (thường 30000).
   const trainIters = check?.stages.map((s) => s.params.num_iters).find((n) => typeof n === "number") as number | undefined;
@@ -226,11 +233,14 @@ export function NewRunPage({
   ].filter((group) => group.names.length > 0);
 
   return (
-    <div className="page">
+    <div className="page new-experiment">
       <PageHead title={t("new.page.title")} info={t("new.page.lede")} />
+      <ErrorBox error={scenes.error} onRetry={scenes.reload} />
+      <ErrorBox error={approaches.error} onRetry={approaches.reload} />
+      <ErrorBox error={scene.error} onRetry={scene.reload} />
       <div className="grid-main">
         <div className="stack">
-          <Panel title={t("new.section.data")}>
+          <section className="form-step"><Panel title={t("new.section.data")}>
             {/* auto-fit: hai ô giãn hết chiều rộng, để tên cảnh và split (kèm loại ống kính) không bị cắt */}
             <div className="form-grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))" }}>
               <label className="field">
@@ -276,11 +286,13 @@ export function NewRunPage({
                 </Note>
               </div>
             )}
-          </Panel>
+          </Panel></section>
 
-          <Panel title={t("new.section.approach")}>
+          <section className="form-step"><Panel title={t("new.section.approach")}>
             {!approaches.data && <Skeleton height={64} />}
-            {APPROACH_KINDS.map((kind) => {
+            <Segmented label={t("new.kind.label")} value={kindFilter} onChange={setKindFilter}
+              options={APPROACH_KINDS.map((kind) => ({ value: kind, label: t(`new.kind.${kind}`) }))} />
+            {APPROACH_KINDS.filter((kind) => kind === kindFilter).map((kind) => {
               const items = (approaches.data?.items ?? []).filter((a) => (a.kind ?? "per_scene") === kind);
               if (items.length === 0) return null;
               return (
@@ -381,6 +393,7 @@ export function NewRunPage({
                     </div>
                   </div>
                 )}
+                <details className="advanced-options"><summary>{t("workspace.advanced")}</summary>
                 {optionGroups.map((group) => (
                   <div key={group.id} className="option-group">
                     {group.label && (
@@ -446,72 +459,13 @@ export function NewRunPage({
                     })}
                   </div>
                 ))}
+                </details>
               </div>
             )}
-          </Panel>
+          </Panel></section>
 
-          <Panel title={t("new.plan.title")} sub={check ? t("new.plan.summary", { stages: check.stages.length, cached }) : undefined}>
-            {checking && !check && <Skeleton height={58} />}
-            <ErrorBox error={checkError} />
-            {check && (
-              <div className="stack" style={{ gap: 12 }}>
-                <StageRoad
-                  stages={check.stages.map((s) => ({
-                    stage_id: s.stage_id,
-                    status: s.cache_hit ? "succeeded" : "pending",
-                    cached: s.cache_hit,
-                    lidar: check.lidar_usage.includes(s.stage_id),
-                    note: t(s.cache_hit ? "new.plan.cache" : "new.plan.run"),
-                  }))}
-                />
-                {check.lidar_usage.length === 0 && <p className="muted small">{t("new.plan.no_lidar")}</p>}
-                {(check.data_warnings ?? []).map((w) => (
-                  <p key={w} className="small" style={{ color: "var(--warn, #d97706)" }}>
-                    ⚠ {w}
-                  </p>
-                ))}
-              </div>
-            )}
-            {!check && !checking && !checkError && <p className="muted">{t("new.plan.waiting")}</p>}
-          </Panel>
-        </div>
 
-        <aside className="sticky stack">
-          <Panel title={t("new.section.launch")}>
-            <div className="stack" style={{ gap: 18 }}>
-              <dl className="facts" style={{ flexDirection: "column", gap: 10 }}>
-                <div>
-                  <dt>{t("new.field.scene")}</dt>
-                  <dd>{sceneId || "–"}</dd>
-                </div>
-                <div>
-                  <dt>{t("new.field.split")}</dt>
-                  <dd>{splitId || "–"}</dd>
-                </div>
-                <div>
-                  <dt>{t("new.field.approach")}</dt>
-                  <dd>{approach?.name ?? "–"}</dd>
-                </div>
-                {approach && presetNames.length > 0 && (
-                  <div>
-                    <dt>{t("new.field.preset")}</dt>
-                    <dd>{activePreset === null ? t("new.preset.custom") : activePreset || t("new.field.no_preset")}</dd>
-                  </div>
-                )}
-                {check && Object.keys(check.options).length > 0 && (
-                  <div>
-                    <dt>{t("new.options.title")}</dt>
-                    <dd className="small">
-                      {Object.entries(check.options).map(([k, v]) => (
-                        <div key={k}>
-                          {optionLabel(k)}: <b>{choiceLabel(k, v)}</b>
-                        </div>
-                      ))}
-                    </dd>
-                  </div>
-                )}
-              </dl>
-              <div className="field">
+          <section className="form-step"><Panel title={t("workspace.execution")}><div className="stack">              <div className="field">
                 <span>
                   {t("new.field.training")}
                   <InfoTip>{t("new.training.info", { iters: trainIters ?? "–" })}</InfoTip>
@@ -549,15 +503,77 @@ export function NewRunPage({
               {executor === "kaggle" && kaggleStatus && !kaggleStatus.ready && <Note kind="warn">{t("kaggle.setup.start_warning")}</Note>}
               {executor === "colab" && <ColabSetup onStatus={setColabStatus} needsSmpl={check?.stages.some((s) => s.stage_id === "prep.smpl")} />}
               {executor === "colab" && colabStatus && !colabStatus.ready && <Note kind="warn">{t("colab.setup.start_warning")}</Note>}
+</div></Panel></section>
+        </div>
+
+        <aside className="sticky stack">
+          <Panel title={t("new.section.launch")}>
+            <div className="stack" style={{ gap: 18 }}>
+              <dl className="facts" style={{ flexDirection: "column", gap: 10 }}>
+                <div>
+                  <dt>{t("new.field.scene")}</dt>
+                  <dd>{sceneId || "–"}</dd>
+                </div>
+                <div>
+                  <dt>{t("new.field.split")}</dt>
+                  <dd>{splitId || "–"}</dd>
+                </div>
+                <div>
+                  <dt>{t("new.field.approach")}</dt>
+                  <dd>{approach?.name ?? "–"}</dd>
+                </div>
+                {approach && presetNames.length > 0 && (
+                  <div>
+                    <dt>{t("new.field.preset")}</dt>
+                    <dd>{activePreset === null ? t("new.preset.custom") : activePreset || t("new.field.no_preset")}</dd>
+                  </div>
+                )}
+                {check && Object.keys(check.options).length > 0 && (
+                  <div>
+                    <dt>{t("new.options.title")}</dt>
+                    <dd className="small">
+                      {Object.entries(check.options).map(([k, v]) => (
+                        <div key={k}>
+                          {optionLabel(k)}: <b>{choiceLabel(k, v)}</b>
+                        </div>
+                      ))}
+                    </dd>
+                  </div>
+                )}
+              </dl>
+          <Panel title={t("new.plan.title")} sub={check ? t("new.plan.summary", { stages: check.stages.length, cached }) : undefined}>
+            {checking && !check && <Skeleton height={58} />}
+            <ErrorBox error={checkError} />
+            {check && (
+              <div className="stack" style={{ gap: 12 }}>
+                <StageRoad
+                  stages={check.stages.map((s) => ({
+                    stage_id: s.stage_id,
+                    status: s.cache_hit ? "succeeded" : "pending",
+                    cached: s.cache_hit,
+                    lidar: check.lidar_usage.includes(s.stage_id),
+                    note: t(s.cache_hit ? "new.plan.cache" : "new.plan.run"),
+                  }))}
+                />
+                {check.lidar_usage.length === 0 && <p className="muted small">{t("new.plan.no_lidar")}</p>}
+                {(check.data_warnings ?? []).map((w) => (
+                  <p key={w} className="small" style={{ color: "var(--warn, #d97706)" }}>
+                    ⚠ {w}
+                  </p>
+                ))}
+              </div>
+            )}
+            {!check && !checking && !checkError && <p className="muted">{t("new.plan.waiting")}</p>}
+          </Panel>
               {cached > 0 && (
                 <div className="row small muted">
                   <Database size={16} />
                   {t("new.plan.reuse", { count: cached })}
                 </div>
               )}
-              <button className="btn primary" onClick={start} disabled={!check || starting} style={{ height: 47 }}>
+              <button className="btn primary" onClick={start} disabled={!checkIsCurrent || starting} style={{ minHeight: 38, width: "100%" }}>
                 <Play size={19} />
-                {t(starting ? "new.action.starting" : executor === "kaggle" ? "new.action.start_kaggle" : executor === "colab" ? "new.action.start_colab" : "new.action.start")}
+                {t(checking ? "workspace.checking" : starting ? "new.action.starting" : executor === "kaggle" ? "new.action.start_kaggle" : executor === "colab" ? "new.action.start_colab" : "new.action.start")}
               </button>
               <ErrorBox error={startError} />
             </div>
@@ -583,7 +599,9 @@ function LocalEnvironment({ approachId, stages }: { approachId: string; stages: 
   const { t } = useI18n();
   const query = stages ? `?stages=${encodeURIComponent(stages.join(","))}` : "";
   const env = useApi<EnvironmentCheck>(`/api/approaches/${seg(approachId)}/environment${query}`);
-  if (!env.data || !env.data.env) return null;
+  if (env.error) return <ErrorBox error={env.error} onRetry={env.reload} />;
+  if (!env.data) return <Skeleton height={32} />;
+  if (!env.data.env) return null;
   const data = env.data;
   // chỉ thiếu file SMPL: script cài không sửa được, nói đúng nguyên nhân và chỗ đặt file
   const notOk = data.checks.filter((c) => c.level !== "ok");

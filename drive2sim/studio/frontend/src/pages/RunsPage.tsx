@@ -5,7 +5,8 @@ import { useMemo, useState } from "react";
 import { asApiError, del, post, seg, useApi } from "../api/client";
 import type { List, Manifest } from "../api/types";
 import { ago, Confirm, Empty, ErrorBox, Loading, optionsText, PageHead, Segmented, Status, useToast } from "../components/ui";
-import { ConfigText } from "../components/ConfigText";
+import { SceneThumb } from "../components/SceneThumb";
+import { ConfigText, useApproaches } from "../components/ConfigText";
 import { useI18n } from "../i18n";
 import { useLive } from "../live";
 import { go, href } from "../router";
@@ -19,6 +20,8 @@ type Filter = (typeof STATUSES)[number];
 export function RunsPage({ sceneId = "", status = "all" }: { sceneId?: string; status?: string }) {
   const { t, locale } = useI18n();
   const live = useLive();
+  const approaches = useApproaches();
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const toast = useToast();
   const runs = useApi<List<RunItem>>(`/api/runs?_=${live.tick}`);
   const scenes = useApi<List<Manifest>>("/api/scenes");
@@ -37,6 +40,9 @@ export function RunsPage({ sceneId = "", status = "all" }: { sceneId?: string; s
       (!sceneId || r.scene_id === sceneId) &&
       `${r.run_id} ${r.approach.approach_id} ${optionsText(r.approach.options ?? {})}`.toLowerCase().includes(query.toLowerCase()),
   );
+
+  const selected = rows.find((run) => run.run_id === selectedId) ?? (selectedId === null ? rows[0] : undefined);
+  const nameOf = (run: RunItem) => approaches?.[run.approach.approach_id]?.name ?? run.approach.approach_id;
 
   const act = async (label: string, path: string) => {
     try {
@@ -79,6 +85,7 @@ export function RunsPage({ sceneId = "", status = "all" }: { sceneId?: string; s
         </label>
       </div>
       <ErrorBox error={runs.error} />
+      <div className={selected ? "selection-layout" : undefined}>
       <section className="panel">
         {!runs.data && !runs.error && <div className="panel-body"><Loading rows={6} /></div>}
         {runs.data && all.length === 0 && (
@@ -106,11 +113,12 @@ export function RunsPage({ sceneId = "", status = "all" }: { sceneId?: string; s
                   const progress = live.progress[run.run_id];
                   const done = (run.stages ?? []).filter((s) => s.status === "succeeded").length;
                   return (
-                    <tr key={run.run_id} className="link-row" onClick={() => go({ page: "run", runId: run.run_id })}>
+                    <tr key={run.run_id} className="link-row" aria-selected={selected?.run_id === run.run_id} onClick={() => setSelectedId(run.run_id)}>
                       <td>
-                        <a className="id" href={href({ page: "run", runId: run.run_id })} onClick={(e) => e.stopPropagation()}>
-                          {run.run_id}
+                        <a className="run-name" href={href({ page: "run", runId: run.run_id })} onClick={(e) => e.stopPropagation()}>
+                          {nameOf(run)}
                         </a>
+                        <span className="run-id">{run.run_id}</span>
                         <div className="small faint row" style={{ gap: 6 }}>
                           {run.approach.approach_id}
                           {run.approach.quick && <Zap size={15} aria-label={t("run.quick")} className="warn-ink" />}
@@ -133,6 +141,7 @@ export function RunsPage({ sceneId = "", status = "all" }: { sceneId?: string; s
                       <td className="num muted nowrap">{ago(run.created_utc ?? null, locale)}</td>
                       <td className="actions" onClick={(e) => e.stopPropagation()}>
                         <span className="row-actions row" style={{ gap: 2, justifyContent: "flex-end" }}>
+                          <button className="btn sm ghost" aria-label={`${t("workspace.details")}: ${run.run_id}`} onClick={() => setSelectedId(run.run_id)}>{t("workspace.details")}</button>
                           {(run.status === "running" || run.status === "pending") && run.executor === "local" && (
                             <button className="btn sm ghost icon" title={t("run.action.cancel")} aria-label={t("run.action.cancel")} onClick={() => act(t("run.toast.cancel_requested"), `/api/runs/${seg(run.run_id)}/cancel`)}>
                               <Square size={16} />
@@ -158,6 +167,22 @@ export function RunsPage({ sceneId = "", status = "all" }: { sceneId?: string; s
           </div>
         )}
       </section>
+      {selected && <aside className="inspector">
+        <button className="btn ghost sm inspector-close" onClick={() => setSelectedId("")} aria-label={t("workspace.close")}>×</button>
+        <h2>{nameOf(selected)}</h2>
+        <span className="run-id">{selected.run_id}</span>
+        <SceneThumb sceneId={selected.scene_id} />
+        <Status value={selected.shown} />
+        <dl className="facts" style={{ marginTop: 20 }}>
+          <div><dt>{t("runs.table.scene")}</dt><dd>{selected.scene_id}</dd></div>
+          <div><dt>{t("runs.table.split")}</dt><dd>{selected.split_id}</dd></div>
+          <div><dt>{t("new.field.executor")}</dt><dd>{selected.executor}</dd></div>
+          <div><dt>{t("runs.table.created")}</dt><dd>{ago(selected.created_utc ?? null, locale)}</dd></div>
+        </dl>
+        <div className="inspector-section"><ConfigText approachId={selected.approach.approach_id} options={selected.approach.options ?? {}} preset={selected.approach.preset} params={selected.train_params} /></div>
+        <a className="btn primary" style={{ marginTop: 20 }} href={href({ page: "run", runId: selected.run_id })}>{t("workspace.run.open")}</a>
+      </aside>}
+      </div>
       {deleting && (
         <Confirm
           title={t("run.delete.title", { run: deleting.run_id })}

@@ -1338,3 +1338,18 @@ Studio gửi revision, tải lại trạng thái khi đổi camera hoặc gặp 
 hiện lại. Khi xoá hết điểm, server bỏ nháp và thao tác tẩy tiếp theo dùng mask đã lưu.
 PNG được thay bằng rename nguyên tử; khoá trong tiến trình Studio bao quanh kiểm revision và
 đọc-sửa-ghi. Cơ chế này phục vụ nhiều tab trên một Studio, không cung cấp khoá nhiều server.
+
+### Điều hướng và trạng thái Studio workspace (01/12/2026)
+
+- Giữ mọi route REST, schema, sự kiện và định danh hiện có. `readiness` là đánh giá toàn cảnh;
+  tạo run vẫn kiểm tra đúng split, camera, preset và options qua `/api/approaches/{id}/check`.
+  Frontend không dùng kết quả check của cấu hình trước khi người dùng đã đổi lựa chọn.
+- Hash URL của trang cảnh/run nhận `?tab=<tên>`; tab không hợp lệ về tab mặc định. Các tên cảnh:
+  `frames`, `splits`, `cameras`, `checks`, `runs`; các tên run: `result`, `metrics`, `stages`,
+  `artifacts`, `videos`, `logs`, `kaggle`, `colab`. URL cũ không có query tiếp tục hoạt động.
+- Trạng thái nối SSE chỉ thuộc UI: `connecting`, `connected`, `reconnecting`, không thêm sự kiện
+  API. Lỗi polling jobs hiện riêng, không biến thành run lỗi hoặc dừng thí nghiệm.
+- UI hiển thị `chunked` từ `d2s-benchresult/0.5` thành phần riêng; Avg thấp là tốt,
+  `drop_db` dương là PSNR quanh chỗ nối thấp hơn trung vị toàn tuyến. Không xếp hạng chunked.
+- Nguồn nạp dữ liệu chỉ tổ chức lại UI server/upload/Drive; báo cáo probe, lựa chọn xác nhận
+  (`extrinsics_direction`, `coordinate_convention`, `camera_model`) và kiểm tra backend giữ nguyên.

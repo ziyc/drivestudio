@@ -122,3 +122,19 @@ export function useRoute(): Route {
 export function go(route: Route): void {
   window.location.hash = href(route);
 }
+
+/** Giữ tab của trang chi tiết trong URL để reload, Back và link chia sẻ không mất ngữ cảnh. */
+export function usePageTab<T extends string>(values: readonly T[], fallback: T): [T, (value: T) => void] {
+  useRoute();
+  const [path, query = ""] = window.location.hash.split("?");
+  const params = new URLSearchParams(query);
+  const candidate = params.get("tab");
+  const value = values.find((item) => item === candidate) ?? fallback;
+  const choose = (next: T) => {
+    if (next === fallback) params.delete("tab");
+    else params.set("tab", next);
+    const query = params.toString();
+    window.location.hash = path + (query ? `?${query}` : "");
+  };
+  return [value, choose];
+}

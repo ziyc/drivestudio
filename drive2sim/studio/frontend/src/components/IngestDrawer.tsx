@@ -9,7 +9,7 @@ import { asApiError, post, useApi, type ApiError } from "../api/client";
 import type { Job, List, Manifest, SourceReport } from "../api/types";
 import { useI18n } from "../i18n";
 import { useLive } from "../live";
-import { Drawer, ErrorBox, InfoTip, Note, useToast, yesNo } from "./ui";
+import { Drawer, ErrorBox, InfoTip, Note, Segmented, useToast, yesNo } from "./ui";
 import { DriveSource } from "./DriveSource";
 import { UploadSource } from "./UploadSource";
 
@@ -20,6 +20,7 @@ export function IngestDrawer({ onClose }: { onClose: () => void }) {
   const toast = useToast();
   const live = useLive();
   const scenes = useApi<List<Manifest>>(`/api/scenes?_=${live.tick}`);
+  const [source, setSource] = useState<"server" | "upload" | "drive">("server");
   const [path, setPath] = useState(() => {
     try {
       return localStorage.getItem(PATH_KEY) ?? "";
@@ -169,7 +170,13 @@ export function IngestDrawer({ onClose }: { onClose: () => void }) {
         </>
       }
     >
-      <form
+      <div className="source-options"><Segmented label={t("ingest.field.path")} value={source} onChange={setSource} options={[
+        { value: "server", label: t("workspace.source.server") },
+        { value: "upload", label: t("workspace.source.upload") },
+        { value: "drive", label: t("workspace.source.drive") },
+      ]} /></div>
+      {source === "server" && <p className="small muted">{t("workspace.source.hint")}</p>}
+      {source === "server" && <form
         className="row"
         onSubmit={(e) => {
           e.preventDefault();
@@ -178,7 +185,7 @@ export function IngestDrawer({ onClose }: { onClose: () => void }) {
       >
         <label className="field grow">
           <span>{t("ingest.field.path")}</span>
-          <input type="text" value={path} onChange={(e) => setPath(e.target.value)} placeholder="/data/nuscenes" autoFocus spellCheck={false} />
+          <input type="text" value={path} onChange={(e) => setPath(e.target.value)} placeholder="/data/nuscenes" data-initial-focus autoFocus spellCheck={false} />
         </label>
         <button
           className="btn icon"
@@ -195,19 +202,19 @@ export function IngestDrawer({ onClose }: { onClose: () => void }) {
           <FolderSearch size={19} />
           {t("ingest.action.inspect")}
         </button>
-      </form>
-      <UploadSource
+      </form>}
+      {source === "upload" && <UploadSource
         onUploaded={(uploaded) => {
           setPath(uploaded);
           void inspect(uploaded);
         }}
-      />
-      <DriveSource
+      />}
+      {source === "drive" && <DriveSource
         onPulled={(pulled) => {
           setPath(pulled);
           void inspect(pulled);
         }}
-      />
+      />}
       <Note kind="info">{t("ingest.custom_note")}</Note>
       <ErrorBox error={error} />
 

@@ -19,7 +19,7 @@ import { DensifyText } from "../components/DensifyInfo";
 import { useI18n } from "../i18n";
 import { useLive } from "../live";
 import { BetterArrow, visibleGroups } from "../metrics";
-import { go, href } from "../router";
+import { go, href, usePageTab } from "../router";
 import { runStatus } from "../runStatus";
 import { etaSeconds, trackProgress, type EtaTrack } from "../eta";
 import { clock } from "../components/JobProgress";
@@ -89,7 +89,7 @@ export function RunPage({ runId }: { runId: string }) {
   // Một dòng của bảng so sánh: cùng cách tính thời gian, số Gaussian, file PLY với trang so sánh.
   const report = useApi<List<ReportRow>>(`/api/report?run_id=${encodeURIComponent(runId)}`);
 
-  const [tab, setTab] = useState<Tab>("result");
+  const [tab, setTab] = usePageTab<Tab>(["result", "metrics", "stages", "artifacts", "videos", "logs", ...(run.data?.executor === "kaggle" ? ["kaggle" as Tab] : []), ...(run.data?.executor === "colab" ? ["colab" as Tab] : [])], "result");
   // Đường cong train đọc từ metrics.json: dùng khi không có số liệu trực tiếp (run đã xong).
   const curve = useApi<{ series: Record<string, [number, number][]> }>(tab === "metrics" ? `${base}/curve` : null);
   const curveSeries = Object.entries(curve.data?.series ?? {}).map(
@@ -141,7 +141,8 @@ export function RunPage({ runId }: { runId: string }) {
     [run.data, live.statuses],
   );
   useEffect(() => {
-    if (run.data?.status === "failed") setTab("logs");
+    const query = new URLSearchParams(window.location.hash.split("?")[1] ?? "");
+    if (run.data?.status === "failed" && !query.has("tab")) setTab("logs");
   }, [run.data?.status]);
 
   if (run.error) return <div className="page"><ErrorBox error={run.error} /></div>;
@@ -180,9 +181,10 @@ export function RunPage({ runId }: { runId: string }) {
   return (
     <div className="page">
       <PageHead
-        title={data.run_id}
+        title={approaches?.[data.approach.approach_id]?.name ?? data.approach.approach_id}
         meta={
           <>
+            <span className="run-id">{data.run_id}</span>
             <div className="row wrap" style={{ gap: 12 }}>
               <Status value={runStatus(data, live.statuses.__run__)} />
               {data.approach.quick && (
@@ -200,7 +202,7 @@ export function RunPage({ runId }: { runId: string }) {
               )}
               <span className="small muted">{t("run.meta.created", { when: ago(data.created_utc ?? null, locale) })}</span>
             </div>
-            <dl className="facts">
+            <details className="run-meta-details"><summary>{t("workspace.run.context")}</summary><dl className="facts">
               <div>
                 <dt>{t("run.facts.scene")}</dt>
                 <dd><a href={href({ page: "scene", sceneId: data.scene_id })}>{data.scene_id}</a></dd>
@@ -241,7 +243,7 @@ export function RunPage({ runId }: { runId: string }) {
                   )}
                 </dd>
               </div>
-            </dl>
+            </dl></details>
           </>
         }
         actions={
@@ -251,7 +253,7 @@ export function RunPage({ runId }: { runId: string }) {
                 <Trash2 size={20} />
               </button>
             )}
-            {active && (
+            {active && data.executor === "local" && (
               <button className="btn danger" onClick={() => action(t("run.toast.cancel_requested"), `${base}/cancel`)}>
                 <Square size={18} />
                 {t("run.action.cancel")}
@@ -329,6 +331,8 @@ export function RunPage({ runId }: { runId: string }) {
         }
       />
 
+      {active && <RunProgress runId={runId} data={data} stages={stages} progress={live.progress} />}
+
       <StageRoad
         stages={stages.map((s) => ({
           stage_id: s.stage_id,
@@ -360,6 +364,7 @@ export function RunPage({ runId }: { runId: string }) {
         </div>
       ))}
 
+      <div className="workspace-grid">
       <section className="panel">
         <Tabs<Tab>
           value={tab}
@@ -378,7 +383,7 @@ export function RunPage({ runId }: { runId: string }) {
         <div className={`panel-body${tab === "logs" || tab === "stages" ? " flush" : ""}`}>
           {tab === "result" && (
             <div className="stack">
-              {active && <RunProgress runId={runId} data={data} stages={stages} progress={live.progress} />}
+
               {!active && <RunDownloads runId={runId} nurec={data.approach.approach_id === "nurec"} />}
             {!summary ? (
               active ? null : (
@@ -624,6 +629,21 @@ export function RunPage({ runId }: { runId: string }) {
           {tab === "colab" && <ColabPanel runId={runId} />}
         </div>
       </section>
+      <aside className="inspector">
+        <h2>{t("workspace.details")}</h2>
+        <dl className="facts">
+          <div><dt>{t("new.field.executor")}</dt><dd>{data.executor}</dd></div>
+          <div><dt>{t("run.facts.scene")}</dt><dd><a href={href({ page: "scene", sceneId: data.scene_id })}>{data.scene_id}</a></dd></div>
+          <div><dt>{t("run.facts.split")}</dt><dd>{data.split_id}</dd></div>
+          {summary?.train_time_s != null && <div><dt>{t("run.stages.time")}</dt><dd>{duration(summary.train_time_s)}</dd></div>}
+        </dl>
+        {data.env && <div className="inspector-section"><MachineInfo env={data.env} /></div>}
+        <details className="inspector-section"><summary>{t("run.facts.options")}</summary>
+          <div style={{ marginTop: 12 }}><ConfigText approachId={data.approach.approach_id} options={data.approach.options ?? {}} preset={data.approach.preset} params={data.train_params} /></div>
+        </details>
+        <div className="inspector-section"><a className="btn" href={href({ page: "compare", sceneId: data.scene_id, splitId: data.split_id })}>{t("nav.menu.compare")}</a></div>
+      </aside>
+      </div>
 
       {refine && (
         <Confirm

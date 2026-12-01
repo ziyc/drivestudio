@@ -12,6 +12,7 @@ import { AlertTriangle, BarChart3, Trophy } from "lucide-react";
 import type { ReactNode } from "react";
 import { useApi } from "../api/client";
 import type { BenchmarkGroup, BenchmarkResult, BenchmarkRunRow, StudyResult } from "../api/generated/benchresult";
+import { ChunkedResults } from "../components/ChunkedResults";
 import { LineChart, type Point } from "../components/charts";
 import type { List } from "../api/types";
 import { duration, Empty, ErrorBox, fixed, InfoTip, Loading, PageHead, Panel } from "../components/ui";
@@ -336,6 +337,7 @@ export function BenchmarkPage({ name }: { name?: string }) {
           {result.data.groups.map((group, index) => (
             <GroupTable key={`${group.bench_track}-${group.cell}-${group.scene_id}-${group.split_id}-${index}`} group={group} />
           ))}
+          {(result.data.chunked ?? []).map((group, index) => <ChunkedResults key={`${group.scene_id}-${index}`} group={group} />)}
           {(result.data.studies ?? []).map((study) => (
             <StudyPanel key={study.name} study={study} />
           ))}
