@@ -48,10 +48,10 @@ OUTPUT_NAME = "humanpose"
 SMPL_DATASETS = set(DRIVESTUDIO_DATASETS)
 # Dataset theo khung KITTI: lớp người trong instances_info.json là HUMAN_CLASSES, nên đếm được
 # người để bỏ qua 4D-Humans khi cảnh không có ai.
-KITTI_LAYOUT_DATASETS = frozenset({"kitti", "kitti360", "phenikaa"})
+KITTI_LAYOUT_DATASETS = frozenset({"kitti", "kitti360", "phenikaa", "custom"})
 # Dataset mà số và thứ tự camera khác nhau giữa các cảnh: smpl/run.py nhận chỉ số camera pinhole
 # của cảnh qua --cameras thay vì CAMERA_LIST cố định.
-CAMERAS_FROM_MANIFEST = frozenset({"phenikaa"})
+CAMERAS_FROM_MANIFEST = frozenset({"phenikaa", "custom"})
 VIEW_DIR = "view"
 # Chỗ PHALP và 4D-Humans tìm SMPL, tính từ ~/.cache. Thiếu file thì PHALP tự wget một link đã chết
 # (github.com/classner/up, 404) rồi bỏ qua cảnh, script vẫn thoát 0.
@@ -101,7 +101,11 @@ def link_smpl_model(model: Path, cache_dir: Path) -> list[Path]:
 
 def pinhole_cameras(manifest: Manifest) -> list[int]:
     """Chỉ số các camera pinhole, theo thứ tự trong manifest (tên file ``<khung>_<chỉ số>``)."""
-    return [i for i, camera in enumerate(manifest.cameras) if camera.model == "opencv_pinhole"]
+    return [
+        i
+        for i, camera in enumerate(manifest.cameras)
+        if camera.model in ("opencv_pinhole", "ideal_pinhole")
+    ]
 
 
 def build_command(dataset: str, view_root: Path, cameras: Optional[list[int]] = None) -> list[str]:

@@ -40,6 +40,7 @@ export function IngestDrawer({ onClose }: { onClose: () => void }) {
   const [cameras, setCameras] = useState<string[]>([]); // rỗng: mặc định của converter
   const [startFrame, setStartFrame] = useState(0);
   const [numFrames, setNumFrames] = useState("");
+  const [customChoices, setCustomChoices] = useState<Record<string, string>>({});
 
   const [picking, setPicking] = useState(false);
   const [inspected, setInspected] = useState("");
@@ -60,6 +61,11 @@ export function IngestDrawer({ onClose }: { onClose: () => void }) {
       setInspected(target);
       setInspectedCalib(calibDir.trim());
       setCameras((chosen) => chosen.filter((c) => result.cameras.includes(c)));
+      const defaults: Record<string, string> = {};
+      for (const amb of result.probe?.ambiguities ?? []) {
+        defaults[amb.field] = amb.suggested;
+      }
+      setCustomChoices(defaults);
       const versions = Object.keys(result.versions);
       setVersion(versions[0] ?? "");
       setSequence(versions.length ? result.versions[versions[0]][0] ?? "" : "");
@@ -115,6 +121,9 @@ export function IngestDrawer({ onClose }: { onClose: () => void }) {
         cameras: cameras.length ? cameras : null,
         start_frame: startFrame,
         num_frames: numFrames ? Number(numFrames) : null,
+        extrinsics_direction: customChoices.extrinsics_direction || null,
+        coordinate_convention: customChoices.coordinate_convention || null,
+        camera_model: customChoices.camera_model || null,
       });
       toast({ kind: "ok", title: t("ingest.toast.queued"), detail: job.label });
       live.refreshJobs();
@@ -126,7 +135,11 @@ export function IngestDrawer({ onClose }: { onClose: () => void }) {
     }
   };
 
-  const defaultId = report?.dataset && sequence ? `${report.dataset}_${sequence.toLowerCase().replace(/[^a-z0-9_-]/g, "-")}` : "";
+  const slugSeq = sequence.toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/-{2,}/g, "-").replace(/^-+|-+$/g, "");
+  const cleanSeq = report?.dataset && (slugSeq.startsWith(`${report.dataset}_`) || slugSeq.startsWith(`${report.dataset}-`)) && slugSeq.length > report.dataset.length + 1
+    ? slugSeq.slice(report.dataset.length + 1)
+    : slugSeq;
+  const defaultId = report?.dataset && sequence ? `${report.dataset}_${cleanSeq || "scene"}` : "";
   const customId = sceneId.trim().toLowerCase().replace(/[^a-z0-9_-]/g, "-");
   const prefix = report?.dataset ? `${report.dataset}_` : "";
   const effectiveId = customId ? (customId.startsWith(prefix) ? customId : `${prefix}${customId}`) : defaultId;
@@ -195,6 +208,7 @@ export function IngestDrawer({ onClose }: { onClose: () => void }) {
           void inspect(pulled);
         }}
       />
+      <Note kind="info">{t("ingest.custom_note")}</Note>
       <ErrorBox error={error} />
 
       {report && (
@@ -225,7 +239,120 @@ export function IngestDrawer({ onClose }: { onClose: () => void }) {
           {(report.errors ?? []).map((message) => (
             <Note key={message} kind="warn">{message}</Note>
           ))}
-          {!report.ingest_supported && report.inventory.length > 0 && (
+          {report.probe && (
+            <div className="stack" style={{ gap: 10 }}>
+              {report.probe.tree.length > 0 && (
+                <details>
+                  <summary className="small">{t("ingest.probe.tree")}</summary>
+                  <pre className="small" style={{ maxHeight: 180, overflow: "auto", margin: "6px 0 0" }}>
+                    {report.probe.tree.join("\n")}
+                  </pre>
+                </details>
+              )}
+              {report.probe.groups.length > 0 && (
+                <div className="stack" style={{ gap: 4 }}>
+                  <span className="small muted">{t("ingest.probe.groups")}</span>
+                  <div className="table-wrap panel">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>{t("ingest.probe.role")}</th>
+                          <th>{t("ingest.probe.path")}</th>
+                          <th className="num">{t("ingest.probe.count")}</th>
+                          <th>{t("ingest.probe.status")}</th>
+                          <th>{t("ingest.probe.detail")}</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {report.probe.groups.map((g, idx) => (
+                          <tr key={idx}>
+                            <td className="mono small">{g.role}</td>
+                            <td className="small">{g.path}</td>
+                            <td className="num">{g.count}</td>
+                            <td>
+                              <span className={`status ${g.valid ? "check-info" : "check-error"}`}>
+                                {g.valid ? t("ingest.probe.valid") : t("ingest.probe.invalid")}
+                              </span>
+                            </td>
+                            <td className="small muted">{g.detail}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+              {report.probe.ambiguities.length > 0 && (
+                <div className="panel stack" style={{ gap: 10, padding: "10px 12px" }}>
+                  <strong className="small">{t("ingest.probe.confirm_title")}</strong>
+                  {report.probe.ambiguities.map((amb) => (
+                    <label key={amb.field} className="field">
+                      <span className="small">{amb.message}</span>
+                      <select
+                        value={customChoices[amb.field] ?? amb.suggested}
+                        onChange={(e) =>
+                          setCustomChoices((prev) => ({ ...prev, [amb.field]: e.target.value }))
+                        }
+                      >
+                        {amb.choices.map((choice) => (
+                          <option key={choice} value={choice}>
+                            {choice}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  ))}
+                </div>
+              )}
+              {report.probe.method_readiness.length > 0 && (
+                <div className="stack" style={{ gap: 4 }}>
+                  <span className="small muted">{t("ingest.probe.readiness")}</span>
+                  <div className="table-wrap panel">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>{t("scene.readiness.method")}</th>
+                          <th>{t("scene.readiness.status")}</th>
+                          <th>{t("scene.readiness.detail")}</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {report.probe.method_readiness.map((item) => {
+                          const opts = Object.entries(item.recommended_options ?? {})
+                            .map(([k, v]) => `${k}=${String(v)}`)
+                            .join(", ");
+                          const detail =
+                            item.status === "ready" || item.status === "ready_with_warnings"
+                              ? [opts, item.camera_subset ? `camera: ${item.camera_subset.join(", ")}` : ""]
+                                  .filter(Boolean)
+                                  .join("; ")
+                              : item.reasons[0] ?? "";
+                          const cls =
+                            item.status === "ready"
+                              ? "check-info"
+                              : item.status === "ready_with_warnings"
+                                ? "check-warning"
+                                : "check-error";
+                          return (
+                            <tr key={item.approach_id}>
+                              <td className="mono small">{item.name}</td>
+                              <td className="nowrap">
+                                <span className={`status ${cls}`}>
+                                  {t(`scene.readiness.status.${item.status}`)}
+                                </span>
+                              </td>
+                              <td className="small muted">{detail}</td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+          {!report.probe && !report.ingest_supported && report.inventory.length > 0 && (
             <div className="table-wrap panel">
               <table>
                 <tbody>

@@ -29,8 +29,10 @@ from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from drive2sim.core import files
+from drive2sim.core.schema import ValidationReport
 from drive2sim.engine import housekeeping, scenes
 from drive2sim.engine.environment import EnvironmentMissingError
+from drive2sim.engine.readiness import assess_scene_readiness
 from drive2sim.engine.rig import (
     LIDAR_OVERLAY_DIR,
     RigError,
@@ -93,10 +95,18 @@ def get_scene(scene_id: str, request: Request) -> dict:
         ``converter_outdated`` là ``{"output_version", "current_output_version"}`` khi cảnh được
         ingest bằng converter cũ (``outdated_output_version``), ngược lại ``null``.
     """
-    workdir = state_of(request).workdir
+    state = state_of(request)
+    workdir = state.workdir
     scene = workdir.load_scene(scene_id)
     report_path = scene.root / "reports" / "validation.json"
     validation = json.loads(report_path.read_text("utf-8")) if report_path.is_file() else None
+    val_model: Optional[ValidationReport] = None
+    if validation:
+        try:
+            val_model = ValidationReport.model_validate(validation)
+        except ValueError:
+            val_model = None
+    readiness = assess_scene_readiness(scene.manifest, val_model, registry=state.registry)
     kaggle_path = scene.root / KAGGLE_SCENE_FILE
     kaggle = None
     if kaggle_path.is_file():
@@ -106,6 +116,7 @@ def get_scene(scene_id: str, request: Request) -> dict:
     return {
         "manifest": scene.manifest.model_dump(mode="json"),
         "validation": validation,
+        "readiness": readiness,
         "splits": [split.split_id for split in splits],
         "split_cameras": {split.split_id: list(split.cameras) for split in splits},
         "kaggle": kaggle,
@@ -302,10 +313,13 @@ def validate(scene_id: str, request: Request) -> dict:
     Returns:
         Báo cáo kiểm tra mới.
     """
-    scene = state_of(request).workdir.load_scene(scene_id)
+    state = state_of(request)
+    scene = state.workdir.load_scene(scene_id)
     report = validate_scene(scene.root, scene.manifest)
     files.dump(report, scene.root / "reports" / "validation.json")
-    return report.model_dump(mode="json")
+    payload = report.model_dump(mode="json")
+    payload["readiness"] = assess_scene_readiness(scene.manifest, report, registry=state.registry)
+    return payload
 
 
 @router.delete("/{scene_id}")

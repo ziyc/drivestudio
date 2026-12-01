@@ -52,7 +52,7 @@ from drive2sim.core.schema import Manifest
 from drive2sim.recon.data.driving_dataset import DrivingDataset
 from drive2sim.recon.utils.geometry import camera_model_rays
 from drive2sim.stages.scene_view import VIEW_SCENE, build_view
-from drive2sim.stages.train.drivestudio import dataset_config_for
+from drive2sim.stages.train.drivestudio import dataset_config_for, downscale_for_cameras
 
 RIG_FILE = "rig.json"
 RIG_VERSION = 1
@@ -172,12 +172,13 @@ def compute_rig(scene_dir: Path) -> dict[str, Any]:
         data.preload_device = "cpu"
         data.viewer = True
         data.pixel_source.cameras = list(range(len(camera_ids)))
+        downscale = downscale_for_cameras(name, len(camera_ids))
+        if downscale is not None:
+            data.pixel_source.downscale_when_loading = downscale
         data.pixel_source.test_image_stride = 0
         data.pixel_source.undistort = False
         dataset = DrivingDataset(data_cfg=data)
-        cameras = {
-            str(cam.cam_name): cam for cam in dataset.pixel_source.camera_data.values()
-        }
+        cameras = {str(cam.cam_name): cam for cam in dataset.pixel_source.camera_data.values()}
         c2ws = {name: cam.cam_to_worlds.detach().cpu().numpy() for name, cam in cameras.items()}
         hfovs = {name: hfov_deg(cam) for name, cam in cameras.items()}
 

@@ -323,38 +323,88 @@ def _format_value(value: object) -> str:
     return str(value)
 
 
-def dataset_config_for(dataset: str, num_cameras: int) -> str:
-    """Chọn config dataset có sẵn của DriveStudio cho một cảnh.
+# Config dùng chung cho mọi cảnh ghi theo định dạng chuẩn (StandardPixelSource + KITTILiDARSource).
+STANDARD_DATASET_CONFIG = "standard"
+# Dataset theo định dạng chuẩn: khi không có file <k>cams.yaml riêng thì dùng standard.yaml.
+STANDARD_LAYOUT_DATASETS = frozenset({"custom", "kitti360", "phenikaa"})
 
-    Mỗi dataset có các config ``<k>cams.yaml`` trong ``drive2sim/configs/datasets/<thư mục>/``
-    (ví dụ nuScenes có 1, 3, 6 camera). Hàm chọn config có đúng số camera của split; danh sách
-    camera cụ thể vẫn được đặt lại theo split trong ``build_command``.
+
+def _largest_cams_config(folder: str) -> Optional[str]:
+    """Config ``<folder>/<k>cams`` có số camera lớn nhất trong thư mục dataset, nếu có."""
+    directory = paths.CONFIGS_DIR / "datasets" / folder
+    if not directory.is_dir():
+        return None
+    numbered = [
+        (int(path.stem[:-4]), f"{folder}/{path.stem}")
+        for path in directory.glob("*cams.yaml")
+        if path.stem[:-4].isdigit()
+    ]
+    if not numbered:
+        return None
+    numbered.sort()
+    return numbered[-1][1]
+
+
+def dataset_config_for(dataset: str, num_cameras: int) -> str:
+    """Chọn config dataset của DriveStudio cho một cảnh và số camera của split.
+
+    Ưu tiên giữ nguyên file ``<thư mục>/<k>cams.yaml`` nếu đã có sẵn (để giữ nguyên lệnh và khoá
+    cache của các run cũ). Nếu không có file khớp đúng số camera ``k``:
+
+    - Cảnh ghi theo định dạng chuẩn (``custom``, ``kitti360``, ``phenikaa``) dùng chung
+      ``standard.yaml`` (``StandardPixelSource`` + ``KITTILiDARSource``).
+    - Dataset DriveStudio cũ (``nuscenes``, ``waymo``, ...) lấy lại config nhiều camera nhất
+      của chính dataset đó để giữ đúng loader riêng; ``build_command`` tự đồng bộ độ dài
+      ``downscale_when_loading`` theo số camera thực của split.
 
     Args:
-        dataset: Dataset gốc trong manifest, ví dụ ``"nuscenes"``.
+        dataset: Dataset gốc trong manifest, ví dụ ``"nuscenes"`` hoặc ``"custom"``.
         num_cameras: Số camera của split.
 
     Returns:
-        Tên config, ví dụ ``"nuscenes/3cams"``.
+        Tên config, ví dụ ``"nuscenes/3cams"``, ``"nuscenes/6cams"`` hoặc ``"standard"``.
 
     Raises:
-        ValueError: Nếu dataset chưa có loader DriveStudio, hoặc không có config đúng số camera;
-            thông báo liệt kê các config có sẵn để người dùng đặt tham số ``dataset``.
+        ValueError: Nếu dataset chưa có loader DriveStudio hoặc thư mục config rỗng.
     """
     if dataset not in DRIVESTUDIO_DATASETS:
         raise ValueError(f"dataset {dataset} chưa có loader DriveStudio")
     folder = DRIVESTUDIO_DATASETS[dataset]
-    name = f"{folder}/{num_cameras}cams"
-    if not (paths.CONFIGS_DIR / "datasets" / f"{name}.yaml").is_file():
-        available = sorted(
-            f"{folder}/{path.stem}"
-            for path in (paths.CONFIGS_DIR / "datasets" / folder).glob("*.yaml")
-        )
-        raise ValueError(
-            f"không có config {name}.yaml; các config có: {', '.join(available)}. "
-            "Đặt tham số dataset của train.drivestudio để chọn một config"
-        )
-    return name
+    exact = f"{folder}/{num_cameras}cams"
+    if (paths.CONFIGS_DIR / "datasets" / f"{exact}.yaml").is_file():
+        return exact
+    if dataset in STANDARD_LAYOUT_DATASETS:
+        return STANDARD_DATASET_CONFIG
+    fallback = _largest_cams_config(folder)
+    if fallback is not None:
+        return fallback
+    raise ValueError(f"không có config dataset nào cho {dataset} trong {folder}/")
+
+
+def downscale_for_cameras(dataset_config: str, num_cameras: int) -> Optional[list[object]]:
+    """Tạo danh sách ``downscale_when_loading`` khi config nền khác số camera thực của split.
+
+    Nếu config nền đã có đúng ``num_cameras`` phần tử thì trả ``None`` để câu lệnh không thêm
+    tham số thừa (giữ nguyên khoá cache và câu lệnh của run cũ).
+
+    Args:
+        dataset_config: Tên config trong ``configs/datasets/``, ví dụ ``"standard"``.
+        num_cameras: Số camera cần nạp.
+
+    Returns:
+        Danh sách hệ số thu ảnh dài ``num_cameras``, hoặc ``None`` nếu config nền đã khớp.
+    """
+    config = load_config(paths.CONFIGS_DIR / "datasets" / f"{dataset_config}.yaml")
+    raw = config.get("data", {}).get("pixel_source", {}).get("downscale_when_loading")
+    if isinstance(raw, list):
+        if len(raw) == num_cameras:
+            return None
+        factor = raw[0] if raw else 2
+    elif raw is not None:
+        factor = raw
+    else:
+        factor = 2
+    return [factor] * num_cameras
 
 
 def view_extras(inputs: dict[str, Path]) -> dict[str, Path]:
@@ -472,6 +522,10 @@ def build_command(
         "data.pixel_source.test_image_stride": stride,
         "data.preload_device": params.preload_device,
     }
+    if "data.pixel_source.downscale_when_loading" not in params.overrides:
+        downscale = downscale_for_cameras(dataset, len(split.cameras))
+        if downscale is not None:
+            options["data.pixel_source.downscale_when_loading"] = downscale
     if split.test_only_cameras:
         # DriveStudio đánh số camera chỉ test theo vị trí trong data.pixel_source.cameras (chính là
         # thứ tự split.cameras), không theo chỉ số trong manifest. Chỉ đặt khi có camera chỉ test

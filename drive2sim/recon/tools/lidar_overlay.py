@@ -43,7 +43,7 @@ from drive2sim.core.schema import Manifest
 from drive2sim.recon.data.driving_dataset import DrivingDataset
 from drive2sim.recon.utils.visualization import depth_visualizer
 from drive2sim.stages.scene_view import VIEW_SCENE, build_view
-from drive2sim.stages.train.drivestudio import dataset_config_for
+from drive2sim.stages.train.drivestudio import dataset_config_for, downscale_for_cameras
 
 CHECK_FILE = "lidar_check.json"
 OVERLAY_DIR = "lidar_overlay"
@@ -72,6 +72,9 @@ def _dataset(view_root: Path, manifest: Manifest, start: int) -> DrivingDataset:
     cfg.preload_device = "cpu"
     source = cfg.pixel_source
     source.cameras = list(range(len(manifest.cameras)))
+    downscale = downscale_for_cameras(name, len(manifest.cameras))
+    if downscale is not None:
+        source.downscale_when_loading = downscale
     source.test_image_stride = 0
     source.undistort = False
     source.load_sky_mask = False

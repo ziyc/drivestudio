@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Optional
 
 from drive2sim.engine.workdir import Workdir
-from drive2sim.ingest import kitti360, phenikaa
+from drive2sim.ingest import custom, kitti360, phenikaa
 from drive2sim.ingest.detect import INGEST_SUPPORTED, SourceReport
 from drive2sim.ingest.drivestudio import ingest_drivestudio
 
@@ -81,12 +81,28 @@ class IngestTarget:
     sequence: str
 
 
+def custom_options(
+    extrinsics_direction: Optional[str] = None,
+    coordinate_convention: Optional[str] = None,
+    camera_model: Optional[str] = None,
+    spec_path: Optional[Path] = None,
+) -> custom.CustomOptions:
+    """Dựng ``CustomOptions`` giải mơ hồ cho nguồn dữ liệu tự thu ``custom``."""
+    return custom.CustomOptions(
+        extrinsics_direction=extrinsics_direction or None,
+        coordinate_convention=coordinate_convention or None,
+        camera_model=camera_model or None,
+        spec_path=Path(spec_path).expanduser() if spec_path else None,
+    )
+
+
 def plan_ingest(
     report: SourceReport,
     source_type: Optional[str] = None,
     version: Optional[str] = None,
     sequence: Optional[str] = None,
     interpolate_n: int = 4,
+    custom_opts: Optional[custom.CustomOptions] = None,
 ) -> IngestTarget:
     """Chọn đúng một chuỗi để ingest.
 
@@ -97,6 +113,7 @@ def plan_ingest(
         sequence: Chuỗi; tự chọn khi phiên bản chỉ có một chuỗi.
         interpolate_n: nuScenes: số khung nội suy giữa hai keyframe; ``> 0`` thì cần
             ``sweeps/``.
+        custom_opts: Dữ liệu tự thu ``custom``: tuỳ chọn giải mơ hồ hoặc ``--spec``.
 
     Returns:
         Chuỗi đã chọn.
@@ -124,6 +141,33 @@ def plan_ingest(
         raise IngestRequestError(
             f"chưa hỗ trợ ingest {dataset}; hỗ trợ: {', '.join(sorted(INGEST_SUPPORTED))}"
         )
+    if dataset == custom.DATASET and report.probe and not (custom_opts and custom_opts.spec_path):
+        ambiguities = report.probe.get("ambiguities") or []
+        opts = custom_opts or custom.CustomOptions()
+        provided = {
+            "extrinsics_direction": opts.extrinsics_direction,
+            "coordinate_convention": opts.coordinate_convention,
+            "camera_model": opts.camera_model,
+        }
+        flag_map = {
+            "extrinsics_direction": "--extrinsics-dir",
+            "coordinate_convention": "--convention",
+            "camera_model": "--camera-model",
+        }
+        pending = [
+            f"{flag_map.get(str(a['field']), str(a['field']))} "
+            f"<{'|'.join(str(c) for c in a['choices'])}>"
+            for a in ambiguities  # type: ignore[union-attr]
+            if isinstance(a, dict) and not provided.get(str(a.get("field")))
+        ]
+        if pending:
+            raise IngestRequestError(
+                "dữ liệu tự thu còn mục mơ hồ chưa xác nhận; truyền thêm: "
+                + " ".join(pending)
+                + " (hoặc chạy d2s source inspect để xem chi tiết)"
+            )
+    if dataset == custom.DATASET and custom_opts and custom_opts.spec_path is not None:
+        return IngestTarget(dataset, "", sequence or custom_opts.spec_path.parent.name)
     versions = report.versions
     if not any(versions.values()):
         # Ví dụ ép --source-type mà thư mục không có chuỗi nào đúng cấu trúc của dataset đó.
@@ -160,6 +204,7 @@ def run_ingest(
     workers: int = 4,
     kitti360_options: Optional[kitti360.Kitti360Options] = None,
     phenikaa_options: Optional[phenikaa.PhenikaaOptions] = None,
+    custom_opts: Optional[custom.CustomOptions] = None,
 ) -> Path:
     """Ingest chuỗi đã chọn.
 
@@ -174,13 +219,21 @@ def run_ingest(
         kitti360_options: KITTI-360: khung đầu, số khung, camera, khoảng hở tối đa; mặc định
             ``Kitti360Options()``. Dataset khác bỏ qua.
         phenikaa_options: PHENIKAA: camera, thư mục calib; mặc định ``PhenikaaOptions()``.
+        custom_opts: Dữ liệu tự thu ``custom``: giải mơ hồ chiều/trục/mô hình hoặc ``--spec``.
 
     Returns:
         Thư mục cảnh ``data/<scene_id>/``.
 
     Raises:
-        IngestError: Nếu ingest lỗi (xem ``ingest_drivestudio``, ``ingest_kitti360``).
+        IngestError: Nếu ingest lỗi (xem ``ingest_drivestudio``, ``ingest_kitti360``,
+            ``ingest_custom``).
     """
+    if target.dataset == custom.COLMAP_DATASET:
+        return custom.ingest_colmap(raw_dir, workdir, target.sequence, scene_id=scene_id)
+    if target.dataset == custom.DATASET:
+        return custom.ingest_custom(
+            raw_dir, workdir, target.sequence, scene_id=scene_id, options=custom_opts
+        )
     if target.dataset == phenikaa.DATASET:
         return phenikaa.ingest_phenikaa(
             raw_dir, workdir, target.sequence, scene_id=scene_id, options=phenikaa_options

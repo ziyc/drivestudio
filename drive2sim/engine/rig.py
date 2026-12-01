@@ -14,6 +14,7 @@ File này chứa:
 """
 
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -22,6 +23,9 @@ from typing import Any, Optional
 RIG_FILE = "rig.json"
 MODULE = "drive2sim.recon.tools.scene_rig"
 TIMEOUT_S = 900
+_MISSING_MOD_RE = re.compile(
+    r"ModuleNotFoundError:\s*(?:No module named\s+['\"]?([^'\"]+)['\"]?|(\S+))"
+)
 
 
 class RigError(RuntimeError):
@@ -60,7 +64,15 @@ def run_scene_tool(module: str, scene_dir: Path, what: str, python: str = sys.ex
     except subprocess.TimeoutExpired:
         raise RigError(f"{what} quá {TIMEOUT_S} giây") from None
     if done.returncode != 0:
-        tail = "\n".join((done.stderr or done.stdout).strip().splitlines()[-6:])
+        combined = (done.stderr or done.stdout).strip()
+        missing = _MISSING_MOD_RE.search(combined)
+        if missing:
+            mod_name = missing.group(1) or missing.group(2)
+            raise RigError(
+                f"bỏ qua bước {what} vì môi trường Python hiện tại thiếu thư viện {mod_name} "
+                "(chạy lại trong môi trường GPU nếu cần)"
+            )
+        tail = "\n".join(combined.splitlines()[-6:])
         raise RigError(f"không {what} được ({python} -m {module}):\n{tail}")
 
 

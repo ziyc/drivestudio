@@ -22,7 +22,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from drive2sim.core import identifiers
 from drive2sim.ingest.detect import SourceReport, inspect_source
-from drive2sim.ingest.dispatch import converter_options, plan_ingest, run_ingest
+from drive2sim.ingest.dispatch import converter_options, custom_options, plan_ingest, run_ingest
 from drive2sim.ingest.drivestudio import default_scene_id
 from drive2sim.ingest.reports import scene_reports
 from drive2sim.studio.api import uploads
@@ -67,6 +67,9 @@ class IngestBody(InspectBody):
     cameras: Optional[list[str]] = None
     start_frame: int = Field(0, ge=0)
     num_frames: Optional[int] = Field(None, ge=1)
+    extrinsics_direction: Optional[str] = None
+    coordinate_convention: Optional[str] = None
+    camera_model: Optional[str] = None
 
 
 def _inspect(path: str, calib: Optional[str] = None) -> SourceReport:
@@ -100,12 +103,18 @@ def ingest(body: IngestBody, request: Request) -> dict:
     """
     state = state_of(request)
     raw_dir = Path(body.path).expanduser()
+    c_opts = custom_options(
+        body.extrinsics_direction,
+        body.coordinate_convention,
+        body.camera_model,
+    )
     target = plan_ingest(
         _inspect(body.path, body.calib),
         body.source_type,
         body.version,
         body.sequence,
         interpolate_n=body.interpolate_n,
+        custom_opts=c_opts,
     )
 
     scene_id = body.scene_id or default_scene_id(target.dataset, target.sequence)
@@ -131,6 +140,7 @@ def ingest(body: IngestBody, request: Request) -> dict:
             interpolate_n=body.interpolate_n,
             kitti360_options=kitti360_options,
             phenikaa_options=phenikaa_options,
+            custom_opts=c_opts,
         )
         # Sơ đồ camera, ảnh chồng LiDAR; lỗi không làm hỏng cảnh vừa ingest (trang cảnh có nút
         # tạo lại).

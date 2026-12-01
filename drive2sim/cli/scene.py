@@ -20,8 +20,9 @@ from pathlib import Path
 
 from drive2sim.cli.output import CommandError, UsageError, confirm, emit, format_table, info
 from drive2sim.core import files
-from drive2sim.core.schema import Manifest
+from drive2sim.core.schema import Manifest, ValidationReport
 from drive2sim.engine import housekeeping, scenes
+from drive2sim.engine.readiness import assess_scene_readiness
 from drive2sim.engine.rig import RigError, generate_lidar_check, generate_rig
 from drive2sim.engine.workdir import Workdir
 from drive2sim.ingest import kitti360
@@ -29,6 +30,7 @@ from drive2sim.ingest.detect import inspect_source
 from drive2sim.ingest.dispatch import (
     IngestRequestError,
     converter_options,
+    custom_options,
     plan_ingest,
     run_ingest,
 )
@@ -126,6 +128,10 @@ INGEST_FLAGS = (
     ("--cameras", "cameras"),
     ("--max-gap", "max_gap"),
     ("--calib", "calib"),
+    ("--extrinsics-dir", "extrinsics_direction"),
+    ("--convention", "coordinate_convention"),
+    ("--camera-model", "camera_model"),
+    ("--spec", "spec_path"),
 )
 
 
@@ -178,6 +184,58 @@ def add_ingest_options(ingest: argparse.ArgumentParser) -> None:
         help="KITTI-360: hai khung liền nhau cách nhau quá số này (theo số hiệu gốc) thì cắt "
         f"đoạn (mặc định {kitti360.DEFAULT_MAX_GAP})",
     )
+    ingest.add_argument(
+        "--extrinsics-dir",
+        dest="extrinsics_direction",
+        choices=("cam_to_ego", "ego_to_cam"),
+        help="custom: xác nhận chiều ma trận extrinsics (cam_to_ego hoặc ego_to_cam)",
+    )
+    ingest.add_argument(
+        "--convention",
+        dest="coordinate_convention",
+        choices=("opencv", "flu", "opengl"),
+        help="custom: xác nhận hệ trục camera gốc (opencv, flu hoặc opengl)",
+    )
+    ingest.add_argument(
+        "--camera-model",
+        dest="camera_model",
+        choices=("opencv_pinhole", "opencv_fisheye"),
+        help="custom: xác nhận mô hình ống kính khi file calib không ghi nhãn",
+    )
+    ingest.add_argument(
+        "--spec",
+        dest="spec_path",
+        type=Path,
+        help="custom: file scene_spec.json mô tả cảnh (tuỳ chọn)",
+    )
+
+
+_READINESS_LABELS = {
+    "ready": "sẵn sàng",
+    "ready_with_warnings": "chạy được (cảnh báo)",
+    "blocked": "chưa đủ dữ liệu",
+    "disabled": "tạm tắt",
+}
+
+
+def _format_readiness(readiness: list[dict[str, object]]) -> str:
+    """Định dạng bảng độ sẵn sàng theo từng phương pháp cho CLI."""
+    rows = []
+    for item in readiness:
+        status = _READINESS_LABELS.get(str(item["status"]), str(item["status"]))
+        detail = ""
+        if item["status"] in ("ready", "ready_with_warnings"):
+            opts = item.get("recommended_options") or {}
+            if isinstance(opts, dict) and opts:
+                detail = ", ".join(f"{k}={v}" for k, v in opts.items())
+            if item.get("camera_subset"):
+                subset = ", ".join(str(c) for c in item["camera_subset"])  # type: ignore[union-attr]
+                detail = (f"{detail}; " if detail else "") + f"camera: {subset}"
+        else:
+            reasons = item.get("reasons") or []
+            detail = str(reasons[0]) if isinstance(reasons, list) and reasons else ""
+        rows.append([item["approach_id"], status, detail])
+    return format_table(["phương pháp", "trạng thái", "gợi ý / lý do"], rows)
 
 
 def ingest_arguments(args: argparse.Namespace) -> list[str]:
@@ -236,7 +294,13 @@ def show_scene(args: argparse.Namespace) -> int:
     data = scene.manifest.model_dump(mode="json")
     report_path = scene.root / "reports" / "validation.json"
     report = json.loads(report_path.read_text(encoding="utf-8")) if report_path.is_file() else None
-    data_out = {"manifest": data, "validation_summary": report["summary"] if report else None}
+    val_model = ValidationReport.model_validate(report) if report else None
+    readiness = assess_scene_readiness(scene.manifest, val_model)
+    data_out = {
+        "manifest": data,
+        "validation_summary": report["summary"] if report else None,
+        "readiness": readiness,
+    }
     text = [
         f"cảnh     {scene.scene_id} ({scene.manifest.source.dataset}, "
         f"track {scene.manifest.track})",
@@ -255,6 +319,7 @@ def show_scene(args: argparse.Namespace) -> int:
     if report:
         summary = report["summary"]
         text.append(f"kiểm tra {summary['errors']} lỗi, {summary['warnings']} cảnh báo")
+    text.append("phương pháp:\n" + _format_readiness(readiness))
     emit(args, data_out, "\n".join(text))
     return 0
 
@@ -278,6 +343,12 @@ def ingest_scene(args: argparse.Namespace) -> int:
         CommandError: Nếu ingest lỗi.
     """
     workdir = Workdir.from_env(args.workdir)
+    c_opts = custom_options(
+        getattr(args, "extrinsics_direction", None),
+        getattr(args, "coordinate_convention", None),
+        getattr(args, "camera_model", None),
+        getattr(args, "spec_path", None),
+    )
     try:
         target = plan_ingest(
             inspect_source(args.path, Path(args.calib) if args.calib else None),
@@ -285,6 +356,7 @@ def ingest_scene(args: argparse.Namespace) -> int:
             args.version,
             args.sequence,
             interpolate_n=args.interpolate_n,
+            custom_opts=c_opts,
         )
     except IngestRequestError as error:
         raise UsageError(str(error)) from None
@@ -306,6 +378,7 @@ def ingest_scene(args: argparse.Namespace) -> int:
             workers=args.workers,
             kitti360_options=options,
             phenikaa_options=phenikaa_options,
+            custom_opts=c_opts,
         )
     except IngestError as error:
         raise CommandError(str(error)) from None
@@ -316,6 +389,8 @@ def ingest_scene(args: argparse.Namespace) -> int:
         info(args, f"cảnh báo: {warning}")
     manifest = files.load(scene_dir / "manifest.yaml", Manifest)
     report_data = json.loads((scene_dir / "reports" / "validation.json").read_text("utf-8"))
+    val_model = ValidationReport.model_validate(report_data)
+    readiness = assess_scene_readiness(manifest, val_model)
     summary = report_data["summary"]
     # Camera converter bỏ (thiếu ảnh, không chọn): in ra để người dùng biết vì sao cảnh có ít
     # camera hơn thư mục nguồn (reports/ingest.json, mục ingest.camera_skipped).
@@ -325,10 +400,14 @@ def ingest_scene(args: argparse.Namespace) -> int:
             info(args, f"{label}: {check['message']}")
     emit(
         args,
-        {"manifest": manifest.model_dump(mode="json"), "validation": report_data},
+        {
+            "manifest": manifest.model_dump(mode="json"),
+            "validation": report_data,
+            "readiness": readiness,
+        },
         f"cảnh {manifest.scene_id}: {manifest.timeline.num_frames} khung, "
         f"{len(manifest.cameras)} camera; kiểm tra {summary['errors']} lỗi, "
-        f"{summary['warnings']} cảnh báo",
+        f"{summary['warnings']} cảnh báo\n" + _format_readiness(readiness),
     )
     return 0 if summary["errors"] == 0 else 1
 
@@ -348,9 +427,13 @@ def validate_scene_command(args: argparse.Namespace) -> int:
     scene = workdir.load_scene(args.scene_id)
     report = validate_scene(scene.root, scene.manifest)
     files.dump(report, scene.root / "reports" / "validation.json")
+    readiness = assess_scene_readiness(scene.manifest, report)
     lines = [f"{report.summary.errors} lỗi, {report.summary.warnings} cảnh báo"]
     lines += [f"  {c.severity}: {c.check_id} {c.message}" for c in report.checks]
-    emit(args, report.model_dump(mode="json"), "\n".join(lines))
+    lines.append("phương pháp:\n" + _format_readiness(readiness))
+    payload = report.model_dump(mode="json")
+    payload["readiness"] = readiness
+    emit(args, payload, "\n".join(lines))
     return 0 if report.summary.errors == 0 else 1
 
 

@@ -1,0 +1,38 @@
+# Shared DriveStudio dataset configuration for canonical scenes (CONTRACTS section 2.1).
+# Cameras, lens models (pinhole, fisheye, ftheta), resolutions, and ego masks are read from the
+# scene's manifest.yaml via StandardPixelSource; train.drivestudio overrides cameras and
+# downscale_when_loading to match the split.
+
+data:
+  data_root: data/custom/processed # overridden by train.drivestudio with the symlink scene view
+  dataset: standard # dataset type
+  scene_idx: 0 # overridden with VIEW_SCENE ("000")
+  start_timestep: 0 # overridden from split.frame_range
+  end_timestep: -1 # overridden from split.frame_range
+  preload_device: cpu # keep dataset tensors on CPU by default to stay within 30 GiB RAM
+  pixel_source: # image source and object annotations
+    type: drive2sim.recon.data.loaders.standard.StandardPixelSource
+    cameras: [0] # overridden from split.cameras
+    downscale_when_loading: [2] # resized to len(split.cameras) by train.drivestudio
+    downscale: 1 # downscale factor wrt to the downscale_when_loading
+    undistort: False # pinhole images are undistorted at ingest; fisheye/ftheta render natively
+    test_image_stride: 0 # overridden from split.strategy
+    load_sky_mask: True # train.drivestudio turns it off when sky_masks/ is absent
+    load_dynamic_mask: True # train.drivestudio turns it off when dynamic masks are absent
+    load_objects: True # train.drivestudio turns it off when instances/ is absent
+    load_smpl: True # train.drivestudio turns it off when humanpose/smpl.pkl is absent
+    sampler: # error based image sampler
+      buffer_downscale: 8 # downscale factor for the buffer wrt load_size
+      buffer_ratio: 0.5 # the percentage of images sampled according to the error buffer
+      start_enhance_weight: 3 # give more chance to sample starting frames, which usually have more errors
+  lidar_source: # everything related to "lidar" --- from lidar points
+    type: drive2sim.recon.data.loaders.kitti.KITTILiDARSource # lidar/<frame>.bin float32 [x, y, z, i]
+    load_lidar: True # whether to load lidar
+    lidar_downsample_factor: 4 # downsample lidar by this factor to compute percentile
+    lidar_percentile: 0.02 # percentile to compute aabb from lidar
+
+# dataset specific configurations (same as kitti / kitti360 / phenikaa)
+model:
+  RigidNodes:
+    ctrl:
+      stop_split_at: 30000
