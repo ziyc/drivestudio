@@ -306,6 +306,15 @@ chưa đo ảnh hưởng tới thời gian train. Giữ float32 cho toàn cảnh
 Test CPU/CUDA so sánh từng mask trả ra với bản lưu float32 ở nhiều hệ số resize;
 hồi quy train đầy đủ trên Kaggle còn chờ chạy lại.
 
+**Gom màu LiDAR khi khởi tạo vật (01/12/2026).** `get_init_objects` lọc bảng màu
+toàn cảnh theo khung một lần khi gặp vật đầu tiên, rồi lấy màu theo box của từng vật.
+Trước đó phép lọc cùng một khung được lặp cho mọi vật. Không đổi điểm, màu, thứ tự hay
+phép lấy mẫu ngẫu nhiên; khung không có vật phù hợp vẫn không đọc màu. Thêm một tensor
+màu của khung hiện tại, được giải phóng khi sang khung kế tiếp. Phép đo CPU 2 luồng,
+2 triệu điểm và 32 vật, trung vị 5 lần: riêng phép lấy màu giảm từ 61,3 ms còn 3,34 ms;
+đây không phải số đo tăng tốc toàn bộ khởi tạo hoặc train. Test kiểm cả trường hợp lấy
+mẫu giới hạn số điểm và khung không có vật; hồi quy GPU toàn cảnh còn chờ lượt mới.
+
 **Bổ sung kiểm tra local 30/11/2026 — context NuRec.** `train.nurec` 0.3.0 ghi whitelist
 timestamp theo `split.train` vào `context_frames.json`. Wrapper `external/nurec/tools/nurec_predict.py`
 lọc tập timestamp đầu vào của hai sampler trong revision đã chốt, rồi ánh xạ chỉ số được chọn

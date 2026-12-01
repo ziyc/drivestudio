@@ -288,16 +288,27 @@ class DrivingDataset(SceneDataset):
         only_moving: bool = True,
         traj_length_thres: float = 0.5,
         exclude_smpl: bool = False,
-        ):
-        """
-        return:
-            instances_dict: Dict[int, Dict[str, Tensor]]
-                keys: instance_id
-                values: Dict[str, Tensor]
-                    keys: "pts", "colors", "num_pts", "flows"(Optional)
-                    values: Tensor
+        ) -> dict[int, dict[str, object]]:
+        """Gom điểm và màu LiDAR để khởi tạo các vật thể cùng loại node.
 
-        NOTE: pts are in object coordinate system
+        Điểm được đưa vào hệ toạ độ từng vật, giới hạn số lượng và có thể lọc
+        theo độ dài quỹ đạo. Bảng màu LiDAR của một khung được dùng lại cho mọi
+        vật trong khung đó; phép lọc màu không phụ thuộc bounding box của vật.
+
+        Args:
+            cur_node_type: Loại node cần khởi tạo, ``RigidNodes`` hoặc ``DeformableNodes``.
+            instance_max_pts: Số điểm tối đa mỗi vật; vượt mức thì lấy mẫu ngẫu nhiên.
+            only_moving: Chỉ giữ vật có quỹ đạo dài hơn ngưỡng nếu bật.
+            traj_length_thres: Ngưỡng độ dài quỹ đạo, đơn vị mét; KITTI luôn dùng 5 mét.
+            exclude_smpl: Loại người đã có SMPL khi khởi tạo ``DeformableNodes``.
+
+        Returns:
+            Dict theo chỉ số vật, chứa điểm trong hệ vật, màu, số điểm, pose,
+            kích thước và mask các khung mà vật xuất hiện.
+
+        Raises:
+            AssertionError: Nếu bật ``exclude_smpl`` cho loại node khác ``DeformableNodes``
+                khi xét một vật đang hoạt động thuộc loại đó.
         """
         if self.type == "KITTI":
             traj_length_thres = 5.0
@@ -308,6 +319,7 @@ class DrivingDataset(SceneDataset):
         for fi in range(self.frame_num):
             lidar_dict = self.lidar_source.get_lidar_rays(fi)
             lidar_pts = lidar_dict["lidar_origins"] + lidar_dict["lidar_viewdirs"] * lidar_dict["lidar_ranges"]
+            frame_colors = None
             for ins_id in range(self.instance_num):
                 instance_active = self.pixel_source.per_frame_instance_mask[fi, ins_id]
                 o_type = self.pixel_source.instances_model_types[ins_id].item()
@@ -356,7 +368,10 @@ class DrivingDataset(SceneDataset):
                     & (o_pts[:, 2] < o_size[2] / 2)
                 )
                 valid_pts = o_pts[mask]
-                valid_colors = self.lidar_source.colors[lidar_dict["lidar_mask"]][mask]
+                if frame_colors is None:
+                    # Mask khung quét toàn bộ bảng màu, nên chỉ tính khi có vật đầu tiên.
+                    frame_colors = self.lidar_source.colors[lidar_dict["lidar_mask"]]
+                valid_colors = frame_colors[mask]
                 # valid_flows = lidar_dict["lidar_flows"][mask]
                 instance_dict[ins_id]["pts"].append(valid_pts)
                 instance_dict[ins_id]["colors"].append(valid_colors)

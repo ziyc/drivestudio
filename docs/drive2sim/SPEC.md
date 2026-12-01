@@ -125,7 +125,7 @@ Yêu cầu riêng cho chế độ Kaggle:
 - Tool tự upload dữ liệu lên Kaggle dưới dạng dataset private, tự sinh notebook, đẩy lên và ra lệnh chạy qua Kaggle API. Người dùng chỉ cần cài API token một lần.
 - Studio hiện trạng thái job và log; notebook chuyển từng dòng log cài môi trường và chạy pipeline ngay khi nhận được, để theo dõi trong lúc chạy. Khi job xong, tool tự tải kết quả về. Output được gói để tránh tải từng file cache nhỏ; notebook cũ hoặc gói lỗi vẫn tải file rời (CONTRACTS mục 9.2).
 - Kết quả được lưu sau từng bước, kể cả checkpoint giữa chừng. Khi một phiên Kaggle hết giờ, lần chạy sau tiếp tục từ chỗ dở.
-- Tối ưu bộ nhớ khi nạp dữ liệu phải giữ nguyên ảnh, mask và dữ liệu đưa vào loss; không tự giảm số camera, số khung hay độ phân giải của run.
+- Tối ưu thời gian và bộ nhớ khi nạp dữ liệu phải giữ nguyên ảnh, mask và dữ liệu đưa vào loss; không tự giảm số camera, số khung hay độ phân giải của run.
 - Bật Studio ngay trong phiên Kaggle qua tunnel chỉ là tính năng phụ, không bảo đảm hoạt động.
 
 Yêu cầu riêng cho chế độ Colab:

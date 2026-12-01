@@ -892,6 +892,8 @@ d2s-worker --job job.json --result result.json
 Kiểu lưu mask trong RAM/VRAM của loader không làm đổi gói job hoặc PNG: `CameraData`
 giữ các mask nhị phân bằng boolean nhưng `get_image` vẫn trả mask float32 như trước,
 kể cả sau resize. Không đổi tham số `preload_device`, độ phân giải, split hay khoá cache.
+Khi khởi tạo vật, màu LiDAR đã lọc theo khung được dùng lại giữa các box; điểm, màu,
+thứ tự và cách lấy mẫu vẫn như trước, không đổi checkpoint hoặc khoá cache.
 
 Các ô cài môi trường và chạy pipeline chuyển từng dòng stdout/stderr của Bash sang log
 notebook ngay khi nhận được, qua hàm Python `_run_shell`; không dùng `%%bash` vì IPython 7
