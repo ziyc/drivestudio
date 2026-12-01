@@ -149,7 +149,19 @@ export function RunPage({ runId }: { runId: string }) {
   if (!run.data) return <div className="page"><Loading rows={6} /></div>;
   const data = run.data;
   const status = live.statuses.__run__ ?? data.status;
+  const shownStatus = runStatus(data, live.statuses.__run__);
   const active = status === "running" || status === "pending";
+  const localActive = active && data.executor === "local";
+  const canDelete = shownStatus !== "running";
+  const activeKaggleJob =
+    data.executor === "kaggle"
+      ? liveAll.jobs.find(
+          (j) =>
+            (j.kind === "kaggle_pull" || j.kind === "kaggle_push") &&
+            (j.status === "queued" || j.status === "running") &&
+            j.label.includes(runId),
+        )
+      : undefined;
   const failed = stages.filter((s) => s.error);
   const hasSplats = Boolean(splats.data?.preview || splats.data?.ply);
   const approachLevel = approaches?.[data.approach.approach_id]?.level;
@@ -176,6 +188,16 @@ export function RunPage({ runId }: { runId: string }) {
     }
   };
 
+  const queueKaggle = async (kind: "push" | "pull") => {
+    try {
+      await post(`/api/kaggle/${seg(runId)}/${kind}`);
+      toast({ kind: "ok", title: t(`run.kaggle.${kind}_queued`) });
+      liveAll.refreshJobs();
+    } catch (err) {
+      toast({ kind: "bad", title: t(`run.kaggle.${kind}_queued`), detail: asApiError(err).message });
+    }
+  };
+
   const summary = data.summary;
   const row = report.data?.items[0];
   return (
@@ -186,7 +208,7 @@ export function RunPage({ runId }: { runId: string }) {
           <>
             <span className="run-id">{data.run_id}</span>
             <div className="row wrap" style={{ gap: 12 }}>
-              <Status value={runStatus(data, live.statuses.__run__)} />
+              <Status value={shownStatus} />
               {data.approach.quick && (
                 <span className="tag warn row" style={{ gap: 4 }}>
                   <Zap size={15} />
@@ -248,7 +270,7 @@ export function RunPage({ runId }: { runId: string }) {
         }
         actions={
           <>
-            {!active && (
+            {canDelete && (
               <button className="btn ghost icon" onClick={() => setDeleting(true)} title={t("common.action.delete")} aria-label={t("common.action.delete")}>
                 <Trash2 size={20} />
               </button>
@@ -323,7 +345,26 @@ export function RunPage({ runId }: { runId: string }) {
               <Plus size={18} />
               {t("run.action.new_on_split")}
             </a>
-            <a className={`btn${hasSplats ? " primary" : ""}`} href={href({ page: "viewer", runId })} aria-disabled={!hasSplats}>
+            <a
+              className={`btn${hasSplats ? " primary" : ""}`}
+              href={hasSplats ? href({ page: "viewer", runId }) : undefined}
+              aria-disabled={!hasSplats}
+              tabIndex={!hasSplats ? -1 : undefined}
+              title={
+                hasSplats
+                  ? undefined
+                  : t(
+                      active
+                        ? "run.action.view3d_wait"
+                        : data.executor !== "local"
+                          ? "run.action.view3d_remote"
+                          : "run.action.view3d_missing",
+                    )
+              }
+              onClick={(e) => {
+                if (!hasSplats) e.preventDefault();
+              }}
+            >
               <Box size={19} />
               {t("run.action.view3d")}
             </a>
@@ -331,7 +372,45 @@ export function RunPage({ runId }: { runId: string }) {
         }
       />
 
-      {active && <RunProgress runId={runId} data={data} stages={stages} progress={live.progress} />}
+      {localActive && <RunProgress runId={runId} data={data} stages={stages} progress={live.progress} />}
+
+      {data.executor === "kaggle" && data.remote && (
+        <div className="attention-row" role="status">
+          <div className="stack" style={{ gap: 4 }}>
+            <strong>{t(`run.kaggle.banner.${shownStatus}`)}</strong>
+            <p className="small muted">
+              {activeKaggleJob
+                ? t("run.kaggle.banner.job_active", {
+                    status: t(`common.status.${activeKaggleJob.status}`),
+                    label: activeKaggleJob.label,
+                  })
+                : t(`run.kaggle.banner.hint.${shownStatus}`)}
+            </p>
+          </div>
+          <div className="row wrap" style={{ gap: 8 }}>
+            {!data.remote.pushed && (
+              <button className="btn primary" onClick={() => void queueKaggle("push")} disabled={Boolean(activeKaggleJob)}>
+                <CloudUpload size={17} />
+                {t("run.kaggle.push_first")}
+              </button>
+            )}
+            {data.remote.pushed && (
+              <button
+                className={shownStatus === "remote_done" || shownStatus === "remote_failed" ? "btn primary" : "btn"}
+                onClick={() => void queueKaggle("pull")}
+                disabled={Boolean(activeKaggleJob)}
+                title={activeKaggleJob ? t("run.kaggle.pull_busy") : undefined}
+              >
+                <CloudDownload size={17} />
+                {t("run.kaggle.pull")}
+              </button>
+            )}
+            <button className="btn ghost" onClick={() => setTab("kaggle")}>
+              {t("run.kaggle.open_tab")}
+            </button>
+          </div>
+        </div>
+      )}
 
       <StageRoad
         stages={stages.map((s) => ({
@@ -635,9 +714,9 @@ export function RunPage({ runId }: { runId: string }) {
           <div><dt>{t("new.field.executor")}</dt><dd>{data.executor}</dd></div>
           <div><dt>{t("run.facts.scene")}</dt><dd><a href={href({ page: "scene", sceneId: data.scene_id })}>{data.scene_id}</a></dd></div>
           <div><dt>{t("run.facts.split")}</dt><dd>{data.split_id}</dd></div>
-          {summary?.train_time_s != null && <div><dt>{t("run.stages.time")}</dt><dd>{duration(summary.train_time_s)}</dd></div>}
+          {summary?.train_time_s != null && <div><dt>{t("run.result.train_time")}</dt><dd>{duration(summary.train_time_s)}</dd></div>}
         </dl>
-        {data.env && <div className="inspector-section"><MachineInfo env={data.env} /></div>}
+        {data.env && (data.env.machines ?? []).length > 0 && <div className="inspector-section"><MachineInfo env={data.env} /></div>}
         <details className="inspector-section"><summary>{t("run.facts.options")}</summary>
           <div style={{ marginTop: 12 }}><ConfigText approachId={data.approach.approach_id} options={data.approach.options ?? {}} preset={data.approach.preset} params={data.train_params} /></div>
         </details>
@@ -807,8 +886,22 @@ function KagglePanel({ runId }: { runId: string }) {
       toast({ kind: "bad", title: t(`run.kaggle.${kind}_queued`), detail: asApiError(err).message });
     }
   };
+  const activeJob = live.jobs.find(
+    (j) =>
+      (j.kind === "kaggle_pull" || j.kind === "kaggle_push") &&
+      (j.status === "queued" || j.status === "running") &&
+      j.label.includes(runId),
+  );
   return (
     <div className="stack" style={{ gap: 15 }}>
+      {activeJob && (
+        <Note>
+          {t("run.kaggle.banner.job_active", {
+            status: t(`common.status.${activeJob.status}`),
+            label: activeJob.label,
+          })}
+        </Note>
+      )}
       {state.error && state.error.code !== "kaggle_failed" && <ErrorBox error={state.error} />}
       {state.error?.code === "kaggle_failed" && <Note kind="warn">{state.error.message}</Note>}
       {state.data && (
@@ -841,11 +934,24 @@ function KagglePanel({ runId }: { runId: string }) {
         </dl>
       )}
       <div className="row wrap">
-        <button className="btn" onClick={() => job("push")}>
+        <button className="btn" onClick={() => job("push")} disabled={Boolean(activeJob)}>
           <CloudUpload size={19} />
           {t("run.kaggle.push")}
         </button>
-        <button className="btn" onClick={() => job("pull")} disabled={!state.data}>
+        <button
+          className="btn"
+          onClick={() => job("pull")}
+          disabled={!state.data || Boolean(activeJob)}
+          title={
+            activeJob
+              ? t("run.kaggle.pull_busy")
+              : state.loading
+                ? t("workspace.checking")
+                : !state.data
+                  ? t("run.kaggle.pull_not_pushed")
+                  : undefined
+          }
+        >
           <CloudDownload size={19} />
           {t("run.kaggle.pull")}
         </button>

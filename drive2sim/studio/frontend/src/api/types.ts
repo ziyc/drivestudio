@@ -109,6 +109,14 @@ export interface CheckResult {
   data_warnings?: string[];
 }
 
+export interface RunAssets {
+  preview: boolean;
+  ply: boolean;
+  video: boolean;
+  checkpoint: boolean;
+  drivable: boolean;
+}
+
 export interface RunDetail extends RunRecord {
   /** Trạng thái phía Kaggle khi run chưa tải về (runStatus.ts); ``null`` với run khác. */
   remote?: { pushed: boolean; status: string | null; checked_utc: string | null } | null;

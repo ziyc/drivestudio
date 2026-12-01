@@ -93,14 +93,16 @@ function GroupTable({ group }: { group: BenchmarkGroup }) {
             <span className="faint">{t("benchmark.group.no_winner")}</span>
           )}
           <span className="grow" />
-          <a
-            className="btn sm"
-            href={href({ page: "compare", sceneId: group.scene_id, splitId: group.split_id, runIds: rows.map((r) => r.run_id) })}
-            title={t("benchmark.group.compare_help")}
-          >
-            <BarChart3 size={15} />
-            {t("benchmark.group.compare")}
-          </a>
+          {rows.length > 0 && (
+            <a
+              className="btn sm"
+              href={href({ page: "compare", sceneId: group.scene_id, splitId: group.split_id, runIds: rows.map((r) => r.run_id) })}
+              title={t("benchmark.group.compare_help")}
+            >
+              <BarChart3 size={15} />
+              {t("benchmark.group.compare")}
+            </a>
+          )}
         </div>
         {(group.warnings ?? []).length > 0 && (
           <div className="alert warn" role="status">
@@ -112,6 +114,7 @@ function GroupTable({ group }: { group: BenchmarkGroup }) {
             </ul>
           </div>
         )}
+        {rows.length > 0 && (
         <div className="table-wrap">
           <table className="centered">
             <thead>
@@ -187,6 +190,7 @@ function GroupTable({ group }: { group: BenchmarkGroup }) {
             </tbody>
           </table>
         </div>
+        )}
       </div>
     </Panel>
   );
@@ -224,6 +228,7 @@ function StudyPanel({ study }: { study: StudyResult }) {
             </ul>
           </div>
         )}
+        {study.points.length > 0 && (
         <div className="table-wrap">
           <table className="centered">
             <thead>
@@ -267,6 +272,7 @@ function StudyPanel({ study }: { study: StudyResult }) {
             </tbody>
           </table>
         </div>
+        )}
         {charts.length > 0 && (
           <div className="grid-2">
             {charts.map((c) => (

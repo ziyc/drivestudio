@@ -8,7 +8,7 @@
 //   xong, chưa tải về       → remote_done
 //   lỗi, huỷ, chưa tải về   → remote_failed
 //   chưa hỏi được Kaggle    → remote_unknown (ví dụ run đẩy bằng tài khoản Kaggle khác)
-import type { RunRecord } from "./api/types";
+import type { RunAssets, RunRecord } from "./api/types";
 
 export interface RemoteState {
   pushed: boolean;
@@ -16,13 +16,19 @@ export interface RemoteState {
   checked_utc: string | null;
 }
 
-export type RunItem = RunRecord & { remote?: RemoteState | null; train_params?: Record<string, unknown> };
+export type RunItem = RunRecord & {
+  remote?: RemoteState | null;
+  train_params?: Record<string, unknown>;
+  assets?: RunAssets;
+};
 
 export function runStatus(run: RunItem, live?: string): string {
   const status = live ?? run.status;
   const remote = run.remote;
-  // Trạng thái trực tiếp (run chạy trên máy này) hoặc không có lần đẩy nào chưa tải: giữ nguyên.
-  if (live || !remote) return status;
+  // Chỉ bỏ qua trạng thái remote khi không có remote, hoặc sự kiện trực tiếp đổi trạng thái khác
+  // với run.status trên đĩa (vd run đang chạy/xong tại máy); sự kiện khởi tạo của SSE phát lại đúng
+  // run.status cũ ("pending") của run Kaggle chưa tải về thì vẫn hiện trạng thái phía Kaggle.
+  if (!remote || (live && live !== run.status)) return status;
   if (!remote.pushed) return "not_pushed";
   switch (remote.status) {
     case "running":

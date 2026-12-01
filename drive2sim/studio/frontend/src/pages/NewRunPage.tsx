@@ -506,9 +506,9 @@ export function NewRunPage({
 </div></Panel></section>
         </div>
 
-        <aside className="sticky stack">
+        <aside className="sticky launch-summary">
           <Panel title={t("new.section.launch")}>
-            <div className="stack" style={{ gap: 18 }}>
+            <div className="launch-summary-body stack" style={{ gap: 18 }}>
               <dl className="facts" style={{ flexDirection: "column", gap: 10 }}>
                 <div>
                   <dt>{t("new.field.scene")}</dt>
@@ -541,30 +541,32 @@ export function NewRunPage({
                   </div>
                 )}
               </dl>
-          <Panel title={t("new.plan.title")} sub={check ? t("new.plan.summary", { stages: check.stages.length, cached }) : undefined}>
-            {checking && !check && <Skeleton height={58} />}
-            <ErrorBox error={checkError} />
-            {check && (
-              <div className="stack" style={{ gap: 12 }}>
-                <StageRoad
-                  stages={check.stages.map((s) => ({
-                    stage_id: s.stage_id,
-                    status: s.cache_hit ? "succeeded" : "pending",
-                    cached: s.cache_hit,
-                    lidar: check.lidar_usage.includes(s.stage_id),
-                    note: t(s.cache_hit ? "new.plan.cache" : "new.plan.run"),
-                  }))}
-                />
-                {check.lidar_usage.length === 0 && <p className="muted small">{t("new.plan.no_lidar")}</p>}
-                {(check.data_warnings ?? []).map((w) => (
-                  <p key={w} className="small" style={{ color: "var(--warn, #d97706)" }}>
-                    ⚠ {w}
-                  </p>
-                ))}
-              </div>
-            )}
-            {!check && !checking && !checkError && <p className="muted">{t("new.plan.waiting")}</p>}
-          </Panel>
+              <Panel title={t("new.plan.title")} sub={check ? t("new.plan.summary", { stages: check.stages.length, cached }) : undefined}>
+                {checking && !check && <Skeleton height={58} />}
+                <ErrorBox error={checkError} />
+                {check && (
+                  <div className="stack" style={{ gap: 12 }}>
+                    <StageRoad
+                      stages={check.stages.map((s) => ({
+                        stage_id: s.stage_id,
+                        status: s.cache_hit ? "succeeded" : "pending",
+                        cached: s.cache_hit,
+                        lidar: check.lidar_usage.includes(s.stage_id),
+                        note: t(s.cache_hit ? "new.plan.cache" : "new.plan.run"),
+                      }))}
+                    />
+                    {check.lidar_usage.length === 0 && <p className="muted small">{t("new.plan.no_lidar")}</p>}
+                    {(check.data_warnings ?? []).map((w) => (
+                      <p key={w} className="small" style={{ color: "var(--warn, #d97706)" }}>
+                        ⚠ {w}
+                      </p>
+                    ))}
+                  </div>
+                )}
+                {!check && !checking && !checkError && <p className="muted">{t("new.plan.waiting")}</p>}
+              </Panel>
+            </div>
+            <div className="launch-summary-foot stack" style={{ gap: 10 }}>
               {cached > 0 && (
                 <div className="row small muted">
                   <Database size={16} />
@@ -600,7 +602,7 @@ function LocalEnvironment({ approachId, stages }: { approachId: string; stages: 
   const query = stages ? `?stages=${encodeURIComponent(stages.join(","))}` : "";
   const env = useApi<EnvironmentCheck>(`/api/approaches/${seg(approachId)}/environment${query}`);
   if (env.error) return <ErrorBox error={env.error} onRetry={env.reload} />;
-  if (!env.data) return <Skeleton height={32} />;
+  if (!env.data) return <p className="small muted">{t("workspace.checking")}</p>;
   if (!env.data.env) return null;
   const data = env.data;
   // chỉ thiếu file SMPL: script cài không sửa được, nói đúng nguyên nhân và chỗ đặt file

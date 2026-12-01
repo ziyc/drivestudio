@@ -41,7 +41,8 @@ export function RunsPage({ sceneId = "", status = "all" }: { sceneId?: string; s
       `${r.run_id} ${r.approach.approach_id} ${optionsText(r.approach.options ?? {})}`.toLowerCase().includes(query.toLowerCase()),
   );
 
-  const selected = rows.find((run) => run.run_id === selectedId) ?? (selectedId === null ? rows[0] : undefined);
+  const selected = selectedId ? rows.find((run) => run.run_id === selectedId) : undefined;
+  const toggleSelected = (runId: string) => setSelectedId((cur) => (cur === runId ? null : runId));
   const nameOf = (run: RunItem) => approaches?.[run.approach.approach_id]?.name ?? run.approach.approach_id;
 
   const act = async (label: string, path: string) => {
@@ -93,7 +94,22 @@ export function RunsPage({ sceneId = "", status = "all" }: { sceneId?: string; s
             <p>{t("runs.empty.text")}</p>
           </Empty>
         )}
-        {all.length > 0 && rows.length === 0 && <Empty title={t("runs.empty.filtered")} />}
+        {all.length > 0 && rows.length === 0 && (
+          <Empty
+            title={t("runs.empty.filtered")}
+            action={
+              <button
+                className="btn"
+                onClick={() => {
+                  setQuery("");
+                  go({ page: "runs" });
+                }}
+              >
+                {t("runs.filter.reset")}
+              </button>
+            }
+          />
+        )}
         {rows.length > 0 && (
           <div className="table-wrap">
             <table>
@@ -113,7 +129,7 @@ export function RunsPage({ sceneId = "", status = "all" }: { sceneId?: string; s
                   const progress = live.progress[run.run_id];
                   const done = (run.stages ?? []).filter((s) => s.status === "succeeded").length;
                   return (
-                    <tr key={run.run_id} className="link-row" aria-selected={selected?.run_id === run.run_id} onClick={() => setSelectedId(run.run_id)}>
+                    <tr key={run.run_id} className="link-row" aria-selected={selected?.run_id === run.run_id} onClick={() => toggleSelected(run.run_id)}>
                       <td>
                         <a className="run-name" href={href({ page: "run", runId: run.run_id })} onClick={(e) => e.stopPropagation()}>
                           {nameOf(run)}
@@ -141,7 +157,7 @@ export function RunsPage({ sceneId = "", status = "all" }: { sceneId?: string; s
                       <td className="num muted nowrap">{ago(run.created_utc ?? null, locale)}</td>
                       <td className="actions" onClick={(e) => e.stopPropagation()}>
                         <span className="row-actions row" style={{ gap: 2, justifyContent: "flex-end" }}>
-                          <button className="btn sm ghost" aria-label={`${t("workspace.details")}: ${run.run_id}`} onClick={() => setSelectedId(run.run_id)}>{t("workspace.details")}</button>
+                          <button className="btn sm ghost" aria-label={`${t("workspace.details")}: ${run.run_id}`} onClick={() => toggleSelected(run.run_id)}>{t("workspace.details")}</button>
                           {(run.status === "running" || run.status === "pending") && run.executor === "local" && (
                             <button className="btn sm ghost icon" title={t("run.action.cancel")} aria-label={t("run.action.cancel")} onClick={() => act(t("run.toast.cancel_requested"), `/api/runs/${seg(run.run_id)}/cancel`)}>
                               <Square size={16} />
@@ -168,7 +184,7 @@ export function RunsPage({ sceneId = "", status = "all" }: { sceneId?: string; s
         )}
       </section>
       {selected && <aside className="inspector">
-        <button className="btn ghost sm inspector-close" onClick={() => setSelectedId("")} aria-label={t("workspace.close")}>×</button>
+        <button className="btn ghost sm inspector-close" onClick={() => setSelectedId(null)} aria-label={t("workspace.close")}>×</button>
         <h2>{nameOf(selected)}</h2>
         <span className="run-id">{selected.run_id}</span>
         <SceneThumb sceneId={selected.scene_id} />

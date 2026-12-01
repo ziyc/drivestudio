@@ -9,12 +9,13 @@
 import { ArrowLeft, Box, CheckCircle2, Crosshair, FileUp, Info, LoaderCircle, Maximize2, Minimize2, Pause, Play, Power, SlidersHorizontal, XCircle, Video as VideoIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, asApiError, del, post, playableUrl, preferredVideo, seg, useApi, type ApiError } from "../api/client";
-import type { ActorPoses, List, NovelRenderItem, RunRecord, Splats, Video } from "../api/types";
+import type { ActorPoses, List, NovelRenderItem, Splats, Video } from "../api/types";
 import { ErrorBox, InfoTip, Note, PageHead, Segmented } from "../components/ui";
 import { RoadScene } from "../components/Illustration";
 import { RunInfo } from "../components/RunInfo";
 import { useI18n } from "../i18n";
-import { go } from "../router";
+import { go, href } from "../router";
+import type { RunItem } from "../runStatus";
 import type { Trajectory } from "../api/generated/trajectory";
 import { readRenderedTrajectory, trajectorySceneFrame, type RenderedTrajectory } from "../viewer/renderedTrajectory";
 import { useExactFrame } from "../viewer/useExactFrame";
@@ -90,7 +91,7 @@ export function ViewerPage({ runId }: { runId?: string }) {
   const host = useRef<HTMLDivElement>(null);
   const viewer = useRef<SplatViewer | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
-  const runs = useApi<List<RunRecord>>("/api/runs?status=succeeded");
+  const runs = useApi<List<RunItem>>("/api/runs?status=succeeded&include_assets=1");
   const splats = useApi<Splats>(runId ? `/api/runs/${seg(runId)}/splats` : null);
   const videos = useApi<List<Video>>(runId ? `/api/runs/${seg(runId)}/videos` : null);
   const renders = useApi<List<NovelRenderItem>>(runId ? `/api/runs/${seg(runId)}/renders` : null);
@@ -486,7 +487,13 @@ export function ViewerPage({ runId }: { runId?: string }) {
   const splatMode = !!source && SPLAT_SOURCES.includes(source);
   const loading = !!runId && !source && !splats.error;
   const videoItems = videos.data?.items ?? [];
-  const doneRuns = [...(runs.data?.items ?? [])].sort((a, b) => (b.created_utc ?? "").localeCompare(a.created_utc ?? ""));
+  const hasAnyAsset = (run: RunItem) =>
+    !run.assets || run.assets.preview || run.assets.ply || run.assets.video || run.assets.checkpoint;
+  const doneRuns = [...(runs.data?.items ?? [])].sort((a, b) => {
+    const availDiff = Number(hasAnyAsset(b)) - Number(hasAnyAsset(a));
+    if (availDiff !== 0) return availDiff;
+    return (b.created_utc ?? "").localeCompare(a.created_utc ?? "");
+  });
   const chosenRun = pickRun || doneRuns[0]?.run_id || "";
 
   const openPicked = () => {
@@ -516,23 +523,37 @@ export function ViewerPage({ runId }: { runId?: string }) {
             {runs.data && doneRuns.length === 0 && <p className="small muted">{t("viewer.launch.no_runs")}</p>}
             {doneRuns.length > 0 && (
               <div className="launch-runs" role="radiogroup" aria-label={t("viewer.field.run")}>
-                {doneRuns.map((run) => (
-                  <button
-                    key={run.run_id}
-                    type="button"
-                    role="radio"
-                    aria-checked={chosenRun === run.run_id}
-                    className={chosenRun === run.run_id ? "active" : undefined}
-                    onClick={() => setPickRun(run.run_id)}
-                    onDoubleClick={() => go({ page: "viewer", runId: run.run_id })}
-                  >
-                    <b className="id ellipsis">{run.run_id}</b>
-                    <span className="small muted ellipsis">
-                      {run.scene_id} · {run.approach.approach_id}
-                      {run.approach.preset ? ` / ${run.approach.preset}` : ""}
-                    </span>
-                  </button>
-                ))}
+                {doneRuns.map((run) => {
+                  const a = run.assets;
+                  const anyLocal = hasAnyAsset(run);
+                  return (
+                    <button
+                      key={run.run_id}
+                      type="button"
+                      role="radio"
+                      aria-checked={chosenRun === run.run_id}
+                      className={chosenRun === run.run_id ? "active" : undefined}
+                      style={anyLocal ? undefined : { opacity: 0.65 }}
+                      onClick={() => setPickRun(run.run_id)}
+                      onDoubleClick={() => go({ page: "viewer", runId: run.run_id })}
+                    >
+                      <b className="id ellipsis">{run.run_id}</b>
+                      <span className="small muted ellipsis">
+                        {run.scene_id} · {run.approach.approach_id}
+                        {run.approach.preset ? ` / ${run.approach.preset}` : ""}
+                      </span>
+                      {a && (
+                        <span className="row wrap" style={{ gap: 5, marginTop: 4 }}>
+                          {a.preview && <span className="tag go">{t("viewer.asset.preview")}</span>}
+                          {a.ply && <span className="tag">{t("viewer.asset.ply")}</span>}
+                          {a.video && <span className="tag">{t("viewer.asset.video")}</span>}
+                          {a.checkpoint && <span className="tag">{t("viewer.asset.checkpoint")}</span>}
+                          {!anyLocal && <span className="tag warn">{t("viewer.asset.none")}</span>}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
               </div>
             )}
             <div className="row">
@@ -621,7 +642,7 @@ export function ViewerPage({ runId }: { runId?: string }) {
       )}
       {source === "gpu" && runId && (
         <div className="viewer-overlay">
-          <RenderCheckPanel runId={runId} />
+          <RenderCheckPanel runId={runId} hasVideo={videoItems.length > 0} />
         </div>
       )}
       {!webgl && (
@@ -903,7 +924,7 @@ export function ViewerPage({ runId }: { runId?: string }) {
 }
 
 /** Mode Render GPU: kiểm tra máy; đủ điều kiện thì bật viewer GPU và nhúng nó vào khung xem. */
-function RenderCheckPanel({ runId }: { runId: string }) {
+function RenderCheckPanel({ runId, hasVideo }: { runId: string; hasVideo: boolean }) {
   const { t } = useI18n();
   const check = useApi<RenderCheck>(`/api/runs/${seg(runId)}/render-check`);
   const [viewer, setViewer] = useState<GpuViewerStatus | null>(null);
@@ -991,10 +1012,15 @@ function RenderCheckPanel({ runId }: { runId: string }) {
             </div>
           ) : (
             <>
-              <Note kind="warn">{t("viewer.gpu.not_ready")}</Note>
-              <button className="btn sm" onClick={check.reload}>
-                {t("viewer.gpu.recheck")}
-              </button>
+              <Note kind="warn">{t(hasVideo ? "viewer.gpu.not_ready" : "viewer.gpu.not_ready_no_video")}</Note>
+              <div className="row wrap" style={{ gap: 8 }}>
+                <button className="btn sm" onClick={check.reload}>
+                  {t("viewer.gpu.recheck")}
+                </button>
+                <a className="btn sm ghost" href={href({ page: "run", runId })}>
+                  {t("viewer.info.open_run")}
+                </a>
+              </div>
             </>
           )}
         </>

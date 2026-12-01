@@ -101,6 +101,18 @@ input, select, textarea { font-family: var(--font); font-size: 13px; border-radi
 .grid-main { grid-template-columns: minmax(0, 1fr) 310px; gap: 32px; }
 .grid-main > aside { border-left: 1px solid var(--line); padding-left: 24px; }
 .grid-main > aside.sticky { top: 0; max-height: calc(100dvh - 110px); overflow: auto; }
+.grid-main > aside.sticky.launch-summary {
+  top: 0;
+  max-height: calc(100dvh - 168px);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.launch-summary > .panel { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+.launch-summary > .panel > .panel-head { flex: none; }
+.launch-summary > .panel > .panel-body { display: flex; flex-direction: column; min-height: 0; flex: 1; padding-bottom: 0; }
+.launch-summary-body { overflow-y: auto; min-height: 0; flex: 1; padding-right: 4px; padding-bottom: 14px; }
+.launch-summary-foot { flex: none; padding-top: 14px; border-top: 1px solid var(--line); background: var(--bg); }
 .grid-main > .stack { gap: 24px; }
 .stack { gap: 20px; }
 .table-wrap { border-radius: 0; }
@@ -168,7 +180,8 @@ tr[aria-selected="true"] { background: var(--accent-soft); }
 .attention-row { display: flex; gap: 12px; align-items: center; padding: 12px 16px; background: color-mix(in srgb, var(--warn) 9%, var(--bg)); border: 1px solid color-mix(in srgb, var(--warn) 25%, var(--line)); border-radius: 7px; }
 .attention-row > div { flex: 1; min-width: 0; }
 .selection-layout { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 24px; }
-.selection-layout > .inspector { position: sticky; top: 0; align-self: start; }
+.selection-layout > .panel { min-width: 0; }
+.selection-layout > .inspector { position: sticky; top: 0; align-self: start; max-height: calc(100dvh - 92px); overflow-y: auto; }
 .selection-layout .inspector img { width: 100%; border-radius: 8px; margin: 16px 0; }
 .run-name { display: block; font-size: 13px; font-weight: 600; text-decoration: none; }
 .run-id { display: block; font-family: var(--font-code); color: var(--muted); font-size: 10px; margin-top: 4px; overflow-wrap: anywhere; }
@@ -230,7 +243,8 @@ tr[aria-selected="true"] { background: var(--accent-soft); }
   .workspace-connection { justify-content: center; padding: 12px 0; }
   .grid-main, .workspace-grid, .selection-layout { grid-template-columns: 1fr; }
   .grid-main > aside, .inspector { border-left: 0; border-top: 1px solid var(--line); padding: 20px 0 0; }
-  .grid-main > aside.sticky, .workspace-grid > .inspector, .selection-layout > .inspector { position: static; max-height: none; }
+  .grid-main > aside.sticky, .grid-main > aside.sticky.launch-summary, .workspace-grid > .inspector, .selection-layout > .inspector { position: static; max-height: none; overflow: visible; }
+  .launch-summary-body { overflow: visible; }
   .crumbs { display: flex; }
   .content { padding: 24px 20px 48px; }
   .search-button { min-width: 30px; }
@@ -282,10 +296,10 @@ tr .row-actions { opacity: 1; }
 .library-item { border-bottom: 1px solid var(--line); }
 .viewer-full .glass { --accent: #a09cfa; --accent-ink: #c4c0ff; --accent-soft: #373550; --on-accent: #171625; background: #202127ed; box-shadow: none; }
 @media (min-width: 1001px) {
-  .viewer-full .vpanel { left: auto; right: 12px; top: 64px; bottom: 80px; max-height: none; }
-  .viewer-full .vrail { left: auto; right: 322px; }
+  .viewer-full .vpanel { left: 64px; right: auto; top: 64px; bottom: 80px; max-height: none; }
+  .viewer-full .vrail { left: 12px; right: auto; }
   .viewer-full .vbar-right { right: 12px; }
-  .viewer-fallback { right: 340px; }
+  .viewer-fallback { right: 16px; }
 }
 @media (max-width: 640px) {
   .new-experiment .choice { grid-template-columns: minmax(0, 1fr); }
@@ -300,7 +314,7 @@ tr .row-actions { opacity: 1; }
 .stat { padding: 14px 20px; }
 .stat .value { font-size: 23px; }
 
-.selection-layout table { min-width: 900px; }
+.selection-layout table { min-width: 780px; }
 .selection-layout .run-id { max-width: 190px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .selection-layout .inspector .run-id { max-width: none; white-space: normal; overflow-wrap: anywhere; }
 .selection-layout td:first-child { min-width: 200px; }

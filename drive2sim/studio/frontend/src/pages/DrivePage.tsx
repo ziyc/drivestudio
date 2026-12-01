@@ -5,12 +5,14 @@
 // (POST /api/drive/control) và tải ảnh mới nhất liên tục (GET /api/drive/frame/{gaussian,carla}).
 // Hai ảnh cạnh nhau: bên trái là ảnh Gaussian từ camera của xe, bên phải là thế giới 3D của chính CARLA
 // (camera đặt sau xe) để thấy xe đang ở đâu so với con đường.
-import { Car, Gauge, Keyboard, Play, RotateCcw, Square } from "lucide-react";
+import { ArrowLeft, Car, Gauge, Keyboard, Play, RotateCcw, Square } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { api, asApiError, del, post, seg } from "../api/client";
-import { Note, PageHead, useToast } from "../components/ui";
+import { api, asApiError, del, post, seg, useApi } from "../api/client";
+import type { List } from "../api/types";
+import { Empty, ErrorBox, Loading, Note, PageHead, useToast } from "../components/ui";
 import { useI18n } from "../i18n";
-import { href } from "../router";
+import { go, href } from "../router";
+import type { RunItem } from "../runStatus";
 
 interface DriveInfo {
   phase?: string;
@@ -83,6 +85,8 @@ function useLiveFrame(kind: "gaussian" | "carla", active: boolean): string | nul
 export function DrivePage({ runId }: { runId?: string }) {
   const { t } = useI18n();
   const toast = useToast();
+  const runs = useApi<List<RunItem>>(!runId ? "/api/runs?status=succeeded&include_assets=1" : null);
+  const [pickRun, setPickRun] = useState("");
   const [status, setStatus] = useState<DriveStatus | null>(null);
   const [camera, setCamera] = useState("");
   const [ratio, setRatio] = useState(0.5);
@@ -197,6 +201,10 @@ export function DrivePage({ runId }: { runId?: string }) {
   const info = running ? status?.info : null;
   const cameras = status?.info?.cameras ?? [];
   const busy = status?.state === "starting" && status.run_id === runId;
+  const drivableRuns = [...(runs.data?.items ?? [])]
+    .filter((r) => r.assets?.drivable)
+    .sort((a, b) => (b.created_utc ?? "").localeCompare(a.created_utc ?? ""));
+  const chosenRun = pickRun || drivableRuns[0]?.run_id || "";
   return (
     <div className="page">
       <PageHead
@@ -211,6 +219,12 @@ export function DrivePage({ runId }: { runId?: string }) {
         }
         actions={
           <>
+            {runId && !running && !busy && (
+              <button className="btn ghost" onClick={() => go({ page: "drive" })}>
+                <ArrowLeft size={16} />
+                {t("drive.pick.change")}
+              </button>
+            )}
             {running && (
               <button className="btn" onClick={() => post("/api/drive/reset").catch(() => undefined)}>
                 <RotateCcw size={18} />
@@ -223,8 +237,8 @@ export function DrivePage({ runId }: { runId?: string }) {
                 {t("drive.stop")}
               </button>
             )}
-            {!running && !busy && (
-              <button className="btn primary" onClick={start} disabled={!runId}>
+            {runId && !running && !busy && (
+              <button className="btn primary" onClick={start}>
                 <Play size={18} />
                 {t("drive.start")}
               </button>
@@ -233,7 +247,54 @@ export function DrivePage({ runId }: { runId?: string }) {
         }
       />
 
-      {!runId && <Note kind="warn">{t("drive.no_run")}</Note>}
+      {!runId && (
+        <section className="card launch-card" style={{ maxWidth: 720 }}>
+          <h3>{t("drive.pick.title")}</h3>
+          <p className="small muted">{t("drive.pick.text")}</p>
+          <ErrorBox error={runs.error} onRetry={runs.reload} />
+          {!runs.data && !runs.error && <Loading rows={3} />}
+          {runs.data && drivableRuns.length === 0 && (
+            <Empty
+              title={t("drive.pick.empty")}
+              action={
+                <a className="btn" href={href({ page: "runs" })}>
+                  {t("nav.menu.runs")}
+                </a>
+              }
+            >
+              <p>{t("drive.no_run")}</p>
+            </Empty>
+          )}
+          {drivableRuns.length > 0 && (
+            <>
+              <div className="launch-runs" role="radiogroup" aria-label={t("drive.pick.title")}>
+                {drivableRuns.map((run) => (
+                  <button
+                    key={run.run_id}
+                    type="button"
+                    role="radio"
+                    aria-checked={chosenRun === run.run_id}
+                    className={chosenRun === run.run_id ? "active" : undefined}
+                    onClick={() => setPickRun(run.run_id)}
+                    onDoubleClick={() => go({ page: "drive", runId: run.run_id })}
+                  >
+                    <b className="id ellipsis">{run.run_id}</b>
+                    <span className="small muted ellipsis">
+                      {run.scene_id} · {run.split_id} · {run.approach.approach_id} ({run.level})
+                    </span>
+                  </button>
+                ))}
+              </div>
+              <div className="row">
+                <button className="btn primary" disabled={!chosenRun} onClick={() => go({ page: "drive", runId: chosenRun })}>
+                  <Car size={17} />
+                  {t("drive.pick.open")}
+                </button>
+              </div>
+            </>
+          )}
+        </section>
+      )}
       {otherRun && <Note kind="warn">{t("drive.other_run", { run: status?.run_id ?? "" })}</Note>}
 
       {!running && !busy && runId && (

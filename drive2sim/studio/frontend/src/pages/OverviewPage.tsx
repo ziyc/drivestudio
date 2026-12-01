@@ -25,7 +25,9 @@ export function OverviewPage() {
   const cache = useApi<CacheList>("/api/cache");
   const [adding, setAdding] = useState(false);
   const all = runs.data?.items ?? [];
-  const active = all.filter((run) => ["running", "pending"].includes(runStatus(run, live.statuses[run.run_id])));
+  const runningRuns = all.filter((run) => runStatus(run, live.statuses[run.run_id]) === "running");
+  const pendingRuns = all.filter((run) => runStatus(run, live.statuses[run.run_id]) === "pending");
+  const active = [...runningRuns, ...pendingRuns];
   const attention = all.filter((run) => ["failed", "remote_done", "remote_failed", "remote_unknown", "not_pushed"].includes(runStatus(run, live.statuses[run.run_id])));
   const nameOf = (run: RunItem) => approaches?.[run.approach.approach_id]?.name ?? run.approach.approach_id;
   const leaders = useMemo(() => {
@@ -46,7 +48,10 @@ export function OverviewPage() {
       <div className="work-summary">
         <a href={href({ page: "scenes" })}><b>{scenes.data?.total ?? "–"}</b>{t("nav.menu.scenes")}</a>
         <a href={href({ page: "runs" })}><b>{runs.data?.total ?? "–"}</b>{t("nav.menu.runs")}</a>
-        <a href={href({ page: "runs", status: "running" })}><b>{runs.data ? active.length : "–"}</b>{t("common.status.running")}</a>
+        <a href={href({ page: "runs", status: "running" })}><b>{runs.data ? runningRuns.length : "–"}</b>{t("common.status.running")}</a>
+        {pendingRuns.length > 0 && (
+          <a href={href({ page: "runs", status: "pending" })}><b>{pendingRuns.length}</b>{t("common.status.pending")}</a>
+        )}
       </div>
       <div className="workspace-grid">
         <div className="workspace-main">
