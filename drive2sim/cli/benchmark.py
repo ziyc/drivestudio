@@ -28,8 +28,17 @@ def register(
     parser = subparsers.add_parser(
         "benchmark", parents=[common], help="bảng benchmark theo file định nghĩa"
     )
-    parser.add_argument("definition", type=Path, help="file benchmarks/<tên>.yaml")
+    parser.add_argument(
+        "definition",
+        type=Path,
+        help="file benchmarks/<tên>.yaml, tên benchmark, hoặc 'list' để liệt kê",
+    )
     parser.add_argument("--out", type=Path, help="ghi kết quả (d2s-benchresult) ra file JSON")
+    parser.add_argument(
+        "--allow-missing",
+        action="store_true",
+        help="bỏ qua run chưa có trên máy và ghi cảnh báo thay vì báo lỗi",
+    )
     parser.set_defaults(handler=benchmark)
 
 
@@ -85,11 +94,38 @@ def _chunked_block(item: BenchmarkChunkedGroup) -> str:
     return "\n".join(lines)
 
 
+def _list_benchmarks(args: argparse.Namespace, workdir: Workdir) -> int:
+    """Liệt kê các file định nghĩa ``benchmarks/*.yaml`` trong thư mục làm việc."""
+    directory = workdir.benchmarks_dir
+    paths = sorted(directory.glob("*.yaml")) if directory.is_dir() else []
+    items = [{"name": p.stem, "path": workdir.relative(p)} for p in paths]
+    rows = [[item["name"], item["path"]] for item in items]
+    text = (
+        format_table(["tên", "file"], rows)
+        if rows
+        else f"chưa có file benchmark nào trong {workdir.relative(directory)}"
+    )
+    emit(args, items, text)
+    return 0
+
+
+def _resolve_definition(workdir: Workdir, target: Path) -> Path:
+    """Đổi tên benchmark ngắn (``week04``) thành ``benchmarks/week04.yaml`` nếu file có sẵn."""
+    if target.is_file():
+        return target
+    candidate = workdir.benchmarks_dir / (
+        target.name if target.suffix == ".yaml" else f"{target.name}.yaml"
+    )
+    if target.parent == Path(".") and candidate.is_file():
+        return candidate
+    return target
+
+
 def benchmark(args: argparse.Namespace) -> int:
-    """In bảng benchmark của từng nhóm run.
+    """In bảng benchmark từng nhóm run, hoặc liệt kê file khi ``definition`` là ``list``.
 
     Args:
-        args: Tham số dòng lệnh: ``definition``, ``out``.
+        args: Tham số dòng lệnh: ``definition``, ``out``, ``allow_missing``.
 
     Returns:
         Mã thoát ``0``.
@@ -97,8 +133,14 @@ def benchmark(args: argparse.Namespace) -> int:
     Raises:
         UsageError: Nếu file định nghĩa sai hoặc một run không hợp lệ.
     """
+    workdir = Workdir.from_env(args.workdir)
+    if args.definition == Path("list") and not args.definition.is_file():
+        return _list_benchmarks(args, workdir)
+    definition = _resolve_definition(workdir, args.definition)
     try:
-        result = run_benchmark(Workdir.from_env(args.workdir), args.definition)
+        result = run_benchmark(
+            workdir, definition, allow_missing=getattr(args, "allow_missing", False)
+        )
     except (OSError, ValueError) as error:
         raise UsageError(str(error)) from error
     if args.out:

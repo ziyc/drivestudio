@@ -26,6 +26,7 @@ def register(
     parser.add_argument("run_ids", nargs="*", metavar="run_id", help="chỉ lấy các run này")
     parser.add_argument("--scene", dest="scene_id")
     parser.add_argument("--split", dest="split_id")
+    parser.add_argument("--all", action="store_true", help="gồm cả run chưa xong hoặc lỗi")
     parser.add_argument("--csv", action="store_true", help="in CSV ra stdout")
     parser.set_defaults(handler=report)
 
@@ -38,8 +39,11 @@ def _value(value: object, digits: int = 2) -> str:
 def report(args: argparse.Namespace) -> int:
     """In bảng so sánh các run.
 
+    Mặc định chỉ liệt kê run đã ``succeeded`` để tránh lẫn các dòng trống của run đang chờ hoặc
+    lỗi; truyền ``--all`` hoặc liệt kê ``run_ids`` cụ thể để hiện mọi trạng thái.
+
     Args:
-        args: Tham số dòng lệnh: ``run_ids``, ``scene_id``, ``split_id``, ``csv``.
+        args: Tham số dòng lệnh: ``run_ids``, ``scene_id``, ``split_id``, ``all``, ``csv``.
 
     Returns:
         Mã thoát ``0``.
@@ -47,12 +51,15 @@ def report(args: argparse.Namespace) -> int:
     rows = report_rows(
         Workdir.from_env(args.workdir), args.scene_id, args.split_id, args.run_ids or None
     )
+    if not getattr(args, "all", False) and not args.run_ids:
+        rows = [r for r in rows if r.status == "succeeded"]
     if args.csv:
         print(rows_to_csv(rows), end="")
         return 0
     table = [
         [
             r.run_id,
+            r.scene_id,
             r.split_id,
             r.approach_id,
             ", ".join(f"{k}={v}" for k, v in r.options.items()),
@@ -64,6 +71,17 @@ def report(args: argparse.Namespace) -> int:
         ]
         for r in rows
     ]
-    headers = ["run_id", "split", "approach", "cấu hình", "PSNR", "SSIM", "LPIPS", "phút", "VRAM"]
+    headers = [
+        "run_id",
+        "cảnh",
+        "split",
+        "approach",
+        "cấu hình",
+        "PSNR",
+        "SSIM",
+        "LPIPS",
+        "phút",
+        "VRAM",
+    ]
     emit(args, [asdict(r) for r in rows], format_table(headers, table))
     return 0
