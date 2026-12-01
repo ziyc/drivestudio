@@ -291,6 +291,21 @@ log cách nhau đúng 6 giây. Chưa xác nhận hồi quy train GPU với cách
 
 ### 2.9 Môi trường
 
+**Bộ nhớ mask trong loader (01/12/2026).** `CameraData` giữ mask bầu trời, vật động,
+người và xe bằng boolean; `get_image` đổi từng khung về float32 trước khi nội suy và
+trả cho trainer. Không đổi PNG, phép lấy vùng dương, resize, calib hay loss. Với PHENIKAA
+COMPLEX URBAN, 6 camera × 200 khung × 960×768 pixel, bốn tensor float32 chiếm 13,18 GiB;
+boolean dùng 3,30 GiB, giảm 9,89 GiB theo kích thước tensor. Log Kaggle run `1f43` ghi
+49.360.636 tia LiDAR và tiến trình bị tín hiệu 9 lúc chiếu LiDAR sang camera thứ năm;
+chưa có số đo OOM của lần đó nên chưa khẳng định nguyên nhân chỉ từ mã thoát.
+
+**Lý do, ưu và nhược điểm.** Mask nhị phân chỉ chứa 0/1, nên boolean giữ đúng giá trị
+và giảm 75% bộ nhớ của mask. Đổi kiểu riêng từng khung thêm một phép sao chép nhỏ;
+chưa đo ảnh hưởng tới thời gian train. Giữ float32 cho toàn cảnh tốn thêm gần 10 GiB
+ở cấu hình này; giảm camera hoặc độ phân giải làm đổi thí nghiệm nên không chọn.
+Test CPU/CUDA so sánh từng mask trả ra với bản lưu float32 ở nhiều hệ số resize;
+hồi quy train đầy đủ trên Kaggle còn chờ chạy lại.
+
 **Bổ sung kiểm tra local 30/11/2026 — context NuRec.** `train.nurec` 0.3.0 ghi whitelist
 timestamp theo `split.train` vào `context_frames.json`. Wrapper `external/nurec/tools/nurec_predict.py`
 lọc tập timestamp đầu vào của hai sampler trong revision đã chốt, rồi ánh xạ chỉ số được chọn

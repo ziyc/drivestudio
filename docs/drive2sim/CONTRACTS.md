@@ -889,6 +889,10 @@ d2s-worker --job job.json --result result.json
 
 ### 9.2 Gói job cho Kaggle
 
+Kiểu lưu mask trong RAM/VRAM của loader không làm đổi gói job hoặc PNG: `CameraData`
+giữ các mask nhị phân bằng boolean nhưng `get_image` vẫn trả mask float32 như trước,
+kể cả sau resize. Không đổi tham số `preload_device`, độ phân giải, split hay khoá cache.
+
 Các ô cài môi trường và chạy pipeline chuyển từng dòng stdout/stderr của Bash sang log
 notebook ngay khi nhận được, qua hàm Python `_run_shell`; không dùng `%%bash` vì IPython 7
 giữ log tới cuối ô. Hai luồng của Bash được ghép thành một luồng; lỗi lệnh vẫn làm ô báo lỗi
