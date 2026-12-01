@@ -326,7 +326,9 @@ class BasicTrainer(nn.Module):
             camtoworlds = self.models["CamPosePerturb"](camtoworlds, image_ids)
 
         if "CamPose" in self.models.keys() and not novel_view:
-            camtoworlds = self.models["CamPose"](camtoworlds, image_ids)
+            camtoworlds = self.models["CamPose"](
+                camtoworlds, image_ids, num_cams=self.num_full_images // self.num_timesteps
+            )
         
         # collect camera information
         camera_dict = dataclass_camera(
