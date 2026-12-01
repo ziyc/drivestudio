@@ -610,6 +610,9 @@ export function ViewerPage({ runId }: { runId?: string }) {
       }}
     >
       <div className="viewer-stage" ref={host} />
+      {source === "preview" && ["unavailable", "error"].includes(exact.state) && <div className="viewer-fallback" role="status" title={exact.error ?? undefined}>
+        {t(exact.state === "error" ? "workspace.viewer.error" : "workspace.viewer.fallback")}
+      </div>}
       {source === "preview" && exact.image && <img className="exact-frame" src={exact.image} alt="" />}
       {source === "video" && videoUrl && (
         <div className="viewer-overlay">

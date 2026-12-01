@@ -109,6 +109,14 @@ def test_demo_workdir_has_a_working_benchmark(tmp_path: Path) -> None:
     with TestClient(app, base_url="http://127.0.0.1") as demo_client:
         assert [i["name"] for i in demo_client.get("/api/benchmarks").json()["items"]] == ["demo"]
         body = demo_client.get("/api/benchmarks/demo").json()
+    assert len(body["chunked"]) == 1
+    chunked = body["chunked"][0]
+    assert len(chunked["chunks"]) == 2
+    assert chunked["frames_measured"] > 0
+    assert chunked["psnr"] is not None
+    assert len(chunked["seams"]) == 1
+    assert chunked["seams"][0]["overlap"] == [8, 12]
+    assert chunked["seams"][0]["num_frames"] > 0
     assert len(body["groups"]) == 2
     first = body["groups"][0]
     assert first["winner_run_id"] and first["rows"][0]["rank"] == 1

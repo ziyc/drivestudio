@@ -37,6 +37,7 @@ from drive2sim.core import files
 from drive2sim.core.schema import (
     SCHEMA_VERSIONS,
     ArtifactRecord,
+    BenchmarkFile,
     EnvRecord,
     Manifest,
     NovelRender,
@@ -47,7 +48,7 @@ from drive2sim.core.schema import (
 from drive2sim.engine.approaches import load_approach
 from drive2sim.engine.registry import load_builtin_stages
 from drive2sim.engine.resolve import resolve
-from drive2sim.engine.run import plan_cache_keys
+from drive2sim.engine.run import plan_cache_keys, summary_path
 from drive2sim.engine.scenes import create_split
 from drive2sim.engine.workdir import DEMO_MARKER, Workdir
 
@@ -803,6 +804,83 @@ def make_benchmark(work: Workdir, scene_id: str, split_id: str) -> None:
     (work.benchmarks_dir / "demo.yaml").write_text("\n".join(lines) + "\n", "utf-8")
 
 
+def make_chunked_benchmark(work: Workdir, scene_id: str) -> None:
+    """Thêm hai chunk chồng nhau và kết quả mẫu vào benchmark để thử giao diện R6.
+
+    Chỉ sao chép metadata của run mẫu, không nhân bản video, ảnh hay splat. Từng ảnh test có
+    metric tổng hợp giả và được engine gộp thật, để kiểm tra bảng chunk và chất lượng chỗ nối.
+    Hàm được ``main`` gọi sau khi đã dựng cảnh, run và ``benchmarks/demo.yaml``.
+
+    Args:
+        work: Thư mục dữ liệu mẫu do script đang dựng.
+        scene_id: Cảnh mẫu có ít nhất 20 khung và một run OmniRe đã hoàn tất.
+
+    Raises:
+        ValueError: Nếu run mẫu chưa có summary của stage đánh giá.
+    """
+    template = next(spec for spec in RUNS if spec["scene"] == scene_id and "psnr" in spec)
+    source = work.run_dir(scene_id, template["approach"], template["run_id"])
+    original = files.load(source / "d2s" / "run.json", RunRecord)
+    original_summary = summary_path(source, original)
+    if original_summary is None:
+        raise ValueError("run mẫu chưa có summary để tạo benchmark chunked")
+    environment = files.load(source / "d2s" / "env.json", EnvRecord)
+    summary = files.load(original_summary, Summary)
+    chunks = []
+    for index, bounds in enumerate(((0, 12), (8, 19)), start=1):
+        split = create_split(
+            work,
+            scene_id,
+            "every_nth_frame:4",
+            frame_range=bounds,
+            split_id=f"demo_chunk_{index}",
+        )
+        run_id = f"20261114-0{index}0000-omnire-c0c{index}"
+        folder = work.run_dir(scene_id, "omnire", run_id) / "d2s"
+        files.dump(
+            original.model_copy(
+                update={
+                    "run_id": run_id,
+                    "split_id": split.split_id,
+                    "executor": "local",
+                }
+            ),
+            folder / "run.json",
+        )
+        files.dump(environment.model_copy(update={"executor": "local"}), folder / "env.json")
+        evaluation = folder / "stages" / "eval.standard"
+        files.dump(summary, evaluation / "summary.json")
+        records = [
+            {
+                "frame_index": frame,
+                "camera_index": camera_index,
+                "psnr": 27.0 + frame * 0.05 - (0.7 if 8 <= frame <= 12 else 0),
+                "ssim": 0.86,
+                "lpips": 0.19,
+            }
+            for frame, camera_id in split.test
+            for camera_index, camera in enumerate(work.load_scene(scene_id).manifest.cameras)
+            if camera.camera_id == camera_id
+        ]
+        (evaluation / "frames.jsonl").write_text(
+            "\n".join(json.dumps(record) for record in records) + "\n",
+            "utf-8",
+        )
+        chunks.append({"split_id": split.split_id, "run_id": run_id})
+    path = work.benchmarks_dir / "demo.yaml"
+    definition = yaml.safe_load(path.read_text("utf-8"))
+    definition["schema_version"] = SCHEMA_VERSIONS["benchmark"]
+    definition["chunked"] = [
+        {
+            "bench_track": "B",
+            "label": "Demo · OmniRe · 2 chunk",
+            "scene_id": scene_id,
+            "chunks": chunks,
+        }
+    ]
+    files.dump(BenchmarkFile.model_validate(definition), path)
+
+
 def main(argv: Optional[list[str]] = None) -> int:
     """Dựng thư mục mẫu.
 
@@ -853,6 +931,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         make_run(work, spec, caches[spec["scene"]], background)
         print(f"run {spec['run_id']}")
     make_benchmark(work, SCENES[0]["scene_id"], splits[SCENES[0]["scene_id"]][0])
+    make_chunked_benchmark(work, SCENES[0]["scene_id"])
     print(f"xong: d2s studio --workdir {root}")
     return 0
 

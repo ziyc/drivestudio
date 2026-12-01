@@ -45,7 +45,7 @@ export function ScenesPage() {
         info={t("scenes.page.lede")}
         actions={
           <>
-            {data && data.total > 6 && (
+            {data && data.total > 0 && (
               <label className="row" style={{ position: "relative" }}>
                 <Search size={18} style={{ position: "absolute", left: 11 }} className="faint" />
                 <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t("scenes.filter")} style={{ paddingLeft: 35 }} />
@@ -81,6 +81,7 @@ export function ScenesPage() {
           </Empty>
         </div>
       )}
+      {data && data.total > 0 && items.length === 0 && <Empty title={t("workspace.none.filtered")} action={<button className="btn" onClick={() => setQuery("")}>{t("workspace.clear")}</button>} />}
       {items.length > 0 && (
         <div className="cards">
           {items.map((m) => (

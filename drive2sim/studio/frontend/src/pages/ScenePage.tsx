@@ -8,11 +8,12 @@ import type { FrameImages, List, SceneDetail, Split } from "../api/types";
 import { ago, Confirm, Empty, ErrorBox, InfoTip, Loading, Note, PageHead, Panel, Status, Tabs, useToast, yesNo } from "../components/ui";
 import { useI18n } from "../i18n";
 import { lensGroup, lensOf, lensSummary, type Lens } from "../lens";
+import { ReadinessList } from "../components/ReadinessList";
 import { SceneRig } from "../components/SceneRig";
 import { EgoMaskEditor } from "../components/EgoMaskEditor";
 import { LidarOverlay } from "../components/LidarOverlay";
 import { useLive } from "../live";
-import { go, href } from "../router";
+import { go, href, usePageTab } from "../router";
 import { runStatus, type RunItem } from "../runStatus";
 
 type Tab = "frames" | "splits" | "cameras" | "checks" | "runs";
@@ -23,7 +24,7 @@ export function ScenePage({ sceneId }: { sceneId: string }) {
   const live = useLive();
   const scene = useApi<SceneDetail>(`/api/scenes/${seg(sceneId)}`);
   const runs = useApi<List<RunItem>>(`/api/runs?scene_id=${seg(sceneId)}&_=${live.tick}`);
-  const [tab, setTab] = useState<Tab>("frames");
+  const [tab, setTab] = usePageTab<Tab>(["frames", "splits", "cameras", "checks", "runs"], "frames");
   const [deleting, setDeleting] = useState(false);
 
   if (scene.error) return <div className="page"><ErrorBox error={scene.error} /></div>;
@@ -122,6 +123,7 @@ export function ScenePage({ sceneId }: { sceneId: string }) {
             { value: "runs", label: t("scene.tab.runs"), badge: runs.data?.total },
           ]}
         />
+        <div className={tab === "frames" ? "workspace-grid" : undefined}>
         <div className="panel-body">
           {tab === "frames" &&
             (kaggle ? (
@@ -185,8 +187,8 @@ export function ScenePage({ sceneId }: { sceneId: string }) {
             </div>
             </div>
           )}
-          {tab === "checks" &&
-            (!validation ? (
+          {tab === "checks" && <>
+            {(!validation ? (
               <Empty title={t("scene.checks.none")} action={<button className="btn" onClick={revalidate}>{t("scene.action.validate")}</button>} />
             ) : (
               <div className="stack" style={{ gap: 12 }}>
@@ -206,62 +208,12 @@ export function ScenePage({ sceneId }: { sceneId: string }) {
                     </tbody>
                   </table>
                 </div>
-                {scene.data.readiness && scene.data.readiness.length > 0 && (
-                  <div className="stack" style={{ gap: 6 }}>
-                    <h3>{t("scene.readiness.title")}</h3>
-                    <div className="table-wrap">
-                      <table>
-                        <thead>
-                          <tr>
-                            <th>{t("scene.readiness.method")}</th>
-                            <th>{t("scene.readiness.status")}</th>
-                            <th>{t("scene.readiness.detail")}</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {scene.data.readiness.map((item) => {
-                            const opts = Object.entries(item.recommended_options ?? {})
-                              .map(([k, v]) => `${k}=${String(v)}`)
-                              .join(", ");
-                            const detail =
-                              item.status === "ready" || item.status === "ready_with_warnings"
-                                ? [
-                                    opts,
-                                    item.camera_subset ? `camera: ${item.camera_subset.join(", ")}` : "",
-                                    item.warnings[0] ?? "",
-                                  ]
-                                    .filter(Boolean)
-                                    .join(" · ")
-                                : item.reasons[0] ?? "";
-                            const cls =
-                              item.status === "ready"
-                                ? "check-info"
-                                : item.status === "ready_with_warnings"
-                                  ? "check-warning"
-                                  : "check-error";
-                            return (
-                              <tr key={item.approach_id}>
-                                <td className="nowrap">
-                                  <strong>{item.name}</strong> <code className="faint">{item.approach_id}</code>
-                                </td>
-                                <td className="nowrap">
-                                  <span className={`status ${cls}`}>
-                                    {t(`scene.readiness.status.${item.status}`)}
-                                  </span>
-                                </td>
-                                <td className="small muted">{detail}</td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-                )}
                 {manifest.available.lidar && <LidarOverlay sceneId={sceneId} kaggle={Boolean(kaggle)} onChange={scene.reload} />}
                 {!kaggle && <EgoMaskEditor sceneId={sceneId} />}
               </div>
             ))}
+            <ReadinessList items={scene.data.readiness ?? []} />
+          </>}
           {tab === "runs" &&
             (runs.data?.total ? (
               <div className="table-wrap">
@@ -291,6 +243,25 @@ export function ScenePage({ sceneId }: { sceneId: string }) {
             ) : (
               <Empty title={t("runs.empty.title")} action={<a className="btn" href={href({ page: "new", sceneId })}>{t("nav.menu.new_run")}</a>} />
             ))}
+        </div>
+        {tab === "frames" && <aside className="inspector" style={{ paddingTop: 20 }}>
+          <h2>{t("workspace.details")}</h2>
+          <dl className="facts">
+            <div><dt>{t("scene.facts.source")}</dt><dd>{manifest.source.dataset}</dd></div>
+            <div><dt>{t("scene.facts.frames")}</dt><dd>{manifest.timeline.num_frames}</dd></div>
+            <div><dt>{t("scene.facts.cameras")}</dt><dd>{manifest.cameras.length}</dd></div>
+            <div><dt>LiDAR</dt><dd>{yesNo(manifest.available.lidar, t)}</dd></div>
+          </dl>
+          <div className="inspector-section">
+            <h3>{t("scene.tab.checks")}</h3>
+            <p className="small muted" style={{ marginTop: 10 }}>{validation ? t("scene.checks.summary", { errors: validation.summary.errors, warnings: validation.summary.warnings }) : t("workspace.validation.none")}</p>
+            <button className="btn sm" style={{ marginTop: 12 }} onClick={() => setTab("checks")}>{t("workspace.run.open")}</button>
+          </div>
+          <div className="inspector-section"><h3>{t("scene.tab.cameras")}</h3>
+            {manifest.cameras.map((camera) => <p key={camera.camera_id} className="small muted" style={{ marginTop: 8 }}>{camera.camera_id} · {camera.model}</p>)}
+            <button className="btn ghost sm" onClick={() => setTab("cameras")}>{t("scene.tab.cameras")}</button>
+          </div>
+        </aside>}
         </div>
       </section>
 

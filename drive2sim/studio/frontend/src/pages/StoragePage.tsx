@@ -2,10 +2,10 @@
 // trong cache/ (mask, SMPL... dùng chung giữa các approach) kèm dung lượng và run nào còn dùng; nút
 // dọn cache xem trước những gì sẽ xoá rồi mới xoá.
 import { Eraser } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { asApiError, post, useApi } from "../api/client";
 import type { CacheEntry, CacheList } from "../api/types";
-import { bytes, Confirm, Empty, ErrorBox, Loading, PageHead, useToast } from "../components/ui";
+import { bytes, Confirm, Empty, ErrorBox, Loading, PageHead, Segmented, useToast } from "../components/ui";
 import { UploadManager } from "../components/UploadManager";
 import { useI18n } from "../i18n";
 import { href } from "../router";
@@ -19,6 +19,8 @@ export function StoragePage({ focus }: { focus?: string }) {
   const { t } = useI18n();
   const toast = useToast();
   const cache = useApi<CacheList>("/api/cache");
+  const [section, setSection] = useState<"uploads" | "cache">(focus ? "uploads" : "cache");
+  useEffect(() => { if (focus) setSection("uploads"); }, [focus]);
   const [plan, setPlan] = useState<GcResult | null>(null);
 
   const preview = async () => {
@@ -44,8 +46,13 @@ export function StoragePage({ focus }: { focus?: string }) {
           </button>
         }
       />
-      <UploadManager focus={focus} />
-      <ErrorBox error={cache.error} />
+      <Segmented label={t("storage.page.title")} value={section} onChange={setSection} options={[
+        { value: "cache", label: t("overview.stat.cache") },
+        { value: "uploads", label: t("workspace.source.upload") },
+      ]} />
+      {section === "uploads" && <UploadManager focus={focus} />}
+      {section === "cache" && <>
+      <ErrorBox error={cache.error} onRetry={cache.reload} />
       {cache.data && (
         <section className="panel">
           <div className="stat-row">
@@ -109,6 +116,7 @@ export function StoragePage({ focus }: { focus?: string }) {
           </div>
         )}
       </section>
+      </>}
       {plan && (
         <Confirm
           title={t("storage.gc.title")}

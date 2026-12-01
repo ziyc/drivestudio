@@ -130,7 +130,7 @@ export function RunProgress({
         <div className="progress lg" aria-label={t("run.live.title")}>
           <i style={{ width: `${Math.round(overall * 100)}%` }} />
         </div>
-        <ol className="live-stages">
+        <details className="live-stage-details"><summary>{t("workspace.progress.details")}</summary><ol className="live-stages">
           {stages.map((s, index) => {
             const isRunning = s.status === "running";
             const elapsed = isRunning ? since(s.started_utc) : null;
@@ -184,7 +184,7 @@ export function RunProgress({
               </li>
             );
           })}
-        </ol>
+        </ol></details>
       </section>
 
       <div className="grid-2 live-grid">

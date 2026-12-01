@@ -4,6 +4,7 @@ import { Boxes, CornerDownLeft, ListChecks, Navigation } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useApi } from "../api/client";
 import type { List, Manifest, RunRecord } from "../api/types";
+import { useDialogFocus } from "./ui";
 import { useI18n } from "../i18n";
 import { go, type Route } from "../router";
 
@@ -23,11 +24,14 @@ const PAGES: { key: string; route: Route }[] = [
   { key: "nav.menu.compare", route: { page: "compare" } },
   { key: "nav.menu.benchmark", route: { page: "benchmark" } },
   { key: "nav.menu.viewer", route: { page: "viewer" } },
+  { key: "nav.menu.libraries", route: { page: "libraries" } },
+  { key: "nav.menu.drive", route: { page: "drive" } },
   { key: "nav.menu.storage", route: { page: "storage" } },
 ];
 
 export function CommandPalette({ onClose }: { onClose: () => void }) {
   const { t } = useI18n();
+  const dialogRef = useDialogFocus();
   const [query, setQuery] = useState("");
   const [cursor, setCursor] = useState(0);
   const input = useRef<HTMLInputElement>(null);
@@ -74,7 +78,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div ref={dialogRef} className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="palette" role="dialog" aria-modal="true" aria-label={t("nav.search.button")}>
         <input
           ref={input}
