@@ -329,3 +329,11 @@ def test_smpl_skips_kitti_layout_scene_without_people(
     PrepSmplStage().run(ctx, {}, NoParams())
     assert calls[0][calls[0].index("--dataset") + 1] == "kitti360"
     assert (ctx.output_dir / "humanpose" / "smpl.pkl").read_text() == "new"
+
+
+def test_smpl_build_command_accepts_custom_dataset(tmp_path: Path) -> None:
+    cmd = build_smpl_command("custom", tmp_path, cameras=[0, 2])
+    assert cmd[cmd.index("--dataset") + 1] == "standard"
+    assert cmd[cmd.index("--cameras") + 1 :] == ["0", "2"]
+    with pytest.raises(ValueError, match="chỉ số camera pinhole"):
+        build_smpl_command("custom", tmp_path)

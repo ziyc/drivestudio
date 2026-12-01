@@ -180,8 +180,14 @@ class KITTIPixelSource(ScenePixelSource):
         self._timesteps = torch.arange(self.start_timestep, self.end_timestep)
         self.register_normalized_timestamps()
         
+        downscales = self.data_cfg.downscale_when_loading
         for idx, cam_id in enumerate(self.camera_list):
             logger.info(f"Loading camera {cam_id}")
+            downscale = (
+                downscales[idx]
+                if hasattr(downscales, "__getitem__") and idx < len(downscales)
+                else (downscales[-1] if hasattr(downscales, "__getitem__") else downscales)
+            )
             camera = self.CAMERA_DATA_CLASS(
                 dataset_name=self.dataset_name,
                 data_path=self.data_path,
@@ -191,7 +197,7 @@ class KITTIPixelSource(ScenePixelSource):
                 load_dynamic_mask=self.data_cfg.load_dynamic_mask,
                 load_sky_mask=self.data_cfg.load_sky_mask,
                 viewer=self.data_cfg.get("viewer", False),
-                downscale_when_loading=self.data_cfg.downscale_when_loading[idx],
+                downscale_when_loading=downscale,
                 undistort=self.data_cfg.undistort,
                 buffer_downscale=self.buffer_downscale,
                 device=self.device,
