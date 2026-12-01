@@ -7,8 +7,10 @@ file trong thư mục làm việc (``D2S_WORKDIR``, mặc định gốc repo), k
     python -m drive2sim.scripts.setup_benchmark_week04 commands
     python -m drive2sim.scripts.setup_benchmark_week04 definition [--out benchmarks/week04.yaml]
     python -m drive2sim.scripts.setup_benchmark_week04 queue --wave 1 [--out <file.tsv>]
+    python -m drive2sim.scripts.setup_benchmark_week04 waymo-stats
 
-- ``splits``: tạo các split của W1, A2, A3, B2 (và 6 chunk của B2) bằng ``engine.scenes``.
+- ``splits``: tạo các split của W1, A2, A3, B2 (cả cảnh dài) và run thử chunk bằng
+  ``engine.scenes``.
   A3 cho theo số hiệu khung gốc của KITTI-360 nên được đổi sang chỉ số khung của cảnh qua
   ``frame_ids.txt``; in thêm độ đổi hướng xe trong A3 để kiểm có rẽ. Cảnh chưa ingest thì bỏ qua
   và in lệnh ingest.
@@ -18,13 +20,17 @@ file trong thư mục làm việc (``D2S_WORKDIR``, mặc định gốc repo), k
   ``benchmarks/week04.yaml`` (CONTRACTS mục 6.5) cho ``d2s benchmark``. Run chạy thử (``--quick``)
   bị bỏ; một ô có nhiều run khớp thì lấy run mới nhất và báo.
 - ``queue``: ghi hàng đợi run của một đợt cho ``envs/bench_queue.sh`` (mỗi GPU một worker),
-  mỗi dòng ``<số run><tab><tham số của d2s run start>``, run dài trước. Đợt 1 gồm các run không
-  cần biết run thắng; đợt 2 cần ``--al-winner``, đợt 3 cần ``--alb-winner`` (chọn sau khi xem
-  ``d2s benchmark``). Kế hoạch chạy: ``docs/experiments/benchmark_week04.md``.
+  mỗi dòng ``<số run><tab><tham số của d2s run start>``, run dài trước. Run thắng A-L, A-LB lấy
+  theo ``--al-winner``, ``--alb-winner`` (mặc định là run thắng đã chốt 27/11). Kế hoạch chạy:
+  ``docs/experiments/benchmark_week04.md``.
+- ``waymo-stats``: quãng đường, tốc độ, độ đổi hướng và số vật thể (xe, người, vật chạy) của các
+  cảnh Waymo ứng viên cho W1 đã ingest, xếp quãng đường dài trước, để chọn ``D2S_W1_INDEX``.
 """
 
 import argparse
+import json
 import math
+import os
 import shlex
 import sys
 from collections.abc import Sequence
@@ -36,6 +42,8 @@ from drive2sim.core import files
 from drive2sim.core.schema import (
     SCHEMA_VERSIONS,
     BenchmarkCalibration,
+    BenchmarkChunk,
+    BenchmarkChunkedEntry,
     BenchmarkEntry,
     BenchmarkFile,
     RunRecord,
@@ -59,25 +67,68 @@ STRATEGY = "every_nth_frame:8"
 A3_SOURCE_RANGE = (560, 779)
 """A3 theo khung gốc: chứa người đi bộ duy nhất của chuỗi (khung 629–662) và xe chạy."""
 
-CHUNK_COUNT = 6
-CHUNK_OVERLAP = 10
+LONG_SPLIT = "every8_stereo_long"
+"""B2: cả cảnh dài, train ``image_00``, ``image_01`` chỉ test (R2). #11 là một run thường trên
+split này (27/11/2026: thay cách chia 6 chunk)."""
+TRIAL_BLOCK_RANGE = (0, 319)
+TRIAL_BLOCK_SPLIT = "every8_stereo_t320"
+TRIAL_CHUNKS = ((0, 175), (144, 319))
+"""Run thử chia chunk (#16) trên 320 khung đầu của cảnh dài, so với một khối (#15) cùng đoạn.
+Mỗi chunk 176 khung, chồng 32 khung (~48 m, cách lõi cộng đệm của Hierarchical 3DGS); khung đầu
+mỗi chunk là bội của 8 nên khung test (``khung đầu + 8k``) thẳng hàng giữa các chunk và với #15,
+đoạn chồng có 3 khung test chung để so hai chunk."""
+TRIAL_CHUNK_SPLITS = tuple(f"{TRIAL_BLOCK_SPLIT}_c{i}" for i in range(1, len(TRIAL_CHUNKS) + 1))
 TURN_DEG = 30.0
 """Độ đổi hướng tối thiểu để coi đoạn A3 là có rẽ."""
 
-WAYMO_SEGMENT = "segment-10455472356147194054_1560_000_1580_000_with_camera_labels"
+WAYMO_TRAIN_LIST = Path(__file__).resolve().parents[1] / "assets/scene_lists/waymo_train_list.txt"
+"""Danh sách segment Waymo của DriveStudio (EmerNeRF): chỉ số = số dòng trừ 1."""
+WAYMO_W1_CANDIDATES = (2, 41, 46, 62, 71, 73, 82, 83)
+"""Ứng viên W1: nhóm High-speed của Diverse-56 trong NOTR (EmerNeRF, ``docs/NOTR.md``), tức các
+segment xe chạy nhanh nên đi xa nhất trong 20 giây của một segment Waymo. Chọn bằng
+``waymo-stats`` sau khi ingest (quãng đường, số vật thể)."""
+WAYMO_W1_PREVIOUS = 23
+"""W1 của đợt 1, 2 (``segment-10455472356147194054``, khung 0–149): quãng đường ngắn, thay ngày
+27/11/2026; run cũ trên cảnh đó giữ nguyên, không vào file định nghĩa mới."""
+WAYMO_W1_CHOSEN = 83
+"""W1 đã chọn (28/11/2026, đợt 3): ``segment-11839652018869852123_2565_000_2585_000``, 198 khung,
+575 m, 29,2 m/s, 13 xe chạy, không có người, trời sáng. Dài nhất trong 8 ứng viên; 41 (568 m) bị
+lóa nắng, 46 (567 m, 76 vật chạy) ngắn hơn 8 m và hơi tối."""
+WAYMO_INDEX = int(os.environ.get("D2S_W1_INDEX", str(WAYMO_W1_CHOSEN)))
+"""Chỉ số W1 trong ``waymo_train_list.txt``; mặc định ``WAYMO_W1_CHOSEN``, đổi bằng biến môi
+trường ``D2S_W1_INDEX`` (đặt cả ở máy thuê và máy mình, vì ``definition`` nhận run theo
+``scene_id``). Run W1 của đợt 1, 2 nằm trên cảnh khác nên ``definition`` bỏ qua."""
+
+
+def waymo_segment(index: int) -> str:
+    """Tên segment Waymo ở dòng ``index + 1`` của ``waymo_train_list.txt``.
+
+    Raises:
+        ValueError: Nếu chỉ số nằm ngoài danh sách.
+    """
+    names = WAYMO_TRAIN_LIST.read_text(encoding="utf-8").split()
+    if not 0 <= index < len(names):
+        raise ValueError(f"chỉ số Waymo {index} ngoài danh sách 0–{len(names) - 1}")
+    return names[index]
+
+
+WAYMO_SEGMENT = waymo_segment(WAYMO_INDEX)
 WAYMO_SCENE = "waymo_" + WAYMO_SEGMENT
-"""W1: scene pinhole nhiều camera (Waymo, chỉ số 23 của ``waymo_train_list.txt``, trong danh sách
-ví dụ ``waymo_example_scenes.txt`` của DriveStudio với khung 0–150). Thay A1 cho các ô xếp hạng
-pinhole, vì A1 chỉ train một camera trước."""
+"""W1: scene pinhole nhiều camera (Waymo, 5 camera, cả segment). Thay A1 cho các ô xếp hạng
+pinhole, vì A1 chỉ train một camera trước; từ 27/11/2026 cũng là cảnh của #8 (MCGS-SLAM)."""
 WAYMO_INGEST = (
     "d2s scene ingest <thư mục có "
     + WAYMO_SEGMENT
     + ".tfrecord> --sequence "
     + WAYMO_SEGMENT
-    + "  (tải tfrecord bằng drive2sim.recon.preprocess.waymo.download --scene_ids 23)"
+    + f"  (tải tfrecord bằng drive2sim.recon.preprocess.waymo.download --scene_ids {WAYMO_INDEX})"
 )
 WAYMO_CAMERAS = ("FRONT", "FRONT_LEFT", "FRONT_RIGHT", "SIDE_LEFT", "SIDE_RIGHT")
-WAYMO_FRAMES = (0, 149)
+WAYMO_FRAMES: Optional[tuple[int, int]] = None
+"""Cả segment (khoảng 198 khung): W1 mới chọn vì đi xa, nên không cắt còn 150 khung như W1 cũ."""
+MCGS_W1_CAMERAS = ("FRONT", "FRONT_LEFT", "FRONT_RIGHT")
+"""Camera của #8 trên W1: ba camera trước cùng độ phân giải 1920×1280 (hai camera bên 1920×886),
+như lần chạy MCGS-SLAM trên Waymo 017 (ARCHITECTURE mục 2.19)."""
 WAYMO_SPLIT = "every8_5cams"
 
 STEREO = ("image_00", "image_01")
@@ -134,66 +185,29 @@ FIXED_SPLITS = (
         source_range=A3_SOURCE_RANGE,
         purpose="A3",
     ),
+    SplitPlan(LONG_SCENE, LONG_SPLIT, STEREO, ("image_01",), purpose="B2, #11 một run cả cảnh"),
     SplitPlan(
         LONG_SCENE,
-        "every8_pinhole2",
+        TRIAL_BLOCK_SPLIT,
         STEREO,
-        purpose="B2, MCGS-SLAM (cần cả hai pinhole để train)",
+        ("image_01",),
+        index_range=TRIAL_BLOCK_RANGE,
+        purpose="#15 thử: một khối 320 khung",
     ),
-)
-
-
-def chunk_ranges(
-    num_frames: int, count: int = CHUNK_COUNT, overlap: int = CHUNK_OVERLAP
-) -> list[tuple[int, int]]:
-    """Chia ``num_frames`` khung thành ``count`` đoạn, hai đoạn kề chồng ``overlap`` khung.
-
-    Args:
-        num_frames: Số khung của cảnh.
-        count: Số đoạn.
-        overlap: Số khung chung giữa hai đoạn kề nhau.
-
-    Returns:
-        Danh sách ``(khung đầu, khung cuối)``, tính cả hai đầu; đoạn cuối kết thúc ở khung cuối.
-
-    Raises:
-        ValueError: Nếu cảnh quá ngắn để chia.
-    """
-    if count < 1:
-        raise ValueError(f"số đoạn phải dương, nhận {count}")
-    length = math.ceil((num_frames + (count - 1) * overlap) / count)
-    if length <= overlap:
-        raise ValueError(f"cảnh {num_frames} khung quá ngắn để chia {count} đoạn chồng {overlap}")
-    step = length - overlap
-    ranges = []
-    for index in range(count):
-        start = index * step
-        end = min(start + length - 1, num_frames - 1)
-        ranges.append((start, end))
-    ranges[-1] = (ranges[-1][0], num_frames - 1)
-    return ranges
-
-
-def chunk_splits(num_frames: int) -> list[SplitPlan]:
-    """Split của 6 chunk trên B2 (run drivestudio chia chunk rồi gộp).
-
-    Args:
-        num_frames: Số khung của cảnh B2.
-
-    Returns:
-        Các split ``every8_stereo_c1`` … ``every8_stereo_c6``.
-    """
-    return [
+    *(
         SplitPlan(
             LONG_SCENE,
-            f"every8_stereo_c{index}",
+            split_id,
             STEREO,
             ("image_01",),
             index_range=frames,
-            purpose=f"B2 chunk {index}",
+            purpose=f"#16 thử: chunk {index}",
         )
-        for index, frames in enumerate(chunk_ranges(num_frames), start=1)
-    ]
+        for index, (split_id, frames) in enumerate(zip(TRIAL_CHUNK_SPLITS, TRIAL_CHUNKS), 1)
+    ),
+)
+"""Bỏ từ 27/11/2026: ``every8_pinhole2`` (#8 MCGS-SLAM chuyển sang W1) và 6 chunk
+``every8_stereo_c1`` … ``c6`` (#11 thành một run trên ``LONG_SPLIT``)."""
 
 
 def read_frame_ids(scene_dir: Path) -> list[int]:
@@ -268,11 +282,8 @@ def create_splits(workdir: Workdir, dry_run: bool = False) -> int:
     """
     status = 0
     plans = list(FIXED_SPLITS)
-    try:
-        long_scene = workdir.load_scene(LONG_SCENE)
-        plans += chunk_splits(long_scene.manifest.timeline.num_frames)
-    except WorkdirError:
-        print(f"chưa có cảnh {LONG_SCENE} (A3, B2); ingest bằng:\n  {LONG_SCENE_INGEST}")
+    if not (workdir.scene_dir(LONG_SCENE) / "manifest.yaml").is_file():
+        print(f"chưa có cảnh {LONG_SCENE} (A3, B2, run thử); ingest bằng:\n  {LONG_SCENE_INGEST}")
     if not (workdir.scene_dir(WAYMO_SCENE) / "manifest.yaml").is_file():
         print(f"chưa có cảnh {WAYMO_SCENE} (W1); ingest bằng:\n  {WAYMO_INGEST}")
     for plan in plans:
@@ -347,6 +358,11 @@ class RunCommand:
 OMNIRE_FASTGS = ("fastgs=true",)
 A_L_WINNER = "<thắng A-L: pvg|deformablegs>"
 A_LB_WINNER = "<thắng A-LB: omnire + các --set của run thắng>"
+A_L_CHOSEN = "pvg"
+"""Thắng A-L do nhóm chốt 27/11/2026 (PVG, sau #2 và #3); mặc định của ``--al-winner``."""
+A_LB_CHOSEN = "omnire renderer=3dgeer fastgs=true"
+"""Thắng A-LB do nhóm chốt 27/11/2026 (OmniRe 3DGEER + FastGS, sau #5 và #6); mặc định của
+``--alb-winner``."""
 
 RUN_COMMANDS = (
     RunCommand("1", "omnire", WAYMO_SCENE, WAYMO_SPLIT, OMNIRE_FASTGS, note="A-LB"),
@@ -384,7 +400,14 @@ RUN_COMMANDS = (
         ("renderer=3dgeer", "campose=false"),  # renderer fisheye chốt 27/11: 3DGEER
         note="A-L fisheye",
     ),
-    RunCommand("8", "mcgs", LONG_SCENE, "every8_pinhole2", note="track B"),
+    RunCommand(
+        "8",
+        "mcgs",
+        WAYMO_SCENE,
+        WAYMO_SPLIT,
+        ("prep.mcgs.cameras=" + ",".join(MCGS_W1_CAMERAS),),  # --set nhận danh sách a,b,c
+        note="track B, MCGS-SLAM trên W1 (ba camera trước)",
+    ),
     RunCommand(
         "9",
         "nurec",
@@ -394,6 +417,9 @@ RUN_COMMANDS = (
     ),
     RunCommand("10", A_LB_WINNER, LONG_SCENE, "every8_stereo_a3", note="A3"),
     RunCommand(
+        "11", A_LB_WINNER, LONG_SCENE, LONG_SPLIT, note="track B, một run trên cả cảnh dài"
+    ),
+    RunCommand(
         "12",
         A_L_WINNER,
         LONG_SCENE,
@@ -401,71 +427,71 @@ RUN_COMMANDS = (
         note="A3, A-L (ưu tiên 2)",
     ),
     RunCommand("13", "beziergs", WAYMO_SCENE, WAYMO_SPLIT, note="W1, A-LB (ưu tiên 2)"),
+    RunCommand("15", A_LB_WINNER, LONG_SCENE, TRIAL_BLOCK_SPLIT, note="thử: một khối 320 khung"),
+    *(
+        RunCommand(
+            "16", A_LB_WINNER, LONG_SCENE, split_id, note=f"thử: chunk {index} của 320 khung"
+        )
+        for index, split_id in enumerate(TRIAL_CHUNK_SPLITS, 1)
+    ),
 )
-CHUNK_RUN_NUMBER = 11  # #11: drivestudio chia chunk trên B2, một run cho mỗi chunk
-SKIPPED_COMMANDS = ("#14 (SplatAD, ưu tiên 2): chưa có approach, cần port vào trainer",)
+"""Một số run có nhiều lệnh (#16: một lệnh mỗi chunk)."""
+SKIPPED_COMMANDS = (
+    "#14 (SplatAD, ưu tiên 2, làm nếu thừa thời gian): chưa có approach, cần port vào trainer",
+)
 
 
 def print_commands(workdir: Workdir) -> int:
-    """In lệnh chạy từng run của ma trận, kể cả 6 chunk của B2 (#11)."""
-
-    def show(commands: Sequence[RunCommand]) -> None:
-        for command in commands:
-            print(f"# {command.number} {command.note}\n{command.render()}")
-
-    show([c for c in RUN_COMMANDS if int(c.number) < CHUNK_RUN_NUMBER])
-    num_frames = None
-    try:
-        num_frames = workdir.load_scene(LONG_SCENE).manifest.timeline.num_frames
-    except WorkdirError:
-        pass
-    count = len(chunk_splits(num_frames)) if num_frames else CHUNK_COUNT
-    print(
-        f"# {CHUNK_RUN_NUMBER} track B, drivestudio chia chunk: mỗi chunk một run, "
-        "cùng cấu hình thắng A-LB"
-    )
-    for index in range(1, count + 1):
-        print(
-            RunCommand(
-                str(CHUNK_RUN_NUMBER), A_LB_WINNER, LONG_SCENE, f"every8_stereo_c{index}"
-            ).render()
-        )
-    show([c for c in RUN_COMMANDS if int(c.number) > CHUNK_RUN_NUMBER])
+    """In lệnh chạy từng run của ma trận, đã điền run thắng đã chốt."""
+    for command in RUN_COMMANDS:
+        command = fill_winners(command)
+        print(f"# {command.number} {command.note}\n{command.render()}")
     for line in SKIPPED_COMMANDS:
         print(f"# không có lệnh: {line}")
     return 0
 
 
 EST_GPU_HOURS = {
-    "1": 3.0,
-    "2": 2.9,
-    "3": 2.9,
-    "4": 2.9,
+    "1": 0.65,  # đo ở đợt 3 (182d, W1 mới): train 1120 s + eval 558 s + mask, SMPL
+    "2": 0.8,  # đo ở đợt 3 (c88f): train 1741 s
+    "3": 1.65,  # đo ở đợt 3 (95e6): train 4910 s, VRAM 22 GB
+    "4": 0.7,  # đo ở đợt 3 (5267): train 1620 s; đợt 2 (76e9, cảnh cũ) 0,5
     "5": 2.15,
-    "6": 0.7,  # đo ở đợt 1 (393f): train 0,58 giờ + eval
-    "7": 2.0,
-    "8": 0.5,
+    "6": 0.7,  # đo ở đợt 1 (393f): train 0,58 giờ + eval; đợt 2 (7a64): train 1639 s
+    "7": 1.4,  # đo ở đợt 2 (fa62): train 4250 s
+    "8": 0.15,  # đo ở đợt 3 (9b77, W1): 7 phút; đợt 2 (3902, cảnh dài) 1539 s
     "9": 2.5,
-    "10": 1.2,
-    "11": 5.0 / CHUNK_COUNT,
-    "12": 1.7,
-    "13": 3.0,
+    "10": 0.9,  # đo ở đợt 3 (67b7): train 2954 s, 220 khung
+    "11": 0.6,  # đo ở đợt 3 (938c): train 1484 s + eval 280 s, mask và SMPL đã có trong cache;
+    # lần đầu trên cảnh dài thêm khoảng 0,75 giờ cho mask và SMPL
+    "12": 1.0,
+    "13": 2.0,  # BezierGS chưa đo
+    "15": 1.0,  # đo ở đợt 3 (85bd): train 3265 s, một khối 320 khung
+    "16": 1.1,  # đo ở đợt 3 (2f64, f7f0): chunk 1 0,7 giờ, chunk 2 1,06 giờ; 176 khung mỗi chunk
 }
-"""GPU-giờ ước lượng trên RTX 4090 (cột GPU-giờ của Sheet; #11 tính cho một chunk, #13 đoán)."""
+"""GPU-giờ của một run trên RTX 4090, chạy một mình (sửa 28/11/2026 theo số đo đợt 3: thời gian từ
+lúc bắt đầu tới lúc xong trong hàng đợi, gồm train, eval và các bước mask, SMPL; #5, #6, #7, #9,
+#12, #13 còn là số đợt 1, 2 hoặc ước lượng; số cũ của Sheet gồm cả thời gian bị dừng khi hai run
+chạy song song). Số bước train cố định
+30.000 nên số khung của cảnh chủ yếu làm đổi thời gian eval, không đổi thời gian train. #16 tính
+cho một chunk."""
 
 WAVE_RUNS = {
     "1": ("1", "2", "3", "5", "6", "8"),
     "2": ("4", "6", "7", "8"),
-    "3": ("10",),
+    "3": ("1", "2", "3", "4", "8", "10", "11", "15", "16"),
 }
 """Run ưu tiên 1 của từng đợt. Đợt 1 không cần run thắng nào; đợt 2 cần run thắng A-L (#2/#3);
-đợt 3 cần cấu hình thắng A-LB (sau #1–#7) và thêm 6 chunk của #11.
+đợt 3 cần cả hai.
 
 Đợt 2 chạy lại #6 (3DGEER cắt viền ảnh pinhole có điểm chính lệch tâm, sửa ở
 ``recon/utils/geer_fov.py``) và #8 (MCGS-SLAM hỏng với rig 2 camera, sửa ở ``rig_layout``);
-``definition`` lấy run mới nhất của mỗi ô nên run #6 cũ (``393f``) tự bị thay."""
-A_L_PLACEHOLDERS = (A_L_WINNER,)  # chỉ các run này nhận --al-winner
-WAVE_P2_RUNS = {"1": ("13",), "2": ("12",), "3": ()}
+``definition`` lấy run mới nhất của mỗi ô nên run #6 cũ (``393f``) tự bị thay.
+
+Đợt 3 (gộp 27/11/2026, thay đợt 3 và 4 cũ): mọi run W1 trên W1 mới (``D2S_W1_INDEX``: #1–#4 và
+#8, MCGS-SLAM chuyển sang W1), A3 (#10), một run trên cả cảnh dài (#11, thay 6 chunk) và run thử
+một khối (#15) so với 2 chunk (#16) trên 320 khung đầu của cảnh dài."""
+WAVE_P2_RUNS = {"1": ("13",), "2": ("12",), "3": ("12", "13")}
 WAVE_NUREC = "1"
 A_L_APPROACHES = ("pvg", "deformablegs")
 
@@ -490,64 +516,73 @@ def parse_alb_winner(text: str) -> tuple[str, tuple[str, ...]]:
     return tokens[0], sets
 
 
+def fill_winners(
+    command: RunCommand, al_winner: str = A_L_CHOSEN, alb_winner: str = A_LB_CHOSEN
+) -> RunCommand:
+    """Thay chỗ giữ chỗ run thắng của một lệnh bằng approach (và ``--set``) đã chốt.
+
+    Với run thắng A-LB, ``--set`` của run thắng đứng trước ``--set`` riêng của lệnh.
+
+    Raises:
+        QueueError: Nếu ``alb_winner`` sai dạng.
+    """
+    if command.approach == A_L_WINNER:
+        return RunCommand(
+            command.number,
+            al_winner,
+            command.scene_id,
+            command.split_id,
+            command.sets,
+            note=command.note,
+        )
+    if command.approach == A_LB_WINNER:
+        approach, sets = parse_alb_winner(alb_winner)
+        return RunCommand(
+            command.number,
+            approach,
+            command.scene_id,
+            command.split_id,
+            sets + command.sets,
+            note=command.note,
+        )
+    return command
+
+
 def build_queue(
     wave: str,
-    al_winner: Optional[str] = None,
-    alb_winner: Optional[str] = None,
+    al_winner: Optional[str] = A_L_CHOSEN,
+    alb_winner: Optional[str] = A_LB_CHOSEN,
     p2: bool = False,
     nurec: bool = False,
-    num_chunks: int = CHUNK_COUNT,
 ) -> list[RunCommand]:
     """Các run của một đợt, đã thay run thắng, xếp run dài trước (worker nhận run theo thứ tự).
 
     Args:
         wave: ``"1"``, ``"2"`` hoặc ``"3"``.
-        al_winner: Approach thắng A-L (``pvg`` hoặc ``deformablegs``); cần cho đợt 2.
-        alb_winner: Cấu hình thắng A-LB, ví dụ ``"omnire fastgs=true"``; cần cho đợt 3.
-        p2: Thêm run ưu tiên 2 của đợt (#13 ở đợt 1, #12 ở đợt 2).
+        al_winner: Approach thắng A-L (``pvg`` hoặc ``deformablegs``); mặc định ``A_L_CHOSEN``.
+        alb_winner: Cấu hình thắng A-LB, ví dụ ``"omnire fastgs=true"``; mặc định
+            ``A_LB_CHOSEN``.
+        p2: Thêm run ưu tiên 2 của đợt (#13 ở đợt 1; #12 ở đợt 2; #12, #13 ở đợt 3).
         nurec: Thêm #9 (Instant NuRec) vào đợt 1, khi đã chọn cách chia đoạn.
-        num_chunks: Số chunk của #11.
 
     Raises:
-        QueueError: Nếu đợt không có hoặc thiếu, sai run thắng.
+        QueueError: Nếu đợt không có, hoặc thiếu, sai run thắng mà đợt cần.
     """
     if wave not in WAVE_RUNS:
-        raise QueueError(f"không có đợt {wave}; chọn 1, 2 hoặc 3")
+        raise QueueError(f"không có đợt {wave}; chọn {', '.join(sorted(WAVE_RUNS))}")
     numbers = list(WAVE_RUNS[wave])
     if p2:
         numbers += WAVE_P2_RUNS[wave]
     if nurec and wave == WAVE_NUREC:
         numbers.append("9")
-    by_number = {command.number: command for command in RUN_COMMANDS}
-    commands = [by_number[number] for number in numbers]
-    if wave == "2":
-        if al_winner not in A_L_APPROACHES:
-            raise QueueError("đợt 2 cần --al-winner pvg hoặc deformablegs (thắng giữa #2 và #3)")
-        commands = [
-            RunCommand(c.number, al_winner, c.scene_id, c.split_id, c.sets, note=c.note)
-            if c.approach in A_L_PLACEHOLDERS
-            else c
-            for c in commands
-        ]
-    if wave == "3":
-        if not alb_winner:
-            raise QueueError("đợt 3 cần --alb-winner, ví dụ 'omnire fastgs=true'")
-        approach, sets = parse_alb_winner(alb_winner)
-        commands = [
-            RunCommand(c.number, approach, c.scene_id, c.split_id, sets, note=c.note)
-            for c in commands
-        ]
-        commands += [
-            RunCommand(
-                str(CHUNK_RUN_NUMBER),
-                approach,
-                LONG_SCENE,
-                f"every8_stereo_c{index}",
-                sets,
-                note=f"track B, chunk {index}",
-            )
-            for index in range(1, num_chunks + 1)
-        ]
+    commands = [c for number in numbers for c in RUN_COMMANDS if c.number == number]
+    if any(c.approach == A_L_WINNER for c in commands) and al_winner not in A_L_APPROACHES:
+        raise QueueError(f"đợt {wave} cần --al-winner pvg hoặc deformablegs (thắng giữa #2 và #3)")
+    if any(c.approach == A_LB_WINNER for c in commands) and not alb_winner:
+        raise QueueError(f"đợt {wave} cần --alb-winner, ví dụ 'omnire fastgs=true'")
+    commands = [
+        fill_winners(c, al_winner or A_L_CHOSEN, alb_winner or A_LB_CHOSEN) for c in commands
+    ]
     return sorted(commands, key=lambda c: -EST_GPU_HOURS[c.number])
 
 
@@ -561,13 +596,8 @@ def write_queue(
     nurec: bool,
 ) -> int:
     """In (và ghi nếu có ``out``) hàng đợi của một đợt; trả mã thoát."""
-    num_chunks = CHUNK_COUNT
     try:
-        num_chunks = len(chunk_splits(workdir.load_scene(LONG_SCENE).manifest.timeline.num_frames))
-    except WorkdirError:
-        pass
-    try:
-        commands = build_queue(wave, al_winner, alb_winner, p2, nurec, num_chunks)
+        commands = build_queue(wave, al_winner, alb_winner, p2, nurec)
     except QueueError as error:
         print(f"lỗi: {error}", file=sys.stderr)
         return 2
@@ -617,6 +647,8 @@ class EntryPlan:
     label: str = ""
 
 
+A_LB_SLOT = Slot("omnire", (("renderer", "3dgeer"), ("fastgs", True)))
+"""Thắng A-LB chốt 27/11/2026 (``A_LB_CHOSEN``): cấu hình của #11, #15, #16."""
 OMNIRE_W1 = Slot("omnire", (("renderer", "3dgs"), ("fastgs", True)))
 PINHOLE = (("renderer", "3dgs"),)
 FISHEYE_GEER = (("renderer", "3dgeer"),)  # renderer fisheye của A-L chốt 27/11
@@ -666,7 +698,9 @@ ENTRY_PLANS = (
         (Slot("pvg", PINHOLE), Slot("deformablegs", PINHOLE)),
         "A3 A-L",
     ),
-    EntryPlan("B", None, LONG_SCENE, "every8_pinhole2", (Slot("mcgs"),), "B2 MCGS-SLAM"),
+    EntryPlan("B", None, WAYMO_SCENE, WAYMO_SPLIT, (Slot("mcgs"),), "W1 MCGS-SLAM"),
+    EntryPlan("B", None, LONG_SCENE, LONG_SPLIT, (A_LB_SLOT,), "B2 OmniRe một run cả cảnh"),
+    EntryPlan("B", None, LONG_SCENE, TRIAL_BLOCK_SPLIT, (A_LB_SLOT,), "thử: một khối 320 khung"),
     EntryPlan("C", None, LONG_SCENE, "every8_mixed3", (Slot("nurec"),), "C Instant NuRec"),
 )
 CALIBRATION_SLOTS = tuple(
@@ -719,6 +753,39 @@ def pick(
     return found[0] if found else None
 
 
+def build_chunked(runs: Sequence[RunRecord], notes: list[str]) -> list[BenchmarkChunkedEntry]:
+    """Mục ``chunked`` của run thử #16: run mới nhất của mỗi chunk với cấu hình ``A_LB_SLOT``.
+
+    Thiếu một chunk thì bỏ mục (số gộp của một chunk không nói gì về chỗ nối) và báo.
+
+    Args:
+        runs: Mọi run, mới nhất trước.
+        notes: Ghi chú cho người dùng, được thêm vào.
+
+    Returns:
+        Danh sách rỗng hoặc một mục.
+    """
+    chunks = []
+    missing = []
+    for split_id in TRIAL_CHUNK_SPLITS:
+        run = pick(runs, LONG_SCENE, split_id, A_LB_SLOT, notes)
+        if run is None:
+            missing.append(split_id)
+        else:
+            chunks.append(BenchmarkChunk(split_id=split_id, run_id=run.run_id))
+    if missing:
+        notes.append(f"#16: chưa có chunk {', '.join(missing)}, bỏ mục chunked")
+        return []
+    return [
+        BenchmarkChunkedEntry(
+            bench_track="B",
+            label=f"#16 thử: {len(chunks)} chunk trên 320 khung (so với #15 một khối)",
+            scene_id=LONG_SCENE,
+            chunks=chunks,
+        )
+    ]
+
+
 def build_definition(runs: Sequence[RunRecord]) -> Definition:
     """Xếp các run vào nhóm của ma trận.
 
@@ -762,14 +829,14 @@ def build_definition(runs: Sequence[RunRecord]) -> Definition:
             f"hiệu chỉnh seed: có {len(calibration_runs)} run (cần ít nhất 2; ma trận không còn "
             "run hiệu chỉnh seed), d2s benchmark dùng ngưỡng hoà mặc định 0,3 dB"
         )
-    notes.append(
-        "#11 (6 chunk của B2) chưa vào file định nghĩa: d2s benchmark chưa có nhóm chunked "
-        "(ARCHITECTURE mục 2.17)"
-    )
-    if not entries:
+    chunked = build_chunked(runs, notes)
+    if not entries and not chunked:
         return Definition(None, notes)
     benchmark = BenchmarkFile(
-        schema_version=SCHEMA_VERSIONS["benchmark"], calibration=calibration, entries=entries
+        schema_version=SCHEMA_VERSIONS["benchmark"],
+        calibration=calibration,
+        entries=entries,
+        chunked=chunked,
     )
     return Definition(benchmark, notes)
 
@@ -783,7 +850,116 @@ def write_definition(workdir: Workdir, out: Optional[Path]) -> int:
         print("chưa ghi file: chưa nhóm nào có run đã xong")
         return 1
     path = files.dump(result.benchmark, out or workdir.benchmarks_dir / "week04.yaml")
-    print(f"đã ghi {path} ({len(result.benchmark.entries)} nhóm); xem bằng: d2s benchmark {path}")
+    print(
+        f"đã ghi {path} ({len(result.benchmark.entries)} nhóm, "
+        f"{len(result.benchmark.chunked)} mục chunked); xem bằng: d2s benchmark {path}"
+    )
+    return 0
+
+
+@dataclass(frozen=True)
+class SceneStats:
+    """Số liệu để chọn W1 trong các cảnh Waymo ứng viên.
+
+    Attributes:
+        scene_id: Cảnh.
+        num_frames: Số khung (số file ``ego_pose/``).
+        distance_m: Quãng đường của xe, mét: tổng khoảng cách tâm xe giữa hai khung liền nhau.
+        speed_mps: Tốc độ trung bình, m/s, với 10 khung mỗi giây (tần số khung của Waymo).
+        turn_deg: Độ đổi hướng của xe trên cả cảnh, độ.
+        vehicles: Số xe có box.
+        pedestrians: Số người có box.
+        moving: Số vật thể có tâm box dời quá ``MOVING_M`` mét trong cảnh.
+    """
+
+    scene_id: str
+    num_frames: int
+    distance_m: float
+    speed_mps: float
+    turn_deg: float
+    vehicles: int
+    pedestrians: int
+    moving: int
+
+
+WAYMO_FPS = 10.0
+MOVING_M = 2.0
+"""Vật thể dời quá ngần này mét (tâm box, hệ thế giới) thì coi là vật chạy."""
+
+
+def scene_stats(scene_dir: Path) -> SceneStats:
+    """Quãng đường, tốc độ, độ đổi hướng và số vật thể của một cảnh đã ingest.
+
+    Đọc ``ego_pose/<khung>.txt`` (ma trận 4×4 xe → thế giới) và
+    ``instances/instances_info.json`` (định dạng DriveStudio: ``class_name``,
+    ``frame_annotations.obj_to_world``); thiếu file box thì số vật thể là 0.
+
+    Args:
+        scene_dir: Thư mục cảnh.
+
+    Returns:
+        ``SceneStats`` của cảnh.
+    """
+    poses = sorted((scene_dir / "ego_pose").glob("*.txt"), key=lambda path: int(path.stem))
+    centres = []
+    for path in poses:
+        rows = [[float(v) for v in line.split()] for line in path.read_text().splitlines()]
+        centres.append((rows[0][3], rows[1][3], rows[2][3]))
+    distance = sum(math.dist(a, b) for a, b in zip(centres, centres[1:]))
+    duration = max(len(centres) - 1, 1) / WAYMO_FPS
+    turn = heading_change_deg(scene_dir, (0, len(poses) - 1)) if poses else 0.0
+    vehicles = pedestrians = moving = 0
+    info_path = scene_dir / "instances" / "instances_info.json"
+    if info_path.is_file():
+        instances = json.loads(info_path.read_text(encoding="utf-8"))
+        for instance in instances.values():
+            name = str(instance.get("class_name", "")).lower()
+            vehicles += name == "vehicle"
+            pedestrians += name == "pedestrian"
+            boxes = instance.get("frame_annotations", {}).get("obj_to_world", [])
+            points = [(box[0][3], box[1][3], box[2][3]) for box in boxes]
+            if len(points) > 1 and max(math.dist(points[0], q) for q in points) > MOVING_M:
+                moving += 1
+    return SceneStats(
+        scene_id=scene_dir.name,
+        num_frames=len(centres),
+        distance_m=distance,
+        speed_mps=distance / duration,
+        turn_deg=turn,
+        vehicles=vehicles,
+        pedestrians=pedestrians,
+        moving=moving,
+    )
+
+
+def print_waymo_stats(workdir: Workdir) -> int:
+    """In số liệu các cảnh ứng viên W1 đã ingest, quãng đường dài trước; trả mã thoát.
+
+    Ứng viên chưa ingest được liệt kê cùng lệnh tải; trả 1 nếu không ứng viên nào đã ingest.
+    """
+    found = []
+    for index in WAYMO_W1_CANDIDATES:
+        scene_id = "waymo_" + waymo_segment(index)
+        scene_dir = workdir.scene_dir(scene_id)
+        if (scene_dir / "ego_pose").is_dir():
+            found.append((index, scene_stats(scene_dir)))
+        else:
+            print(f"chưa ingest ứng viên {index}: {scene_id}")
+    if not found:
+        print(
+            "chưa có ứng viên nào; tải: python -m drive2sim.recon.preprocess.waymo.download "
+            "--scene_ids " + " ".join(str(i) for i in WAYMO_W1_CANDIDATES)
+        )
+        return 1
+    print("chỉ số  khung  quãng đường  tốc độ   đổi hướng  xe  người  vật chạy  cảnh")
+    for index, stats in sorted(found, key=lambda item: -item[1].distance_m):
+        mark = "*" if index == WAYMO_INDEX else " "
+        print(
+            f"{index:>5}{mark} {stats.num_frames:>5}  {stats.distance_m:>9.0f} m  "
+            f"{stats.speed_mps:>4.1f} m/s  {stats.turn_deg:>6.0f} độ  {stats.vehicles:>3}  "
+            f"{stats.pedestrians:>5}  {stats.moving:>8}  {stats.scene_id}"
+        )
+    print(f"* = W1 hiện tại (D2S_W1_INDEX={WAYMO_INDEX}); đổi bằng: export D2S_W1_INDEX=<chỉ số>")
     return 0
 
 
@@ -799,19 +975,29 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     definition.add_argument("--out", type=Path, help="mặc định benchmarks/week04.yaml")
     queue = actions.add_parser("queue", help="hàng đợi run của một đợt cho envs/bench_queue.sh")
     queue.add_argument("--wave", required=True, choices=sorted(WAVE_RUNS), help="đợt chạy")
-    queue.add_argument("--al-winner", choices=A_L_APPROACHES, help="thắng A-L (đợt 2)")
     queue.add_argument(
-        "--alb-winner", help="cấu hình thắng A-LB (đợt 3), ví dụ 'omnire fastgs=true'"
+        "--al-winner",
+        choices=A_L_APPROACHES,
+        default=A_L_CHOSEN,
+        help=f"thắng A-L (đợt 2, 4); mặc định {A_L_CHOSEN} (chốt 27/11)",
+    )
+    queue.add_argument(
+        "--alb-winner",
+        default=A_LB_CHOSEN,
+        help=f"cấu hình thắng A-LB (đợt 3); mặc định '{A_LB_CHOSEN}' (chốt 27/11)",
     )
     queue.add_argument("--p2", action="store_true", help="thêm run ưu tiên 2 của đợt")
     queue.add_argument("--nurec", action="store_true", help="thêm #9 (NuRec) vào đợt 1")
     queue.add_argument("--out", type=Path, help="ghi hàng đợi ra file (vẫn in ra màn hình)")
+    actions.add_parser("waymo-stats", help="số liệu các cảnh Waymo ứng viên cho W1")
     args = parser.parse_args(argv)
     workdir = Workdir.from_env(args.workdir)
     if args.action == "splits":
         return create_splits(workdir, args.dry_run)
     if args.action == "commands":
         return print_commands(workdir)
+    if args.action == "waymo-stats":
+        return print_waymo_stats(workdir)
     if args.action == "queue":
         return write_queue(
             workdir, args.wave, args.out, args.al_winner, args.alb_winner, args.p2, args.nurec

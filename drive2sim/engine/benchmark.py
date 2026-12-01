@@ -7,7 +7,8 @@ File này chứa:
   R2, R3 và thời gian train (cùng GPU).
 - ``build_row``: dựng một dòng kết quả (``BenchmarkRunRow``) từ ``summary.json``, ``frames.jsonl``
   và các file kết quả khác của run.
-- ``run_benchmark``: đọc file định nghĩa benchmark và trả ``BenchmarkResult`` cho mọi nhóm.
+- ``run_benchmark``: đọc file định nghĩa benchmark và trả ``BenchmarkResult`` cho mọi nhóm, kèm
+  kết quả gộp của các lần dựng chia chunk (``engine/chunked.py``).
 - ``run_study``: dựng kết quả một study scalability, sensitivity (bảng metric theo biến, cảnh báo
   khi các điểm khác nhau ở thứ khác ngoài biến); ``run_benchmark`` gọi cho mọi study của file.
 - ``benchmark_path``, ``save_entry``, ``save_study``: ghi một nhóm run hoặc một study vào
@@ -44,6 +45,7 @@ from drive2sim.core.schema import (
     StudyResult,
     Summary,
 )
+from drive2sim.engine.chunked import run_chunked
 from drive2sim.engine.report import ReportRow, report_rows
 from drive2sim.engine.run import D2S_DIR, RUN_FILE, load_summary, summary_path
 from drive2sim.engine.workdir import Workdir
@@ -850,7 +852,8 @@ def run_study(workdir: Workdir, study: BenchmarkStudy) -> StudyResult:
 def run_benchmark(workdir: Workdir, definition: Path) -> BenchmarkResult:
     """Đọc file định nghĩa benchmark và xếp hạng mọi nhóm.
 
-    Ngưỡng hoà tính một lần từ khối ``calibration`` (nếu có) rồi dùng cho mọi nhóm.
+    Ngưỡng hoà tính một lần từ khối ``calibration`` (nếu có) rồi dùng cho mọi nhóm. Các mục
+    ``chunked`` được gộp (``run_chunked``), không xếp hạng.
 
     Args:
         workdir: Thư mục làm việc.
@@ -872,6 +875,7 @@ def run_benchmark(workdir: Workdir, definition: Path) -> BenchmarkResult:
         warnings=warnings,
         groups=[run_group(workdir, entry, threshold) for entry in parsed.entries],
         studies=[run_study(workdir, study) for study in parsed.studies],
+        chunked=[run_chunked(workdir, entry) for entry in parsed.chunked],
     )
 
 

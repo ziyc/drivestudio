@@ -8,6 +8,7 @@ Cảnh dựng giả nhỏ, không cần GPU.
 """
 
 import json
+import math
 from pathlib import Path
 from typing import Optional
 
@@ -58,19 +59,27 @@ class Context:
 
 
 def make_scene(
-    root: Path, cameras: Optional[list[tuple[str, str]]] = None, test_only: tuple[str, ...] = ()
+    root: Path,
+    cameras: Optional[list[tuple[str, str]]] = None,
+    test_only: tuple[str, ...] = (),
+    dataset: str = "kitti360",
+    extrinsics: Optional[list[np.ndarray]] = None,
 ) -> tuple[Scene, Split]:
     """Cảnh giả 17 khung; mặc định hai camera pinhole ``image_00``, ``image_01`` cách nhau 0,59 m.
 
     Ảnh tên ``<khung:03d>_<chỉ số camera>.png`` như cảnh chuẩn; split ``every_nth_frame:8`` có
-    khung test 8 và 16 cho mọi camera, camera chỉ test không có ảnh train.
+    khung test 8 và 16 cho mọi camera, camera chỉ test không có ảnh train. ``extrinsics`` thay
+    ma trận camera → ego ghi vào ``extrinsics/<chỉ số>.txt`` (theo trục của ``dataset``).
     """
     cameras = cameras or [("image_00", "opencv_pinhole"), ("image_01", "opencv_pinhole")]
+    scene_id = "kitti360_0003" if dataset == "kitti360" else f"{dataset}_test"
     for name in ("extrinsics", "intrinsics", "images"):
         (root / name).mkdir(parents=True)
     for index, (_, model) in enumerate(cameras):
         extrinsic = np.eye(4)
         extrinsic[:3, 3] = [0.59 * index, 0.0, 1.5]
+        if extrinsics is not None:
+            extrinsic = extrinsics[index]
         np.savetxt(root / "extrinsics" / f"{index}.txt", extrinsic)
         np.savetxt(
             root / "intrinsics" / f"{index}.txt", FISHEYE if "fisheye" in model else PINHOLE
@@ -81,8 +90,8 @@ def make_scene(
     manifest = Manifest.model_validate(
         dict(
             MANIFEST,
-            scene_id="kitti360_0003",
-            source=dict(MANIFEST["source"], dataset="kitti360"),
+            scene_id=scene_id,
+            source=dict(MANIFEST["source"], dataset=dataset),
             cameras=[camera_entry(*camera) for camera in cameras],
             timeline={"reference_sensor": cameras[0][0], "num_frames": FRAMES},
         )
@@ -93,7 +102,7 @@ def make_scene(
         {
             "schema_version": "d2s-split/0.2",
             "split_id": "every8_x",
-            "scene_id": "kitti360_0003",
+            "scene_id": scene_id,
             "strategy": "every_nth_frame:8",
             "frame_range": [0, FRAMES - 1],
             "cameras": ids,
@@ -102,17 +111,19 @@ def make_scene(
             "test": [[f, c] for f in TEST_FRAMES for c in ids],
         }
     )
-    return Scene("kitti360_0003", root, manifest), split
+    return Scene(scene_id, root, manifest), split
 
 
 def run_prep(
     tmp_path: Path,
     rig: Optional[list[tuple[str, str]]] = None,
     test_only: tuple[str, ...] = (),
+    dataset: str = "kitti360",
+    extrinsics: Optional[list[np.ndarray]] = None,
     **params: object,
 ) -> Path:
     """Chạy ``prep.mcgs`` trên cảnh giả ``rig``; ``params`` là tham số của stage."""
-    scene, split = make_scene(tmp_path / "scene", rig, test_only)
+    scene, split = make_scene(tmp_path / "scene", rig, test_only, dataset, extrinsics)
     out = tmp_path / "out"
     out.mkdir()
     stage = prep_mcgs.PrepMcgsStage()
@@ -228,6 +239,46 @@ def test_calib_file_parses(tmp_path: Path) -> None:
     assert calib["T_cami_cam0"][1] == pytest.approx(calib["baseline"])
     assert calib["intrinsic"] == [[30.0, 30.0, 16.0, 12.0]] * 3
     assert read_prep(out)["reference_camera"] == "image_00"
+
+
+def waymo_extrinsic(x: float, y: float, yaw_deg: float) -> np.ndarray:
+    """Camera → xe theo trục camera Waymo (x trước, y trái, z lên), quay ``yaw_deg`` quanh z."""
+    yaw = math.radians(yaw_deg)
+    matrix = np.eye(4)
+    matrix[:3, :3] = [
+        [math.cos(yaw), -math.sin(yaw), 0],
+        [math.sin(yaw), math.cos(yaw), 0],
+        [0, 0, 1],
+    ]
+    matrix[:3, 3] = [x, y, 2.1]
+    return matrix
+
+
+def test_waymo_calib_is_in_opencv_axes(tmp_path: Path) -> None:
+    # FRONT và FRONT_RIGHT của Waymo: lệch phải 0,2 m, quay phải 45 độ. Trục OpenCV (như MCGS-SLAM
+    # đọc): lệch nằm theo x, quay là yaw quanh trục y. Bản 0.1.1 đọc thẳng file nên lệch nằm theo y
+    # và quay quanh trục quang z (run #8 tuần 04).
+    rig = [("FRONT", "opencv_pinhole"), ("FRONT_RIGHT", "opencv_pinhole")]
+    extrinsics = [waymo_extrinsic(1.5, 0.0, 0.0), waymo_extrinsic(1.5, -0.2, -45.0)]
+    out = run_prep(tmp_path, rig, dataset="waymo", extrinsics=extrinsics)
+    calib = yaml.safe_load((out / "calib.yml").read_text(encoding="utf-8"))
+    tx, ty, tz, qx, qy, qz, qw = calib["baseline"]
+    # điểm ở hệ FRONT sang hệ FRONT_RIGHT: t = -R c; c = (0,2 phải, 0, 0) theo OpenCV
+    assert (tx, ty, tz) == pytest.approx(
+        (-0.2 * math.cos(math.radians(45)), 0, -0.2 * math.sin(math.radians(45)))
+    )
+    assert abs(qy) == pytest.approx(math.sin(math.radians(22.5)))
+    assert (qx, qz) == pytest.approx((0, 0))
+
+
+def test_kitti360_calib_is_unchanged_by_the_axis_conversion(tmp_path: Path) -> None:
+    calib = yaml.safe_load((run_prep(tmp_path) / "calib.yml").read_text(encoding="utf-8"))
+    assert calib["baseline"] == pytest.approx([-0.59, 0, 0, 0, 0, 0, 1])
+
+
+def test_per_frame_extrinsics_dataset_is_refused(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="từng khung"):
+        run_prep(tmp_path, dataset="nuscenes")
 
 
 def test_reference_and_partner_are_set_by_params(tmp_path: Path) -> None:

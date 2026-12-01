@@ -19,7 +19,7 @@ cv2 = pytest.importorskip("cv2")
 from drive2sim.core.schema import Manifest, Split  # noqa: E402
 from drive2sim.engine.stage import Scene  # noqa: E402
 from drive2sim.external import mcgs  # noqa: E402
-from drive2sim.external.mcgs import views  # noqa: E402
+from drive2sim.external.mcgs import calib, views  # noqa: E402
 from drive2sim.stages.eval import mcgs as eval_mcgs  # noqa: E402
 from tests.drive2sim.samples import MANIFEST, SPLIT  # noqa: E402
 
@@ -67,12 +67,14 @@ SIM = {"scale": 4.0, "R": rotation_z(0.9), "t": np.array([5.0, -3.0, 2.0])}
 
 
 def write_trajectory(root: Path, path: Path, frames: list[int]) -> None:
-    """TUM của camera 0 trong hệ SLAM: ``slam = Rᵀ (world − t) / scale`` (quaternion đơn vị)."""
+    """TUM của camera 0 trong hệ SLAM: vị trí ``Rᵀ (world − t) / scale``, hướng ``Rᵀ R_world``."""
     lines = []
     for frame in frames:
-        world = views.camera_to_world(root, frame, 0)[:3, 3]
-        slam = SIM["R"].T @ (world - SIM["t"]) / SIM["scale"]
-        lines.append(f"{float(frame)} {slam[0]} {slam[1]} {slam[2]} 0 0 0 1")
+        c2w = views.camera_to_world(root, frame, 0)
+        slam = np.eye(4)
+        slam[:3, :3] = SIM["R"].T @ c2w[:3, :3]
+        slam[:3, 3] = SIM["R"].T @ (c2w[:3, 3] - SIM["t"]) / SIM["scale"]
+        lines.append(f"{float(frame)} " + " ".join(str(v) for v in calib.se3_vector(slam)))
     path.write_text("\n".join(lines) + "\n")
 
 
@@ -85,6 +87,60 @@ def test_alignment_recovers_the_similarity(tmp_path: Path) -> None:
     assert alignment["t"] == pytest.approx(SIM["t"], abs=1e-9)
     assert alignment["ate_rmse_m"] == pytest.approx(0.0, abs=1e-9)
     assert alignment["keyframes"] == 6
+
+
+def test_both_alignments_recover_the_similarity_on_a_curved_drive(tmp_path: Path) -> None:
+    make_scene(tmp_path / "scene")
+    write_trajectory(tmp_path / "scene", tmp_path / "traj.txt", list(range(FRAMES)))
+    for rotation in ("pose", "position"):
+        found = views.fit_alignment(
+            tmp_path / "traj.txt", poses_of(tmp_path / "scene"), 0, rotation=rotation
+        )
+        assert found["rotation"] == rotation
+        assert found["R"] == pytest.approx(SIM["R"], abs=1e-9)
+        assert found["orientation_error_deg"] == pytest.approx(0.0, abs=1e-5)
+        assert found["ate_rmse_m_render"] == pytest.approx(0.0, abs=1e-9)
+
+
+class StraightDrive:
+    """Pose thật giả: xe đi thẳng theo trục x, camera (trục OpenCV) nhìn theo hướng đi."""
+
+    num_frames = 20
+
+    def c2w(self, frame: int, camera_index: int) -> "np.ndarray":
+        """Pose camera → world ở khung ``frame`` (mọi camera như nhau)."""
+        matrix = np.eye(4)
+        matrix[:3, :3] = [[0, 0, 1], [-1, 0, 0], [0, -1, 0]]  # cột: x phải, y xuống, z trước
+        matrix[:3, 3] = [29.0 * 0.1 * frame, 0.0, 0.0]
+        return matrix
+
+
+def test_pose_alignment_fixes_the_roll_that_positions_cannot_see(tmp_path: Path) -> None:
+    # Hệ SLAM = world quay 30 độ quanh hướng đi rồi co 5 lần. Vị trí thẳng hàng nên Umeyama trên
+    # vị trí không biết góc quay đó (W1 tuần 04: lệch 40 độ); hướng camera thì biết.
+    roll = np.array(
+        [
+            [1, 0, 0],
+            [0, math.cos(0.5236), -math.sin(0.5236)],
+            [0, math.sin(0.5236), math.cos(0.5236)],
+        ]
+    )
+    truth, lines = StraightDrive(), []
+    for frame in range(0, 20, 2):
+        c2w = truth.c2w(frame, 0)
+        slam = np.eye(4)
+        slam[:3, :3] = roll.T @ c2w[:3, :3]
+        slam[:3, 3] = roll.T @ c2w[:3, 3] / 5.0
+        lines.append(f"{float(frame)} " + " ".join(str(v) for v in calib.se3_vector(slam)))
+    (tmp_path / "traj.txt").write_text("\n".join(lines) + "\n")
+    pose = views.fit_alignment(tmp_path / "traj.txt", truth, 0, rotation="pose")
+    assert pose["R"] == pytest.approx(roll, abs=1e-9) and pose["scale"] == pytest.approx(5.0)
+    assert pose["orientation_error_deg"] == pytest.approx(0.0, abs=1e-5)
+    position = views.fit_alignment(tmp_path / "traj.txt", truth, 0, rotation="position")
+    assert position["orientation_error_deg"] > 10.0
+    assert position["ate_rmse_m"] == pytest.approx(pose["ate_rmse_m"])  # ATE kiểu evo như nhau
+    with pytest.raises(ValueError, match="rotation"):
+        views.fit_alignment(tmp_path / "traj.txt", truth, 0, rotation="both")
 
 
 def test_alignment_needs_matching_keyframes(tmp_path: Path) -> None:
@@ -268,6 +324,9 @@ def test_eval_stage_runs_with_a_fake_renderer(
     note = json.loads((out / "mcgs_eval.json").read_text())
     assert note["held_out"] and note["keyframes"] == FRAMES
     assert note["alignment_scale"] == pytest.approx(SIM["scale"])
+    assert note["alignment"] == "pose" and note["orientation_error_deg"] == pytest.approx(
+        0, abs=1e-4
+    )
     assert not (out / "views.npz").exists()  # file lớn bị xoá sau khi vẽ
     with pytest.raises(ValueError, match="reference_camera"):
         stage.run(Context(out, scene), {}, eval_mcgs.EvalMcgsParams(model_dir=str(model)))
@@ -363,3 +422,20 @@ def test_pinhole_distortion_rectifies_rgb_and_official_mask_with_same_map(tmp_pa
         np.testing.assert_array_equal(result["image"][0], expected)
         np.testing.assert_array_equal(result["mask"][0], allowed == 0)
     assert not np.array_equal(image, expected)
+
+
+def test_waymo_axis_matrix_matches_the_loader() -> None:
+    pytest.importorskip("torch")
+    from drive2sim.recon.data.loaders import waymo
+
+    assert np.array_equal(views.EXTRINSICS_TO_OPENCV["waymo"], waymo.OPENCV2DATASET)
+
+
+def test_rig_cam_to_ego_converts_only_waymo(tmp_path: Path) -> None:
+    (tmp_path / "extrinsics").mkdir()
+    matrix = np.arange(16, dtype=float).reshape(4, 4)
+    np.savetxt(tmp_path / "extrinsics" / "0.txt", matrix)
+    assert np.array_equal(views.rig_cam_to_ego(tmp_path, "kitti360", 0), matrix)
+    assert np.array_equal(
+        views.rig_cam_to_ego(tmp_path, "waymo", 0), matrix @ views.EXTRINSICS_TO_OPENCV["waymo"]
+    )

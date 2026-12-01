@@ -17,6 +17,9 @@
 #                                           # mỗi GPU một worker (envs/bench_queue.sh); BENCH_GPUS=0,1
 #   bash envs/vast.sh wave-status [<1|2|3>] # run đã xong, đang chờ của đợt, nvidia-smi
 #
+# D2S_W1_INDEX (cảnh W1 của benchmark tuần 04, chỉ số trong waymo_train_list.txt), nếu đặt ở máy này
+# hoặc trong .vast.env, được chuyển sang mọi lệnh chạy trên máy thuê.
+#
 # Image nên có CUDA toolkit (nvcc) 12.x, ví dụ pytorch/pytorch:2.4.1-cuda12.1-cudnn9-devel, vì
 # envs/install_main.sh build gsplat-geer, nvdiffrast, pytorch3d từ mã nguồn với torch 2.4.1+cu121.
 # GPU Blackwell (RTX 50xx, compute capability 12.x) không chạy được với cu121: dùng RTX 3090, 4090,
@@ -44,6 +47,7 @@ remote() {
   local prelude='source "$(conda info --base)/etc/profile.d/conda.sh" 2>/dev/null || true; '
   prelude+="cd '$VAST_DIR'; export D2S_WORKDIR='$VAST_DIR'; "
   prelude+='conda activate drive2sim 2>/dev/null || true; '
+  [ -n "${D2S_W1_INDEX:-}" ] && prelude+="export D2S_W1_INDEX='$D2S_W1_INDEX'; "
   if [ "$DRY" = 1 ]; then echo "ssh ${SSH_OPTS[*]} $VAST_HOST bash -lc <<< $cmd"; return 0; fi
   ssh "${SSH_OPTS[@]}" "$VAST_HOST" bash -lc "$(printf '%q' "$prelude$cmd")"
 }
