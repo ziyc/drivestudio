@@ -48,7 +48,7 @@ from drive2sim.core.schema import (
 from drive2sim.engine.chunked import run_chunked
 from drive2sim.engine.report import ReportRow, report_rows
 from drive2sim.engine.run import D2S_DIR, RUN_FILE, load_summary, summary_path
-from drive2sim.engine.workdir import Workdir
+from drive2sim.engine.workdir import Workdir, WorkdirError
 
 # Tên file định nghĩa benchmark (không đuôi): chữ, số, gạch dưới, gạch ngang, chấm giữa; không bắt
 # đầu bằng chấm, không có đường dẫn.
@@ -593,25 +593,49 @@ def _context(workdir: Workdir, scene_id: str, split_id: str, bench_track: str) -
     )
 
 
+def _collect_entry_rows(
+    workdir: Workdir, entry: BenchmarkEntry, *, allow_missing: bool = False
+) -> tuple[list[ReportRow], list[str]]:
+    """Lấy dòng ``report_rows`` và danh sách run thiếu của một nhóm.
+
+    Args:
+        workdir: Thư mục làm việc.
+        entry: Nhóm trong file định nghĩa.
+        allow_missing: ``True`` thì trả danh sách run thiếu thay vì báo lỗi.
+
+    Returns:
+        ``(dòng tìm thấy, danh sách run_id thiếu)``.
+
+    Raises:
+        ValueError: Nếu ``allow_missing`` là ``False`` và có run không tồn tại hoặc không thuộc
+            cảnh, split của nhóm.
+    """
+    rows = report_rows(workdir, entry.scene_id, entry.split_id, list(entry.runs))
+    found = {r.run_id for r in rows}
+    missing = [run_id for run_id in entry.runs if run_id not in found]
+    if missing and not allow_missing:
+        raise ValueError(
+            f"run không có hoặc không thuộc cảnh {entry.scene_id}, split {entry.split_id}: "
+            + ", ".join(missing)
+        )
+    return rows, missing
+
+
 def _entry_rows(workdir: Workdir, entry: BenchmarkEntry) -> list[ReportRow]:
     """Dòng ``report_rows`` của các run trong một nhóm; lỗi nếu có run không thuộc nhóm.
 
     Raises:
         ValueError: Nếu một run không tồn tại hoặc không thuộc cảnh, split của nhóm.
     """
-    rows = report_rows(workdir, entry.scene_id, entry.split_id, list(entry.runs))
-    found = {r.run_id for r in rows}
-    missing = [run_id for run_id in entry.runs if run_id not in found]
-    if missing:
-        raise ValueError(
-            f"run không có hoặc không thuộc cảnh {entry.scene_id}, split {entry.split_id}: "
-            + ", ".join(missing)
-        )
-    return rows
+    return _collect_entry_rows(workdir, entry, allow_missing=False)[0]
 
 
 def run_group(
-    workdir: Workdir, entry: BenchmarkEntry, threshold_db: float = TIE_THRESHOLD_DB
+    workdir: Workdir,
+    entry: BenchmarkEntry,
+    threshold_db: float = TIE_THRESHOLD_DB,
+    *,
+    allow_missing: bool = False,
 ) -> BenchmarkGroup:
     """Xếp hạng các run của một nhóm benchmark.
 
@@ -619,15 +643,41 @@ def run_group(
         workdir: Thư mục làm việc.
         entry: Nhóm trong file định nghĩa benchmark.
         threshold_db: Ngưỡng hoà của PSNR, dB (``run_benchmark`` truyền ngưỡng đã hiệu chỉnh).
+        allow_missing: ``True`` thì không lỗi khi thiếu run, cảnh hay split trên máy mà vẫn trả
+            nhóm kèm cảnh báo cho các run thiếu.
 
     Returns:
         Kết quả của nhóm.
 
     Raises:
-        ValueError: Nếu một run không tồn tại hoặc không thuộc cảnh, split của nhóm.
+        ValueError: Nếu ``allow_missing`` là ``False`` và một run không tồn tại hoặc không thuộc
+            cảnh, split của nhóm.
     """
-    rows = _entry_rows(workdir, entry)
-    context = _context(workdir, entry.scene_id, entry.split_id, entry.bench_track)
+    rows, missing = _collect_entry_rows(workdir, entry, allow_missing=allow_missing)
+    extra_warnings: list[str] = []
+    if missing:
+        extra_warnings.append(
+            f"thiếu run trên máy (không có hoặc không thuộc cảnh {entry.scene_id}, split "
+            f"{entry.split_id}): " + ", ".join(missing)
+        )
+    if not rows:
+        return BenchmarkGroup(
+            bench_track=entry.bench_track,
+            cell=entry.cell,
+            scene_id=entry.scene_id,
+            split_id=entry.split_id,
+            winner_run_id=None,
+            decided_by=None,
+            rows=[],
+            warnings=extra_warnings,
+        )
+    try:
+        context = _context(workdir, entry.scene_id, entry.split_id, entry.bench_track)
+    except WorkdirError as error:
+        if not allow_missing:
+            raise
+        extra_warnings.append(str(error))
+        context = GroupContext(bench_track=entry.bench_track)
     run_dirs = {r.run_id: workdir.run_dir(r.scene_id, r.approach_id, r.run_id) for r in rows}
     summaries = {run_id: load_summary(path) for run_id, path in run_dirs.items()}
     inputs = {
@@ -662,7 +712,7 @@ def run_group(
         winner_run_id=order.winner,
         decided_by=order.decided_by,
         rows=result_rows,
-        warnings=_group_warnings(rows) + order.warnings,
+        warnings=extra_warnings + _group_warnings(rows) + order.warnings,
     )
 
 
@@ -684,42 +734,46 @@ def tie_threshold_from_psnrs(psnrs: Sequence[float]) -> Optional[float]:
 
 
 def _calibrate(
-    workdir: Workdir, calibration: Optional[BenchmarkCalibration]
+    workdir: Workdir, calibration: Optional[BenchmarkCalibration], *, allow_missing: bool = False
 ) -> tuple[float, str, list[str]]:
     """Tính ngưỡng hoà của benchmark từ các run hiệu chỉnh.
 
     Args:
         workdir: Thư mục làm việc.
         calibration: Khối ``calibration`` của file định nghĩa, hoặc ``None``.
+        allow_missing: ``True`` thì không lỗi khi thiếu run hiệu chỉnh mà ghi cảnh báo và tính
+            trên các run còn lại (hoặc về ngưỡng mặc định).
 
     Returns:
         ``(ngưỡng dB, nguồn, cảnh báo)``; nguồn là ``calibration`` hoặc ``default``. Dưới hai run
         có kết quả thì dùng ngưỡng mặc định kèm cảnh báo, không lỗi.
 
     Raises:
-        ValueError: Nếu một run hiệu chỉnh không có hoặc không thuộc cảnh, split đã khai báo.
+        ValueError: Nếu ``allow_missing`` là ``False`` và một run hiệu chỉnh không có hoặc không
+            thuộc cảnh, split đã khai báo.
     """
     if calibration is None:
         return TIE_THRESHOLD_DB, "default", []
     rows = report_rows(workdir, calibration.scene_id, calibration.split_id, list(calibration.runs))
     missing = [run_id for run_id in calibration.runs if run_id not in {r.run_id for r in rows}]
+    warnings: list[str] = []
     if missing:
-        raise ValueError(
+        message = (
             f"run hiệu chỉnh không có hoặc không thuộc cảnh {calibration.scene_id}, split "
             f"{calibration.split_id}: " + ", ".join(missing)
         )
+        if not allow_missing:
+            raise ValueError(message)
+        warnings.append(message)
     threshold = tie_threshold_from_psnrs([r.psnr for r in rows if r.psnr is not None])
     if threshold is None:
         measured = sum(r.psnr is not None for r in rows)
-        return (
-            TIE_THRESHOLD_DB,
-            "default",
-            [
-                f"hiệu chỉnh ngưỡng hoà cần ít nhất 2 run có kết quả, mới có {measured}: dùng "
-                f"ngưỡng mặc định {TIE_THRESHOLD_DB} dB"
-            ],
+        warnings.append(
+            f"hiệu chỉnh ngưỡng hoà cần ít nhất 2 run có kết quả, mới có {measured}: dùng "
+            f"ngưỡng mặc định {TIE_THRESHOLD_DB} dB"
         )
-    return threshold, "calibration", []
+        return TIE_THRESHOLD_DB, "default", warnings
+    return threshold, "calibration", warnings
 
 
 def _run_value(
@@ -791,7 +845,9 @@ def _study_warnings(
     return warnings
 
 
-def run_study(workdir: Workdir, study: BenchmarkStudy) -> StudyResult:
+def run_study(
+    workdir: Workdir, study: BenchmarkStudy, *, allow_missing: bool = False
+) -> StudyResult:
     """Dựng kết quả của một study: mỗi điểm một dòng, theo giá trị của biến tăng dần.
 
     Mỗi run có thể thuộc cảnh, split khác nhau (scalability thường dùng các split cùng cảnh với
@@ -800,32 +856,56 @@ def run_study(workdir: Workdir, study: BenchmarkStudy) -> StudyResult:
     Args:
         workdir: Thư mục làm việc.
         study: Study trong file định nghĩa.
+        allow_missing: ``True`` thì bỏ qua run thiếu trên máy và ghi cảnh báo thay vì báo lỗi.
 
     Returns:
         Kết quả của study.
 
     Raises:
-        ValueError: Nếu một run không có, hoặc điểm không ghi ``value`` mà run chưa đọc được giá
-            trị của biến (ví dụ ``distance_m`` khi run chưa có ``frames.jsonl``).
+        ValueError: Nếu ``allow_missing`` là ``False`` và một run không có, hoặc điểm không ghi
+            ``value`` mà run chưa đọc được giá trị của biến (ví dụ ``distance_m`` khi run chưa có
+            ``frames.jsonl``).
     """
     run_ids = [point.run for point in study.points]
     by_id = {r.run_id: r for r in report_rows(workdir, None, None, run_ids)}
     missing = [run_id for run_id in run_ids if run_id not in by_id]
+    extra_warnings: list[str] = []
     if missing:
-        raise ValueError(f"study {study.name}: không có run " + ", ".join(missing))
+        if not allow_missing:
+            raise ValueError(f"study {study.name}: không có run " + ", ".join(missing))
+        extra_warnings.append("thiếu run trên máy: " + ", ".join(missing))
     # build_row tính chi phí mỗi 100 m khi track là B; scalability cần đúng các cột đó.
     track = "B" if study.kind == "scalability" else "A"
     built: list[tuple[float, str, BenchmarkRunRow, ReportRow]] = []
     for point in study.points:
-        row = by_id[point.run]
+        row = by_id.get(point.run)
+        if row is None:
+            continue
         run_dir = workdir.run_dir(row.scene_id, row.approach_id, row.run_id)
-        context = _context(workdir, row.scene_id, row.split_id, track)
+        try:
+            context = _context(workdir, row.scene_id, row.split_id, track)
+        except WorkdirError as error:
+            if not allow_missing:
+                raise
+            extra_warnings.append(str(error))
+            context = GroupContext(bench_track=track)
         result_row = build_row(row, run_dir, context, 1, False)
         if point.value is not None:
             value, source = float(point.value), "file"
         else:
-            read = _run_value(workdir, row, run_dir, study.variable, result_row)
+            try:
+                read = _run_value(workdir, row, run_dir, study.variable, result_row)
+            except WorkdirError as error:
+                if not allow_missing:
+                    raise
+                extra_warnings.append(str(error))
+                continue
             if read is None:
+                if allow_missing:
+                    extra_warnings.append(
+                        f"run {row.run_id} chưa đọc được {study.variable}; bỏ qua điểm này"
+                    )
+                    continue
                 raise ValueError(
                     f"study {study.name}: run {row.run_id} chưa đọc được {study.variable}; "
                     "ghi value cho điểm này"
@@ -845,11 +925,14 @@ def run_study(workdir: Workdir, study: BenchmarkStudy) -> StudyResult:
         variable=study.variable,
         unit=study.unit,
         points=points,
-        warnings=_study_warnings(study, [item[3] for item in built], [item[0] for item in built]),
+        warnings=extra_warnings
+        + _study_warnings(study, [item[3] for item in built], [item[0] for item in built]),
     )
 
 
-def run_benchmark(workdir: Workdir, definition: Path) -> BenchmarkResult:
+def run_benchmark(
+    workdir: Workdir, definition: Path, *, allow_missing: bool = False
+) -> BenchmarkResult:
     """Đọc file định nghĩa benchmark và xếp hạng mọi nhóm.
 
     Ngưỡng hoà tính một lần từ khối ``calibration`` (nếu có) rồi dùng cho mọi nhóm. Các mục
@@ -858,24 +941,29 @@ def run_benchmark(workdir: Workdir, definition: Path) -> BenchmarkResult:
     Args:
         workdir: Thư mục làm việc.
         definition: File ``benchmarks/<tên>.yaml``.
+        allow_missing: ``True`` thì không dừng khi thiếu run/cảnh/split trên máy; các mục thiếu
+            được báo trong ``warnings`` của nhóm/study/chunked tương ứng (Studio dùng chế độ này
+            để mở file benchmark dựng trên máy khác).
 
     Returns:
         Kết quả mọi nhóm, theo thứ tự trong file.
 
     Raises:
-        ValueError: Nếu file sai schema hoặc một run không hợp lệ.
+        ValueError: Nếu file sai schema, hoặc ``allow_missing`` là ``False`` và một run không hợp
+            lệ.
         OSError: Nếu không đọc được file.
     """
     parsed = files.load(definition, BenchmarkFile)
-    threshold, source, warnings = _calibrate(workdir, parsed.calibration)
+    missing_kw = {"allow_missing": True} if allow_missing else {}
+    threshold, source, warnings = _calibrate(workdir, parsed.calibration, **missing_kw)
     return BenchmarkResult(
         schema_version=SCHEMA_VERSIONS["benchresult"],
         tie_threshold_db=threshold,
         tie_threshold_source=source,
         warnings=warnings,
-        groups=[run_group(workdir, entry, threshold) for entry in parsed.entries],
-        studies=[run_study(workdir, study) for study in parsed.studies],
-        chunked=[run_chunked(workdir, entry) for entry in parsed.chunked],
+        groups=[run_group(workdir, entry, threshold, **missing_kw) for entry in parsed.entries],
+        studies=[run_study(workdir, study, **missing_kw) for study in parsed.studies],
+        chunked=[run_chunked(workdir, entry, **missing_kw) for entry in parsed.chunked],
     )
 
 

@@ -32,7 +32,7 @@ from drive2sim.core.schema import (
 )
 from drive2sim.engine.report import ReportRow, avg_error, report_rows
 from drive2sim.engine.run import summary_path
-from drive2sim.engine.workdir import Workdir
+from drive2sim.engine.workdir import Workdir, WorkdirError
 
 SEAM_WINDOW_FRAMES = 24
 """Nửa độ rộng vùng quanh chỗ nối, khung của cảnh: với split ``every_nth_frame:8`` là khoảng ba
@@ -200,18 +200,23 @@ def build_seams(
     return seams
 
 
-def run_chunked(workdir: Workdir, entry: BenchmarkChunkedEntry) -> BenchmarkChunkedGroup:
+def run_chunked(
+    workdir: Workdir, entry: BenchmarkChunkedEntry, *, allow_missing: bool = False
+) -> BenchmarkChunkedGroup:
     """Gộp các chunk của một lần dựng thành một kết quả.
 
     Args:
         workdir: Thư mục làm việc.
         entry: Mục ``chunked`` của file định nghĩa.
+        allow_missing: ``True`` thì không báo lỗi khi thiếu chunk, cảnh hoặc split trên máy mà
+            ghi cảnh báo vào ``warnings`` và giữ phần còn lại.
 
     Returns:
         Kết quả gộp; trường chưa đo để trống.
 
     Raises:
-        ValueError: Nếu một run không có hoặc không thuộc cảnh, split đã khai báo.
+        ValueError: Nếu ``allow_missing`` là ``False`` và một run không có hoặc không thuộc cảnh,
+            split đã khai báo.
     """
     from drive2sim.engine.benchmark import (  # tránh nạp vòng: benchmark gọi file này
         bad_segments_by_group,
@@ -220,15 +225,25 @@ def run_chunked(workdir: Workdir, entry: BenchmarkChunkedEntry) -> BenchmarkChun
 
     warnings: list[str] = []
     loaded: list[LoadedChunk] = []
+    missing_runs: list[str] = []
     for chunk in entry.chunks:
         rows = report_rows(workdir, entry.scene_id, chunk.split_id, [chunk.run_id])
         if not rows:
+            if allow_missing:
+                missing_runs.append(f"{chunk.run_id} ({chunk.split_id})")
+                continue
             raise ValueError(
                 f"run không có hoặc không thuộc cảnh {entry.scene_id}, split {chunk.split_id}: "
                 f"{chunk.run_id}"
             )
         row = rows[0]
-        split = workdir.load_split(entry.scene_id, chunk.split_id)
+        try:
+            split = workdir.load_split(entry.scene_id, chunk.split_id)
+        except WorkdirError:
+            if allow_missing:
+                missing_runs.append(f"{chunk.run_id} ({chunk.split_id})")
+                continue
+            raise
         run_dir = workdir.run_dir(row.scene_id, row.approach_id, row.run_id)
         summary_file = summary_path(run_dir)
         records = read_frames(summary_file.parent / FRAMES_FILE) if summary_file else []
@@ -238,13 +253,40 @@ def run_chunked(workdir: Workdir, entry: BenchmarkChunkedEntry) -> BenchmarkChun
         if warning:
             warnings.append(warning)
         loaded.append(LoadedChunk(row, split, records))
+    if missing_runs:
+        warnings.append(
+            f"thiếu run trên máy (không có hoặc không thuộc cảnh {entry.scene_id}): "
+            + ", ".join(missing_runs)
+        )
+    if not loaded:
+        return BenchmarkChunkedGroup(
+            bench_track=entry.bench_track,
+            label=entry.label,
+            scene_id=entry.scene_id,
+            approach_ids=[],
+            chunks=[],
+            warnings=warnings,
+        )
     loaded.sort(key=lambda chunk: chunk.split.frame_range)
     ranges = [tuple(chunk.split.frame_range) for chunk in loaded]
     for (_, end_before), (start_after, _) in zip(ranges, ranges[1:]):
         if start_after > end_before + 1:
             warnings.append(f"hai chunk kề nhau hở khung {end_before + 1}–{start_after - 1}")
 
-    scene = workdir.load_scene(entry.scene_id)
+    try:
+        scene = workdir.load_scene(entry.scene_id)
+    except WorkdirError as error:
+        if not allow_missing:
+            raise
+        warnings.append(str(error))
+        return BenchmarkChunkedGroup(
+            bench_track=entry.bench_track,
+            label=entry.label,
+            scene_id=entry.scene_id,
+            approach_ids=[],
+            chunks=[],
+            warnings=warnings,
+        )
     cameras = scene.manifest.cameras
     fisheye_indices = {i for i, c in enumerate(cameras) if c.model in FISHEYE_MODELS}
     test_only_ids = set().union(*(chunk.split.test_only_cameras for chunk in loaded))
