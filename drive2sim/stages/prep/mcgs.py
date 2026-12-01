@@ -133,7 +133,7 @@ def _read_pinhole_values(scene_root: Path, camera_index: int) -> list[float]:
 class PrepMcgsStage(Stage):
     """Xuất ảnh pinhole (không có khung test) và ``calib.yml`` cho MCGS-SLAM."""
 
-    version: ClassVar[str] = "0.1.1"
+    version: ClassVar[str] = "0.1.2"
     cacheable: ClassVar[bool] = True
     uses_lidar: ClassVar[bool] = False
     inputs: ClassVar[dict[str, str]] = {"split": "split"}
@@ -173,21 +173,25 @@ class PrepMcgsStage(Stage):
             ``{"data": <thư mục stage>}``.
 
         Raises:
-            ValueError: Camera không dùng được cho SLAM (``select_cameras``), hoặc
-                ``reference_camera``, ``stereo_partner`` không hợp lệ.
+            ValueError: Camera không dùng được cho SLAM (``select_cameras``),
+                ``reference_camera``, ``stereo_partner`` không hợp lệ, hoặc dataset lưu
+                extrinsics theo từng khung (``views.rig_cam_to_ego``).
             RuntimeError: Không còn khung nào có đủ ảnh của mọi camera.
         """
         assert isinstance(params, PrepMcgsParams)
         from drive2sim.external.mcgs import calib  # cần numpy: nạp khi stage chạy
-        from drive2sim.external.mcgs.views import read_matrix
+        from drive2sim.external.mcgs.views import rig_cam_to_ego
 
         manifest = ctx.scene.manifest
         root = ctx.scene.root
         cameras = select_cameras(params, manifest, ctx.split)
         index_of = {camera.camera_id: i for i, camera in enumerate(manifest.cameras)}
+        # Trục OpenCV, như MCGS-SLAM đọc calib.yml. Bản 0.1.1 đọc thẳng file: với Waymo (trục
+        # camera Waymo) yaw giữa các camera thành roll và lệch ngang thành lệch dọc, nên SLAM mất
+        # thang đo (run #8 tuần 04: ATE 78,6 m; sửa trục trên Kaggle: 3,59 m).
+        dataset = manifest.source.dataset
         cam_to_ego = {
-            camera: read_matrix(root / "extrinsics" / f"{index_of[camera]}.txt")
-            for camera in cameras
+            camera: rig_cam_to_ego(root, dataset, index_of[camera]) for camera in cameras
         }
         reference = params.reference_camera or cameras[0]
         layout = calib.rig_layout(cameras, cam_to_ego, reference, params.stereo_partner)

@@ -88,3 +88,21 @@ def test_pose_to_matrix_quaternion_order() -> None:
     # qw đứng đầu: cùng phép quay khi truyền đúng cờ
     wxyz = [1.0, 2.0, 3.0, math.cos(math.pi / 4), 0.0, 0.0, math.sin(math.pi / 4)]
     assert align.pose_to_matrix(np.array(wxyz), quaternion_last=False) == pytest.approx(matrix)
+
+
+def test_rotation_from_orientations_recovers_the_rotation() -> None:
+    rotation = make_rotation(0.7) @ np.array([[1, 0, 0], [0, 0, -1], [0, 1, 0]])
+    estimated = np.stack([make_rotation(0.1 * k) for k in range(5)])
+    truth = np.einsum("ij,njk->nik", rotation, estimated)
+    assert align.rotation_from_orientations(truth, estimated) == pytest.approx(rotation, abs=1e-12)
+
+
+def test_scale_translation_given_rotation() -> None:
+    track = make_track()
+    rotation = make_rotation(0.4)
+    truth = 3.0 * track @ rotation.T + [1.0, 2.0, 3.0]
+    scale, translation = align.scale_translation(track, truth, rotation)
+    assert scale == pytest.approx(3.0) and translation == pytest.approx([1.0, 2.0, 3.0])
+    assert align.scale_translation(track, truth, rotation, with_scale=False)[0] == 1.0
+    with pytest.raises(ValueError, match="trùng"):
+        align.scale_translation(np.zeros((4, 3)), truth[:4], rotation)
