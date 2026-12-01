@@ -45,12 +45,24 @@ export function OverviewPage() {
         <button className="btn ghost" onClick={() => setAdding(true)}><Plus size={16} />{t("scenes.action.add")}</button>
         <a className="btn primary" href={href({ page: "new" })}><Play size={16} />{t("nav.menu.new_run")}</a>
       </>} />
-      <div className="work-summary">
-        <a href={href({ page: "scenes" })}><b>{scenes.data?.total ?? "–"}</b>{t("nav.menu.scenes")}</a>
-        <a href={href({ page: "runs" })}><b>{runs.data?.total ?? "–"}</b>{t("nav.menu.runs")}</a>
-        <a href={href({ page: "runs", status: "running" })}><b>{runs.data ? runningRuns.length : "–"}</b>{t("common.status.running")}</a>
+      <div className={`stat-row${pendingRuns.length > 0 ? "" : " cols-3"}`}>
+        <a className="stat stat-link" href={href({ page: "scenes" })}>
+          <span className="label">{t("nav.menu.scenes")}</span>
+          <span className="value">{scenes.data?.total ?? "–"}</span>
+        </a>
+        <a className="stat stat-link" href={href({ page: "runs" })}>
+          <span className="label">{t("nav.menu.runs")}</span>
+          <span className="value">{runs.data?.total ?? "–"}</span>
+        </a>
+        <a className="stat stat-link" href={href({ page: "runs", status: "running" })}>
+          <span className="label">{t("common.status.running")}</span>
+          <span className="value">{runs.data ? runningRuns.length : "–"}</span>
+        </a>
         {pendingRuns.length > 0 && (
-          <a href={href({ page: "runs", status: "pending" })}><b>{pendingRuns.length}</b>{t("common.status.pending")}</a>
+          <a className="stat stat-link" href={href({ page: "runs", status: "pending" })}>
+            <span className="label">{t("common.status.pending")}</span>
+            <span className="value">{pendingRuns.length}</span>
+          </a>
         )}
       </div>
       <div className="workspace-grid">
@@ -96,14 +108,26 @@ export function OverviewPage() {
         </div>
         <aside className="inspector">
           <h2>{t("workspace.details")}</h2>
-          <div className="inspector-section"><h3>{t("overview.stat.cache")}</h3>
-            <ErrorBox error={cache.error} onRetry={cache.reload} />
-            <p style={{ marginTop: 10 }}><a href={href({ page: "storage" })}>{cache.data ? bytes(cache.data.size_bytes) : "–"}</a></p>
-          </div>
-          <div className="inspector-section"><h3>{t("workspace.live")}</h3>
-            <p className="row small" style={{ marginTop: 10 }}><span className={`connection-dot ${live.connection}`} />{t(`workspace.connection.${live.connection}`)}</p>
-            {live.lastUpdated && <p className="small muted">{t("workspace.updated")}: {new Date(live.lastUpdated).toLocaleTimeString(locale)}</p>}
-          </div>
+          <dl className="facts">
+            <div>
+              <dt>{t("overview.stat.cache")}</dt>
+              <dd><a href={href({ page: "storage" })}>{cache.data ? bytes(cache.data.size_bytes) : "–"}</a></dd>
+            </div>
+            <div>
+              <dt>{t("workspace.live")}</dt>
+              <dd className="row" style={{ gap: 6, justifyContent: "flex-end" }}>
+                <span className={`connection-dot ${live.connection}`} />
+                {t(`workspace.connection.${live.connection}`)}
+              </dd>
+            </div>
+            {live.lastUpdated && (
+              <div>
+                <dt>{t("workspace.updated")}</dt>
+                <dd>{new Date(live.lastUpdated).toLocaleTimeString(locale)}</dd>
+              </div>
+            )}
+          </dl>
+          <ErrorBox error={cache.error} onRetry={cache.reload} />
           <div className="inspector-section"><h3>{t("overview.leaders.title")}</h3>
             <ErrorBox error={report.error} onRetry={report.reload} />
             {!report.data && !report.error && <Loading />}

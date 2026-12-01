@@ -173,11 +173,11 @@ export function DriveSource({ onPulled }: { onPulled: (pathAbs: string) => void 
   const crumbs = listing?.path ? listing.path.split("/") : [];
   const consent = mount?.state === "needs_consent" && mount.url?.startsWith("https://");
   return (
-    <details className="stack" style={{ gap: 8 }}>
-      <summary className="small" style={{ cursor: "pointer" }}>
-        {t("drive.title")}
-        <InfoTip>{t("drive.help")}</InfoTip>
-      </summary>
+    <section className="stack" style={{ gap: 8 }}>
+      <h3>
+        {t("drive_source.title")}
+        <InfoTip>{t("drive_source.help")}</InfoTip>
+      </h3>
       <div className="row wrap" style={{ gap: 8, alignItems: "flex-end", marginTop: 8 }}>
         <label className="field grow">
           <span>{t("drive.session")}</span>
@@ -298,7 +298,7 @@ export function DriveSource({ onPulled }: { onPulled: (pathAbs: string) => void 
         </div>
       )}
       <ErrorBox error={error} />
-    </details>
+    </section>
   );
 }
 

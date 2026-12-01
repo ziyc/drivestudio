@@ -303,7 +303,7 @@ export function ComparePage({ sceneId = "", splitId = "", runIds }: { sceneId?: 
             )}
           </div>
           <div className="table-wrap">
-            <table>
+            <table className="compare-table">
               <thead>
                 <tr>
                   <th className="num">#</th>
@@ -376,7 +376,7 @@ export function ComparePage({ sceneId = "", splitId = "", runIds }: { sceneId?: 
                       </div>
                     </td>
                     {!currentSplit && !grouped && <td className="small nowrap">{row.split_id}</td>}
-                    <td className="small muted" style={{ maxWidth: 340 }}>
+                    <td className="small muted config-col">
                       <ConfigText approachId={row.approach_id} options={row.options} preset={row.preset} params={row.train_params} compact />
                     </td>
                     {group.metrics.map((metric) => (

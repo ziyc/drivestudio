@@ -10,7 +10,7 @@ import { ArrowLeft, Box, CheckCircle2, Crosshair, FileUp, Info, LoaderCircle, Ma
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, asApiError, del, post, playableUrl, preferredVideo, seg, useApi, type ApiError } from "../api/client";
 import type { ActorPoses, List, NovelRenderItem, Splats, Video } from "../api/types";
-import { ErrorBox, InfoTip, Note, PageHead, Segmented } from "../components/ui";
+import { ErrorBox, InfoTip, Note, PageHead, Panel, Segmented } from "../components/ui";
 import { RoadScene } from "../components/Illustration";
 import { RunInfo } from "../components/RunInfo";
 import { useI18n } from "../i18n";
@@ -516,55 +516,56 @@ export function ViewerPage({ runId }: { runId?: string }) {
       <div className="page">
         <PageHead title={t("viewer.page.title")} info={t("viewer.page.lede")} />
         <div className="viewer-launch">
-          <section className="card launch-card">
-            <h3>{t("viewer.launch.run_title")}</h3>
-            <p className="small muted">{t("viewer.launch.run_text")}</p>
-            <ErrorBox error={runs.error} />
-            {runs.data && doneRuns.length === 0 && <p className="small muted">{t("viewer.launch.no_runs")}</p>}
-            {doneRuns.length > 0 && (
-              <div className="launch-runs" role="radiogroup" aria-label={t("viewer.field.run")}>
-                {doneRuns.map((run) => {
-                  const a = run.assets;
-                  const anyLocal = hasAnyAsset(run);
-                  return (
-                    <button
-                      key={run.run_id}
-                      type="button"
-                      role="radio"
-                      aria-checked={chosenRun === run.run_id}
-                      className={chosenRun === run.run_id ? "active" : undefined}
-                      style={anyLocal ? undefined : { opacity: 0.65 }}
-                      onClick={() => setPickRun(run.run_id)}
-                      onDoubleClick={() => go({ page: "viewer", runId: run.run_id })}
-                    >
-                      <b className="id ellipsis">{run.run_id}</b>
-                      <span className="small muted ellipsis">
-                        {run.scene_id} · {run.approach.approach_id}
-                        {run.approach.preset ? ` / ${run.approach.preset}` : ""}
-                      </span>
-                      {a && (
-                        <span className="row wrap" style={{ gap: 5, marginTop: 4 }}>
-                          {a.preview && <span className="tag go">{t("viewer.asset.preview")}</span>}
-                          {a.ply && <span className="tag">{t("viewer.asset.ply")}</span>}
-                          {a.video && <span className="tag">{t("viewer.asset.video")}</span>}
-                          {a.checkpoint && <span className="tag">{t("viewer.asset.checkpoint")}</span>}
-                          {!anyLocal && <span className="tag warn">{t("viewer.asset.none")}</span>}
+          <Panel title={t("viewer.launch.run_title")}>
+            <div className="stack" style={{ gap: 14 }}>
+              <p className="small muted">{t("viewer.launch.run_text")}</p>
+              <ErrorBox error={runs.error} />
+              {runs.data && doneRuns.length === 0 && <p className="small muted">{t("viewer.launch.no_runs")}</p>}
+              {doneRuns.length > 0 && (
+                <div className="launch-runs" role="radiogroup" aria-label={t("viewer.field.run")}>
+                  {doneRuns.map((run) => {
+                    const a = run.assets;
+                    const anyLocal = hasAnyAsset(run);
+                    return (
+                      <button
+                        key={run.run_id}
+                        type="button"
+                        role="radio"
+                        aria-checked={chosenRun === run.run_id}
+                        className={chosenRun === run.run_id ? "active" : undefined}
+                        style={anyLocal ? undefined : { opacity: 0.65 }}
+                        onClick={() => setPickRun(run.run_id)}
+                        onDoubleClick={() => go({ page: "viewer", runId: run.run_id })}
+                      >
+                        <b className="id ellipsis">{run.run_id}</b>
+                        <span className="small muted ellipsis">
+                          {run.scene_id} · {run.approach.approach_id}
+                          {run.approach.preset ? ` / ${run.approach.preset}` : ""}
                         </span>
-                      )}
-                    </button>
-                  );
-                })}
+                        {a && (
+                          <span className="row wrap" style={{ gap: 5, marginTop: 4 }}>
+                            {a.preview && <span className="tag go">{t("viewer.asset.preview")}</span>}
+                            {a.ply && <span className="tag">{t("viewer.asset.ply")}</span>}
+                            {a.video && <span className="tag">{t("viewer.asset.video")}</span>}
+                            {a.checkpoint && <span className="tag">{t("viewer.asset.checkpoint")}</span>}
+                            {!anyLocal && <span className="tag warn">{t("viewer.asset.none")}</span>}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+              <div className="row">
+                <button className="btn primary" disabled={!chosenRun} onClick={() => go({ page: "viewer", runId: chosenRun })}>
+                  <Box size={17} />
+                  {t("viewer.launch.open_run")}
+                </button>
               </div>
-            )}
-            <div className="row">
-              <button className="btn primary" disabled={!chosenRun} onClick={() => go({ page: "viewer", runId: chosenRun })}>
-                <Box size={17} />
-                {t("viewer.launch.open_run")}
-              </button>
             </div>
-          </section>
-          <section
-            className={`card launch-card launch-drop${dragging ? " dragging" : ""}`}
+          </Panel>
+          <div
+            className={`launch-drop${dragging ? " dragging" : ""}`}
             onDragOver={(e) => {
               e.preventDefault();
               setDragging(true);
@@ -576,30 +577,33 @@ export function ViewerPage({ runId }: { runId?: string }) {
               setPickFile(e.dataTransfer.files[0] ?? null);
             }}
           >
-            <div className="launch-illo">
-              <RoadScene width={300} />
-            </div>
-            <h3>{t("viewer.launch.file_title")}</h3>
-            <div className="drop">
-              <FileUp size={29} />
-              <span className="small">{t("viewer.drop.text")}</span>
-              <button className="btn sm" onClick={() => fileInput.current?.click()}>
-                {t("viewer.drop.button")}
-              </button>
-              <input ref={fileInput} type="file" accept={ACCEPT} hidden onChange={(e) => setPickFile(e.target.files?.[0] ?? null)} />
-              {pickFile && (
-                <span className="small id ellipsis" style={{ maxWidth: "100%" }}>
-                  {pickFile.name} · {formatBytes(pickFile.size)}
-                </span>
-              )}
-            </div>
-            <div className="row">
-              <button className="btn primary" disabled={!pickFile} onClick={openPicked}>
-                <Box size={17} />
-                {t("viewer.launch.open_file")}
-              </button>
-            </div>
-          </section>
+            <Panel title={t("viewer.launch.file_title")}>
+              <div className="stack" style={{ gap: 14 }}>
+                <div className="drop">
+                  <div className="launch-illo">
+                    <RoadScene width={210} />
+                  </div>
+                  <FileUp size={24} />
+                  <span className="small">{t("viewer.drop.text")}</span>
+                  <button className="btn sm" onClick={() => fileInput.current?.click()}>
+                    {t("viewer.drop.button")}
+                  </button>
+                  <input ref={fileInput} type="file" accept={ACCEPT} hidden onChange={(e) => setPickFile(e.target.files?.[0] ?? null)} />
+                  {pickFile && (
+                    <span className="small id ellipsis" style={{ maxWidth: "100%" }}>
+                      {pickFile.name} · {formatBytes(pickFile.size)}
+                    </span>
+                  )}
+                </div>
+                <div className="row">
+                  <button className="btn primary" disabled={!pickFile} onClick={openPicked}>
+                    <Box size={17} />
+                    {t("viewer.launch.open_file")}
+                  </button>
+                </div>
+              </div>
+            </Panel>
+          </div>
         </div>
       </div>
     );

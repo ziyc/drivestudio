@@ -9,7 +9,7 @@ import { ArrowLeft, Car, Gauge, Keyboard, Play, RotateCcw, Square } from "lucide
 import { useEffect, useRef, useState } from "react";
 import { api, asApiError, del, post, seg, useApi } from "../api/client";
 import type { List } from "../api/types";
-import { Empty, ErrorBox, Loading, Note, PageHead, useToast } from "../components/ui";
+import { Empty, ErrorBox, Loading, Note, PageHead, Panel, useToast } from "../components/ui";
 import { useI18n } from "../i18n";
 import { go, href } from "../router";
 import type { RunItem } from "../runStatus";
@@ -248,52 +248,53 @@ export function DrivePage({ runId }: { runId?: string }) {
       />
 
       {!runId && (
-        <section className="card launch-card" style={{ maxWidth: 720 }}>
-          <h3>{t("drive.pick.title")}</h3>
-          <p className="small muted">{t("drive.pick.text")}</p>
-          <ErrorBox error={runs.error} onRetry={runs.reload} />
-          {!runs.data && !runs.error && <Loading rows={3} />}
-          {runs.data && drivableRuns.length === 0 && (
-            <Empty
-              title={t("drive.pick.empty")}
-              action={
-                <a className="btn" href={href({ page: "runs" })}>
-                  {t("nav.menu.runs")}
-                </a>
-              }
-            >
-              <p>{t("drive.no_run")}</p>
-            </Empty>
-          )}
-          {drivableRuns.length > 0 && (
-            <>
-              <div className="launch-runs" role="radiogroup" aria-label={t("drive.pick.title")}>
-                {drivableRuns.map((run) => (
-                  <button
-                    key={run.run_id}
-                    type="button"
-                    role="radio"
-                    aria-checked={chosenRun === run.run_id}
-                    className={chosenRun === run.run_id ? "active" : undefined}
-                    onClick={() => setPickRun(run.run_id)}
-                    onDoubleClick={() => go({ page: "drive", runId: run.run_id })}
-                  >
-                    <b className="id ellipsis">{run.run_id}</b>
-                    <span className="small muted ellipsis">
-                      {run.scene_id} · {run.split_id} · {run.approach.approach_id} ({run.level})
-                    </span>
+        <Panel title={t("drive.pick.title")}>
+          <div className="stack" style={{ gap: 14, maxWidth: 760 }}>
+            <p className="small muted">{t("drive.pick.text")}</p>
+            <ErrorBox error={runs.error} onRetry={runs.reload} />
+            {!runs.data && !runs.error && <Loading rows={3} />}
+            {runs.data && drivableRuns.length === 0 && (
+              <Empty
+                title={t("drive.pick.empty")}
+                action={
+                  <a className="btn" href={href({ page: "runs" })}>
+                    {t("nav.menu.runs")}
+                  </a>
+                }
+              >
+                <p>{t("drive.no_run")}</p>
+              </Empty>
+            )}
+            {drivableRuns.length > 0 && (
+              <>
+                <div className="launch-runs" role="radiogroup" aria-label={t("drive.pick.title")}>
+                  {drivableRuns.map((run) => (
+                    <button
+                      key={run.run_id}
+                      type="button"
+                      role="radio"
+                      aria-checked={chosenRun === run.run_id}
+                      className={chosenRun === run.run_id ? "active" : undefined}
+                      onClick={() => setPickRun(run.run_id)}
+                      onDoubleClick={() => go({ page: "drive", runId: run.run_id })}
+                    >
+                      <b className="id ellipsis">{run.run_id}</b>
+                      <span className="small muted ellipsis">
+                        {run.scene_id} · {run.split_id} · {run.approach.approach_id} ({run.level})
+                      </span>
+                    </button>
+                  ))}
+                </div>
+                <div className="row">
+                  <button className="btn primary" disabled={!chosenRun} onClick={() => go({ page: "drive", runId: chosenRun })}>
+                    <Car size={17} />
+                    {t("drive.pick.open")}
                   </button>
-                ))}
-              </div>
-              <div className="row">
-                <button className="btn primary" disabled={!chosenRun} onClick={() => go({ page: "drive", runId: chosenRun })}>
-                  <Car size={17} />
-                  {t("drive.pick.open")}
-                </button>
-              </div>
-            </>
-          )}
-        </section>
+                </div>
+              </>
+            )}
+          </div>
+        </Panel>
       )}
       {otherRun && <Note kind="warn">{t("drive.other_run", { run: status?.run_id ?? "" })}</Note>}
 

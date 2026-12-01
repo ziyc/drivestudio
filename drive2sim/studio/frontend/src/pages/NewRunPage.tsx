@@ -508,8 +508,8 @@ export function NewRunPage({
 
         <aside className="sticky launch-summary">
           <Panel title={t("new.section.launch")}>
-            <div className="launch-summary-body stack" style={{ gap: 18 }}>
-              <dl className="facts" style={{ flexDirection: "column", gap: 10 }}>
+            <div className="launch-summary-body stack" style={{ gap: 16 }}>
+              <dl className="facts">
                 <div>
                   <dt>{t("new.field.scene")}</dt>
                   <dd>{sceneId || "–"}</dd>
@@ -528,20 +528,25 @@ export function NewRunPage({
                     <dd>{activePreset === null ? t("new.preset.custom") : activePreset || t("new.field.no_preset")}</dd>
                   </div>
                 )}
-                {check && Object.keys(check.options).length > 0 && (
-                  <div>
-                    <dt>{t("new.options.title")}</dt>
-                    <dd className="small">
-                      {Object.entries(check.options).map(([k, v]) => (
-                        <div key={k}>
-                          {optionLabel(k)}: <b>{choiceLabel(k, v)}</b>
-                        </div>
-                      ))}
-                    </dd>
-                  </div>
-                )}
               </dl>
-              <Panel title={t("new.plan.title")} sub={check ? t("new.plan.summary", { stages: check.stages.length, cached }) : undefined}>
+              {check && Object.keys(check.options).length > 0 && (
+                <div className="launch-summary-section">
+                  <h3>{t("new.options.title")}</h3>
+                  <dl className="facts" style={{ marginTop: 10 }}>
+                    {Object.entries(check.options).map(([k, v]) => (
+                      <div key={k}>
+                        <dt>{optionLabel(k)}</dt>
+                        <dd>{choiceLabel(k, v)}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                </div>
+              )}
+              <div className="launch-summary-section">
+                <div className="row" style={{ justifyContent: "space-between", marginBottom: 10 }}>
+                  <h3>{t("new.plan.title")}</h3>
+                  {check && <span className="small muted">{t("new.plan.summary", { stages: check.stages.length, cached })}</span>}
+                </div>
                 {checking && !check && <Skeleton height={58} />}
                 <ErrorBox error={checkError} />
                 {check && (
@@ -563,8 +568,8 @@ export function NewRunPage({
                     ))}
                   </div>
                 )}
-                {!check && !checking && !checkError && <p className="muted">{t("new.plan.waiting")}</p>}
-              </Panel>
+                {!check && !checking && !checkError && <p className="small muted">{t("new.plan.waiting")}</p>}
+              </div>
             </div>
             <div className="launch-summary-foot stack" style={{ gap: 10 }}>
               {cached > 0 && (

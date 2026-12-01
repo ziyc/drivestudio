@@ -6,7 +6,7 @@ import { CheckCircle2, CircleDashed, Download, ExternalLink, PackageCheck, Squar
 import { useEffect, useState } from "react";
 import { ApiError, api, asApiError, post, seg } from "../api/client";
 import { clock } from "../components/JobProgress";
-import { Confirm, ErrorBox, Loading, PageHead } from "../components/ui";
+import { Confirm, ErrorBox, Loading, PageHead, Panel } from "../components/ui";
 import { useI18n } from "../i18n";
 
 interface QueueItem {
@@ -180,8 +180,7 @@ export function LibrariesPage() {
       </nav>
       <div className="settings-content stack">
       {catalog.groups.filter((group) => groupFilter === null || group === groupFilter).map((group) => (
-        <section key={group} className="stack" style={{ gap: 10 }}>
-          <h3>{group}</h3>
+        <Panel key={group} title={group} flush>
           <div className="library-list">
             {catalog.items
               .filter((item) => item.group === group)
@@ -224,7 +223,7 @@ export function LibrariesPage() {
                 );
               })}
           </div>
-        </section>
+        </Panel>
       ))}
       </div></div>
       {pendingInstall && <Confirm

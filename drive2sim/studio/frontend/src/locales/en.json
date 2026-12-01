@@ -158,6 +158,8 @@
   "upload.stopping": "Stopping…",
   "upload.paused": "Stopped at {sent} / {total}; press Resume to continue from what is already there",
   "upload.failed": "Upload failed; press Resume to retry from what is already there",
+  "drive_source.title": "Get data from Google Drive",
+  "drive_source.help": "Connect Google Drive through a Colab session to select a folder and download data to the machine running Studio.",
   "drive.title": "Drive in CARLA",
   "drive.help": "The car uses CARLA physics on a map built along the run's drive. Left: the Gaussian render from the camera on the car; right: CARLA's own 3D world seen from behind the car. The further you leave the original path, the blurrier or emptier the Gaussian view, as there is no data there.",
   "drive.session": "Colab session",

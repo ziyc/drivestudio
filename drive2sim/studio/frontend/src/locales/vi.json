@@ -158,6 +158,8 @@
   "upload.stopping": "Đang dừng…",
   "upload.paused": "Đã dừng ở {sent} / {total}; bấm Tải tiếp để đi tiếp từ chỗ đã có",
   "upload.failed": "Tải lỗi; bấm Tải tiếp để thử lại từ chỗ đã có",
+  "drive_source.title": "Lấy dữ liệu từ Google Drive",
+  "drive_source.help": "Kết nối Google Drive qua một phiên Colab để chọn thư mục và tải dữ liệu về máy chạy Studio.",
   "drive.title": "Lái thử trong CARLA",
   "drive.help": "Xe có vật lý của CARLA, chạy trên bản đồ dựng theo đoạn đường của run. Bên trái là ảnh Gaussian từ camera gắn trên xe, bên phải là thế giới 3D của chính CARLA nhìn từ sau xe. Lái càng xa đường gốc thì ảnh Gaussian càng nhoè hoặc trống vì chỗ đó không có dữ liệu.",
   "drive.session": "Phiên Colab",

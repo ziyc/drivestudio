@@ -67,23 +67,25 @@ export function RunsPage({ sceneId = "", status = "all" }: { sceneId?: string; s
           </a>
         }
       />
-      <div className="row wrap" style={{ gap: 12 }}>
+      <div className="runs-filters">
         <Segmented<Filter>
           label={t("runs.filter.status")}
           value={filter}
           onChange={(value) => go({ page: "runs", sceneId: sceneId || undefined, status: value === "all" ? undefined : value })}
           options={STATUSES.filter((s) => !REMOTE_ONLY.has(s) || counts[s] > 0 || s === filter).map((s) => ({ value: s, label: `${s === "all" ? t("runs.filter.all") : t(`common.status.${s}`)} ${counts[s]}` }))}
         />
-        <select value={sceneId} onChange={(e) => go({ page: "runs", sceneId: e.target.value || undefined, status: filter === "all" ? undefined : filter })} aria-label={t("runs.table.scene")}>
-          <option value="">{t("runs.filter.all_scenes")}</option>
-          {(scenes.data?.items ?? []).map((m) => (
-            <option key={m.scene_id}>{m.scene_id}</option>
-          ))}
-        </select>
-        <label className="row grow" style={{ position: "relative", minWidth: 252, maxWidth: 452 }}>
-          <Search size={18} style={{ position: "absolute", left: 11 }} className="faint" />
-          <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t("runs.filter.search")} style={{ paddingLeft: 35, width: "100%" }} />
-        </label>
+        <div className="row wrap" style={{ gap: 10 }}>
+          <select value={sceneId} onChange={(e) => go({ page: "runs", sceneId: e.target.value || undefined, status: filter === "all" ? undefined : filter })} aria-label={t("runs.table.scene")}>
+            <option value="">{t("runs.filter.all_scenes")}</option>
+            {(scenes.data?.items ?? []).map((m) => (
+              <option key={m.scene_id}>{m.scene_id}</option>
+            ))}
+          </select>
+          <label className="row grow" style={{ position: "relative", minWidth: 240, maxWidth: 420 }}>
+            <Search size={16} style={{ position: "absolute", left: 11 }} className="faint" />
+            <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t("runs.filter.search")} style={{ paddingLeft: 34, width: "100%" }} />
+          </label>
+        </div>
       </div>
       <ErrorBox error={runs.error} />
       <div className={selected ? "selection-layout" : undefined}>
@@ -118,9 +120,9 @@ export function RunsPage({ sceneId = "", status = "all" }: { sceneId?: string; s
                   <th>{t("runs.table.run")}</th>
                   <th>{t("runs.table.scene")}</th>
                   <th>{t("runs.table.split")}</th>
-                  <th>{t("runs.table.options")}</th>
-                  <th style={{ minWidth: 188 }}>{t("runs.table.status")}</th>
-                  <th className="num">{t("runs.table.created")}</th>
+                  {!selected && <th>{t("runs.table.options")}</th>}
+                  <th>{t("runs.table.status")}</th>
+                  {!selected && <th className="num">{t("runs.table.created")}</th>}
                   <th />
                 </tr>
               </thead>
@@ -131,21 +133,22 @@ export function RunsPage({ sceneId = "", status = "all" }: { sceneId?: string; s
                   return (
                     <tr key={run.run_id} className="link-row" aria-selected={selected?.run_id === run.run_id} onClick={() => toggleSelected(run.run_id)}>
                       <td>
-                        <a className="run-name" href={href({ page: "run", runId: run.run_id })} onClick={(e) => e.stopPropagation()}>
-                          {nameOf(run)}
-                        </a>
-                        <span className="run-id">{run.run_id}</span>
-                        <div className="small faint row" style={{ gap: 6 }}>
-                          {run.approach.approach_id}
-                          {run.approach.quick && <Zap size={15} aria-label={t("run.quick")} className="warn-ink" />}
-                          {run.executor !== "local" && <Cloud size={15} aria-label={run.executor === "kaggle" ? "Kaggle" : "Colab"} />}
+                        <div className="row" style={{ gap: 6 }}>
+                          <a className="run-name" href={href({ page: "run", runId: run.run_id })} onClick={(e) => e.stopPropagation()}>
+                            {nameOf(run)}
+                          </a>
+                          {run.approach.quick && <Zap size={14} aria-label={t("run.quick")} className="warn-ink" />}
+                          {run.executor !== "local" && <Cloud size={14} className="faint" aria-label={run.executor === "kaggle" ? "Kaggle" : "Colab"} />}
                         </div>
+                        <span className="run-id">{run.run_id}</span>
                       </td>
-                      <td className="ellipsis" style={{ maxWidth: 276 }}>{run.scene_id}</td>
-                      <td>{run.split_id}</td>
-                      <td className="small muted" style={{ maxWidth: 327 }}>
-                        <ConfigText approachId={run.approach.approach_id} options={run.approach.options ?? {}} preset={run.approach.preset} params={run.train_params} compact />
-                      </td>
+                      <td className="ellipsis" style={{ maxWidth: 240 }}>{run.scene_id}</td>
+                      <td className="nowrap">{run.split_id}</td>
+                      {!selected && (
+                        <td className="small muted" style={{ maxWidth: 320 }}>
+                          <ConfigText approachId={run.approach.approach_id} options={run.approach.options ?? {}} preset={run.approach.preset} params={run.train_params} compact />
+                        </td>
+                      )}
                       <td>
                         <Status value={run.shown} />
                         {run.status === "running" && (
@@ -154,10 +157,10 @@ export function RunsPage({ sceneId = "", status = "all" }: { sceneId?: string; s
                           </div>
                         )}
                       </td>
-                      <td className="num muted nowrap">{ago(run.created_utc ?? null, locale)}</td>
+                      {!selected && <td className="num muted nowrap">{ago(run.created_utc ?? null, locale)}</td>}
                       <td className="actions" onClick={(e) => e.stopPropagation()}>
                         <span className="row-actions row" style={{ gap: 2, justifyContent: "flex-end" }}>
-                          <button className="btn sm ghost" aria-label={`${t("workspace.details")}: ${run.run_id}`} onClick={() => toggleSelected(run.run_id)}>{t("workspace.details")}</button>
+                          {!selected && <button className="btn sm ghost" aria-label={`${t("workspace.details")}: ${run.run_id}`} onClick={() => toggleSelected(run.run_id)}>{t("workspace.details")}</button>}
                           {(run.status === "running" || run.status === "pending") && run.executor === "local" && (
                             <button className="btn sm ghost icon" title={t("run.action.cancel")} aria-label={t("run.action.cancel")} onClick={() => act(t("run.toast.cancel_requested"), `/api/runs/${seg(run.run_id)}/cancel`)}>
                               <Square size={16} />
