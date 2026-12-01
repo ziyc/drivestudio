@@ -73,6 +73,12 @@ def register(
                 metavar="STAGE",
                 help="chạy lại stage dù lần trước đã xong, ví dụ eval.standard (lặp được)",
             )
+            parser.add_argument(
+                "--pytest",
+                action="store_true",
+                help="sau run, chạy toàn bộ pytest trên GPU của phiên (như make test-gpu); log ở "
+                "d2s/pytest_gpu.log của run, tải bằng d2s kaggle pull --light",
+            )
         parser.set_defaults(handler=handler)
     ingest_parser = actions.add_parser(
         "ingest", parents=[common], help="ingest một cảnh trên Kaggle từ dữ liệu gốc trên Kaggle"
@@ -111,7 +117,8 @@ def push(args: argparse.Namespace) -> int:
     """Đẩy một run, hoặc hai run chung một notebook, lên Kaggle.
 
     Args:
-        args: Tham số dòng lệnh, có ``run_ids``, ``branch``, ``accelerator``, ``rerun``.
+        args: Tham số dòng lệnh, có ``run_ids``, ``branch``, ``accelerator``, ``rerun``,
+            ``pytest``.
 
     Returns:
         Mã thoát ``0``.
@@ -123,6 +130,7 @@ def push(args: argparse.Namespace) -> int:
         branch=args.branch,
         accelerator=args.accelerator,
         rerun=args.rerun,
+        pytest=args.pytest,
     )
     for run_id, state in zip(args.run_ids, states):
         emit(

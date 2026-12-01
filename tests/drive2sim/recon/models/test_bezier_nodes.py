@@ -63,8 +63,15 @@ def cpu_degree_zero_sh(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(bezier, "spherical_harmonics", spherical_harmonics_cpu)
 
 
-def make_bezier(frame_infos: list, num_pts: list = None) -> "BezierNodes":
-    """Dựng node từ một danh sách ``frame_info`` (mỗi phần tử là một vật) và số điểm mỗi vật."""
+def make_bezier(
+    frame_infos: list, num_pts: list = None, sh_degree: Optional[int] = None
+) -> "BezierNodes":
+    """Dựng node từ một danh sách ``frame_info`` (mỗi phần tử là một vật) và số điểm mỗi vật.
+
+    ``sh_degree`` ghi đè bậc SH của config streetgs (3). Test gọi ``get_gaussians`` đặt 0 để màu
+    đi nhánh sigmoid: nhánh SH gọi kernel CUDA của gsplat, không chạy được trên tensor CPU
+    (lỗi ``DeviceType::CUDA INTERNAL ASSERT`` ở ``make test-gpu``).
+    """
     cfg = OmegaConf.create(load_config("drive2sim/configs/methods/streetgs.yaml"))
     model_cfg = cfg.model.RigidNodes
     model_cfg.ctrl = OmegaConf.merge(cfg.trainer.gaussian_ctrl_general_cfg, model_cfg.ctrl)
@@ -75,6 +82,8 @@ def make_bezier(frame_infos: list, num_pts: list = None) -> "BezierNodes":
         "opacity_init": 0.01,
         "fit_rounds": 100,
     }
+    if sh_degree is not None:
+        model_cfg.ctrl.sh_degree = sh_degree
     model = BezierNodes(
         **model_cfg,
         class_name="BezierNodes",
@@ -141,7 +150,7 @@ def test_short_or_sparse_instances_are_skipped() -> None:
 @pytest.mark.usefixtures("cpu_degree_zero_sh")
 def test_hidden_outside_exist_range_visible_in_gap() -> None:
     info = [False, False, True, True, True, False, False, True, True, False]
-    model = make_bezier([info])
+    model = make_bezier([info], sh_degree=0)
     for frame, expected_valid in [(0, False), (5, True), (9, False)]:
         _, _, valid = model.means_at(float(TIMESTAMPS[frame]))
         assert valid.all() == expected_valid
@@ -233,7 +242,7 @@ def test_state_dict_round_trip_with_different_sizes() -> None:
 
 @pytest.mark.usefixtures("cpu_degree_zero_sh")
 def test_icc_loss_zero_for_constant_offset_norm() -> None:
-    model = make_bezier([all_frames()])
+    model = make_bezier([all_frames()], sh_degree=0)
     with torch.no_grad():
         model._control_points.copy_(model._control_points[:, :1].expand(-1, 4, -1))
     model.set_cur_frame(4)
@@ -243,7 +252,7 @@ def test_icc_loss_zero_for_constant_offset_norm() -> None:
 
 @pytest.mark.usefixtures("cpu_degree_zero_sh")
 def test_icc_loss_positive_when_offset_norm_changes_and_zero_without_valid() -> None:
-    model = make_bezier([[False] * 6 + [True] * 4])
+    model = make_bezier([[False] * 6 + [True] * 4], sh_degree=0)
     model.set_cur_frame(8)
     model.get_gaussians(fake_camera())
     assert model.icc_loss() >= 0
@@ -259,3 +268,46 @@ def test_no_valid_instances_leaves_empty_node() -> None:
     means, offsets, valid = model.means_at(0.5)
     assert means.shape == offsets.shape == (0, 3) and valid.shape == (0,)
     assert model.icc_loss() == 0
+
+
+def _numpy_state(model: "BezierNodes") -> dict:
+    return {key: value.detach().cpu().numpy() for key, value in model.state_dict().items()}
+
+
+def test_state_dict_carries_box_centres_and_timestamps() -> None:
+    skipped = [False] * (NUM_FRAMES - 1) + [True]  # vật 1 bị bỏ: chỉ có 1 khung có box
+    model = make_bezier([all_frames(), skipped, all_frames()])
+    state = model.state_dict()
+    assert torch.equal(state["normalized_timestamps"], TIMESTAMPS)
+    poses = [model.instances_for_test[i]["poses"] for i in (0, 2)]
+    expected = torch.stack([p[:, :3, 3] for p in poses], dim=1)  # [F, I, 3], chỉ vật được giữ
+    assert torch.allclose(state["instances_trans"], expected)
+    fresh = BezierNodes(class_name="BezierNodes", ctrl=model.ctrl_cfg, device=torch.device("cpu"))
+    fresh.load_state_dict(model.state_dict())
+    fresh.set_cur_frame(3)  # không cần register_normalized_timestamps: đã nạp từ state
+    assert fresh.cur_time == pytest.approx(float(TIMESTAMPS[3]))
+    assert torch.equal(fresh.instances_trans, expected)
+
+
+def test_load_state_dict_from_checkpoint_without_new_keys() -> None:
+    model = make_bezier([all_frames()])
+    state = model.state_dict()
+    del state["normalized_timestamps"], state["instances_trans"]
+    fresh = BezierNodes(class_name="BezierNodes", ctrl=model.ctrl_cfg, device=torch.device("cpu"))
+    fresh.load_state_dict(state)
+    assert torch.equal(fresh.means_at(0.5)[0], model.means_at(0.5)[0])
+
+
+def test_numpy_export_helper_matches_node_positions() -> None:
+    from drive2sim.recon.tools import bezier_export
+
+    model = make_bezier([all_frames(), [False] * 3 + [True] * 7])
+    state = _numpy_state(model)
+    for frame in (0, 2, 5, 9):
+        time = float(TIMESTAMPS[frame])
+        means, _, valid = model.means_at(time)
+        np_means, np_valid = bezier_export.means_at(state, time)
+        assert torch.allclose(torch.from_numpy(np_means).float(), means.detach(), atol=1e-4)
+        assert (torch.from_numpy(np_valid) == valid).all()
+    report = bezier_export.trajectory_check(state)
+    assert report[0]["heading_cos_min"] > 0.99  # vừa khởi tạo: bám đúng hướng box
