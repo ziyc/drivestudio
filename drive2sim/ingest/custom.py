@@ -31,6 +31,7 @@ from drive2sim.engine.workdir import Workdir
 from drive2sim.ingest.drivestudio import IngestError, default_scene_id
 from drive2sim.ingest.images import IMAGE_SUFFIXES
 from drive2sim.ingest.manifest import build_manifest
+from drive2sim.ingest.probe import ProbeReport, probe_folder
 from drive2sim.ingest.readers.boxes import (
     Box3D,
     is_canonical_instances_dir,
@@ -750,4 +751,158 @@ def ingest_canonical(
         if stage_dir.exists():
             shutil.rmtree(stage_dir)
         raise
+    return scene_dir
+
+
+def unresolved_ambiguities(
+    probe: ProbeReport, options: Optional[CustomOptions] = None
+) -> list[dict[str, object]]:
+    """Trả các điểm mơ hồ trong ``probe`` mà ``options`` của người dùng chưa xác nhận."""
+    opts = options or CustomOptions()
+    provided = {
+        "extrinsics_direction": opts.extrinsics_direction,
+        "coordinate_convention": opts.coordinate_convention,
+        "camera_model": opts.camera_model,
+    }
+    return [amb.to_dict() for amb in probe.ambiguities if not provided.get(amb.field)]
+
+
+def ingest_custom(
+    raw_dir: Path,
+    workdir: Workdir,
+    sequence: Optional[str] = None,
+    *,
+    scene_id: Optional[str] = None,
+    options: Optional[CustomOptions] = None,
+    probe: Optional[ProbeReport] = None,
+    copy_files: bool = False,
+) -> Path:
+    """Ingest tự động một thư mục dữ liệu lạ dựa trên ``probe_folder`` và ``CustomOptions``.
+
+    Tự chọn đường chuyển đổi phù hợp:
+    - ``spec_path`` tường minh hoặc ``scene_spec.json`` → ``convert_from_spec``
+    - ``colmap`` → ``ingest_colmap``
+    - ``nerfstudio`` → ``ingest_nerfstudio``
+    - ``canonical`` → ``ingest_canonical``
+    - ``unstructured`` → dựng ``CameraInput`` + ``FrameInput`` từ nhóm file đã phân loại và gọi
+      ``write_custom_scene``.
+
+    Raises:
+        IngestError: Nếu thiếu dữ liệu tối thiểu, còn điểm mơ hồ chưa xác nhận, hoặc ghi lỗi.
+    """
+    opts = options or CustomOptions()
+    seq_name = sequence or raw_dir.name
+    target_id = scene_id or default_scene_id(DATASET, seq_name)
+
+    if opts.spec_path is not None:
+        scene_dir, _, _ = convert_from_spec(
+            opts.spec_path,
+            workdir.root,
+            scene_id_override=target_id,
+            copy_files=copy_files,
+            options=opts,
+        )
+        return scene_dir
+
+    report = probe if probe is not None else probe_folder(raw_dir)
+    if report.status == "insufficient":
+        detail = "; ".join(report.missing or report.errors or ["không đủ dữ liệu tối thiểu"])
+        raise IngestError(f"không thể ingest {raw_dir}: {detail}")
+
+    if report.kind == "scene_spec" and report.spec_path is not None:
+        scene_dir, _, _ = convert_from_spec(
+            report.spec_path,
+            workdir.root,
+            scene_id_override=target_id,
+            copy_files=copy_files,
+            options=opts,
+        )
+        return scene_dir
+    if report.kind == "colmap":
+        return ingest_colmap(raw_dir, workdir, seq_name, scene_id=scene_id, copy_files=copy_files)
+    if report.kind == "nerfstudio":
+        return ingest_nerfstudio(
+            raw_dir, workdir, seq_name, scene_id=target_id, copy_files=copy_files
+        )
+    if report.kind == "canonical":
+        return ingest_canonical(
+            raw_dir, workdir, seq_name, scene_id=target_id, copy_files=copy_files
+        )
+
+    pending = unresolved_ambiguities(report, opts)
+    if pending:
+        desc = "; ".join(f"{item['field']} ({'/'.join(item['choices'])})" for item in pending)  # type: ignore[arg-type]
+        raise IngestError(f"cần xác nhận quy ước trước khi convert: {desc}")
+
+    if not report.matched_cameras or report.poses is None or report.num_frames < 1:
+        raise IngestError(f"không gom đủ camera và pose từ {raw_dir}")
+
+    cameras: list[CameraInput] = []
+    for idx, matched in enumerate(report.matched_cameras):
+        direction = opts.extrinsics_direction or matched.extrinsics.direction
+        convention = opts.coordinate_convention or matched.extrinsics.convention
+        cam_to_ego = convert_extrinsics(
+            matched.extrinsics.matrix, direction=direction, convention=convention
+        )
+        model = opts.camera_model or matched.intrinsics.model
+        intr_vals = matched.intrinsics.values
+        if model == "opencv_fisheye" and isinstance(intr_vals, list) and len(intr_vals) == 9:
+            intr_vals = intr_vals[:8]
+        elif model == "opencv_pinhole" and isinstance(intr_vals, list) and len(intr_vals) == 8:
+            intr_vals = [*intr_vals, 0.0]
+        cameras.append(
+            CameraInput(
+                camera_id=_sanitize_camera_id(matched.camera_id, idx),
+                model=model,
+                intrinsics=intr_vals,
+                camera_to_ego=cam_to_ego,
+                max_angle=matched.intrinsics.max_angle,
+                ego_mask=matched.ego_mask,
+            )
+        )
+
+    timestamps = report.timestamps_us
+    if not timestamps or len(timestamps) < report.num_frames:
+        timestamps = [1_000_000 + i * 100_000 for i in range(report.num_frames)]
+
+    ego_poses = report.poses.poses[: report.num_frames]
+    frames = [
+        FrameInput(
+            timestamp_us=timestamps[frame_idx],
+            ego_to_world=ego_poses[frame_idx],
+            images=[m.image_files[frame_idx] for m in report.matched_cameras],
+            lidar_bin=report.lidar_files[frame_idx] if report.lidar_files else None,
+        )
+        for frame_idx in range(report.num_frames)
+    ]
+
+    boxes: Optional[list[Box3D]] = None
+    instances_dir: Optional[Path] = None
+    if report.boxes_source is not None:
+        if report.boxes_kind == "canonical":
+            instances_dir = report.boxes_source
+        elif report.boxes_kind == "kitti":
+            boxes = read_kitti_labels(
+                report.boxes_source,
+                report.num_frames,
+                ego_poses,
+                [[float(v) for v in row] for row in cameras[0].camera_to_ego],
+            )
+        elif report.boxes_kind == "json":
+            boxes = read_generic_boxes_json(report.boxes_source, ego_poses)
+
+    scene_dir = workdir.scene_dir(target_id)
+    write_custom_scene(
+        scene_dir,
+        scene_id=target_id,
+        sequence_id=seq_name,
+        cameras=cameras,
+        frames=frames,
+        dataset=DATASET,
+        converter=CONVERTER,
+        normalize_pose_to_frame0=True,
+        copy_files=copy_files,
+        boxes=boxes,
+        instances_dir=instances_dir,
+    )
     return scene_dir
