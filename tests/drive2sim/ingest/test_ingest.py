@@ -74,7 +74,9 @@ def make_processed_scene(scene_dir: Path, frames: int = 3, cameras: int = 6) -> 
         for i in range(cameras):
             write_jpeg(scene_dir / "images" / f"{t:03d}_{i}.jpg", 1600, 900)
             (scene_dir / "extrinsics").mkdir(parents=True, exist_ok=True)
-            (scene_dir / "extrinsics" / f"{t:03d}_{i}.txt").write_text("1 0 0 0")
+            (scene_dir / "extrinsics" / f"{t:03d}_{i}.txt").write_text(
+                "1 0 0 0\n0 1 0 0\n0 0 1 0\n0 0 0 1\n"
+            )
         (scene_dir / "lidar").mkdir(parents=True, exist_ok=True)
         (scene_dir / "lidar" / f"{t:03d}.bin").write_bytes(b"\0" * 16)
     for i in range(cameras):
