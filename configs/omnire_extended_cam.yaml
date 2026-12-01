@@ -253,6 +253,8 @@ model:
         weight_decay: 1.0e-6
   CamPose:
     type: models.modules.CameraOptModule
+    params:
+      interp_test: False # whether to use the mean pose deltas of the neighboring frames for test images
     optim:
       all:
         lr: 1.0e-5

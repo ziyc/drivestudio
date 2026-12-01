@@ -270,11 +270,14 @@ class CameraOptModule(torch.nn.Module):
         self,
         class_name: str,
         n: int,
+        interp_test: bool = False,
         device: torch.device = torch.device("cuda"),
     ):
         super().__init__()
         self.class_prefix = class_name + "#"
         self.device = device
+        self.interp_test = interp_test
+        self.in_test_set = False
         # Delta positions (3D) + Delta rotations (6D)
         self.embeds = torch.nn.Embedding(n, 9)
         # Identity rotation in 6D representation
@@ -288,12 +291,13 @@ class CameraOptModule(torch.nn.Module):
     def random_init(self, std: float):
         torch.nn.init.normal_(self.embeds.weight, std=std)
 
-    def forward(self, camtoworlds: Tensor, embed_ids: Tensor) -> Tensor:
+    def forward(self, camtoworlds: Tensor, embed_ids: Tensor, num_cams: int = 1) -> Tensor:
         """Adjust camera pose based on deltas.
 
         Args:
             camtoworlds: (..., 4, 4)
             embed_ids: (...,)
+            num_cams: number of cameras, used to find the neighboring frames
 
         Returns:
             updated camtoworlds: (..., 4, 4)
@@ -301,6 +305,12 @@ class CameraOptModule(torch.nn.Module):
         assert camtoworlds.shape[:-2] == embed_ids.shape
         batch_shape = camtoworlds.shape[:-2]
         pose_deltas = self.embeds(embed_ids)  # (..., 9)
+        if self.interp_test and self.in_test_set:
+            # test images are not optimized, average the deltas of the neighboring frames
+            prev_ids = embed_ids - num_cams
+            next_ids = embed_ids + num_cams
+            next_ids = torch.where(next_ids < self.embeds.num_embeddings, next_ids, prev_ids)
+            pose_deltas = (self.embeds(prev_ids) + self.embeds(next_ids)) / 2
         dx, drot = pose_deltas[..., :3], pose_deltas[..., 3:]
         rot = rotation_6d_to_matrix(
             drot + self.identity.expand(*batch_shape, -1)
