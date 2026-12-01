@@ -288,3 +288,88 @@ def test_probe_natural_sort_shared_images_and_mid_frame_corruption(tmp_path: Pat
     assert rep_shared.status == "ready"
     assert rep_shared.cameras == ["cam_front", "cam_rear"]
     assert rep_shared.num_frames == 4
+
+
+def test_probe_aligns_dropped_lidar_frame_and_writer_rejects_corrupt_image(
+    tmp_path: Path,
+) -> None:
+    # 1. Rớt khung LiDAR 002 -> tự đồng bộ theo chỉ số, giữ đúng 000, 001, 003, 004 (không lệch!)
+    raw = tmp_path / "dropped_lidar"
+    (raw / "front").mkdir(parents=True)
+    (raw / "lidar").mkdir(parents=True)
+    (raw / "ego_pose").mkdir(parents=True)
+    for f in range(5):
+        (raw / "front" / f"{f:03d}.png").write_bytes(_png(64, 48))
+        (raw / "ego_pose" / f"{f:03d}.txt").write_text(
+            f"1 0 0 {float(f)}\n0 1 0 0\n0 0 1 0\n0 0 0 1\n", encoding="utf-8"
+        )
+        if f != 2:
+            buf = b"".join(struct.pack("<4f", 0.0, 0.0, 5.0 + f, 0.5) for _ in range(5))
+            (raw / "lidar" / f"{f:03d}.bin").write_bytes(buf)
+    (raw / "calib.json").write_text(
+        json.dumps(
+            {
+                "front": {
+                    "model": "ideal_pinhole",
+                    "fx": 40,
+                    "fy": 40,
+                    "cx": 32,
+                    "cy": 24,
+                    "convention": "opencv",
+                    "camera_to_ego": identity_se3(),
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    rep = probe_folder(raw)
+    assert rep.status == "ready"
+    assert rep.num_frames == 4
+    assert [p.stem for p in rep.matched_cameras[0].image_files] == ["000", "001", "003", "004"]
+    assert [p.stem for p in rep.lidar_files] == ["000", "001", "003", "004"]
+    assert any("đồng bộ" in n for n in rep.notes)
+
+    # 2. Nếu ảnh cuối bị hỏng trước lúc ghi, write_custom_scene phải chặn tuyệt đối 100%
+    (raw / "front" / "004.png").write_bytes(b"corrupt")
+    with pytest.raises(ValueError, match="ảnh bị hỏng"):
+        ingest_custom(raw, Workdir(tmp_path / "work"), "dropped", probe=rep)
+
+
+def test_probe_aligns_nearest_neighbor_unix_timestamps(tmp_path: Path) -> None:
+    raw = tmp_path / "ts_sync"
+    (raw / "front").mkdir(parents=True)
+    (raw / "lidar").mkdir(parents=True)
+    base_ms = 1_700_000_000_000
+    for f in range(5):
+        (raw / "front" / f"{base_ms + f * 100}.png").write_bytes(_png(64, 48))
+        # LiDAR lệch +10ms và rớt khung f=2
+        if f != 2:
+            buf = b"".join(struct.pack("<4f", 0.0, 0.0, 6.0 + f, 0.5) for _ in range(5))
+            (raw / "lidar" / f"{base_ms + f * 100 + 10}.bin").write_bytes(buf)
+    (raw / "calib.json").write_text(
+        json.dumps(
+            {
+                "front": {
+                    "model": "ideal_pinhole",
+                    "fx": 40,
+                    "fy": 40,
+                    "cx": 32,
+                    "cy": 24,
+                    "convention": "opencv",
+                    "camera_to_ego": identity_se3(),
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    (raw / "ego_traj.txt").write_text(
+        "".join(f"{(base_ms + f * 100) / 1000.0:.3f} {float(f)} 0 0 0 0 0 1\n" for f in range(5)),
+        encoding="utf-8",
+    )
+
+    rep = probe_folder(raw)
+    assert rep.status == "ready"
+    assert rep.num_frames == 4
+    assert [p.stem for p in rep.lidar_files] == [str(base_ms + f * 100 + 10) for f in (0, 1, 3, 4)]
+    assert any("mốc thời gian gần nhất" in n for n in rep.notes)

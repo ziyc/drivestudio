@@ -29,7 +29,7 @@ from drive2sim.core import files
 from drive2sim.core.schema import Manifest, ValidationReport
 from drive2sim.engine.workdir import Workdir
 from drive2sim.ingest.drivestudio import IngestError, default_scene_id
-from drive2sim.ingest.images import IMAGE_SUFFIXES
+from drive2sim.ingest.images import IMAGE_SUFFIXES, read_image_size
 from drive2sim.ingest.manifest import build_manifest
 from drive2sim.ingest.probe import ProbeReport, probe_folder
 from drive2sim.ingest.readers.boxes import (
@@ -309,6 +309,11 @@ def write_custom_scene(
                     raise ValueError(
                         f"khung {frame_idx}, camera {cam_idx}: ảnh phải có đuôi "
                         f"{sorted(IMAGE_SUFFIXES)}, nhận {img_path.name!r}"
+                    )
+                if read_image_size(img_path) is None:
+                    raise ValueError(
+                        f"khung {frame_idx}, camera {cam_idx}: ảnh bị hỏng hoặc không đọc được "
+                        f"header: {img_path}"
                     )
                 _place_file(
                     img_path,

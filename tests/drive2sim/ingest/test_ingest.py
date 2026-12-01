@@ -310,6 +310,11 @@ def test_default_scene_id_and_commands(tmp_path: Path) -> None:
     )
     assert default_scene_id("pandaset", "001") == "pandaset_001"
     assert default_scene_id("nuscenes", "Scene.0061") == "nuscenes_scene-0061"
+    assert (
+        default_scene_id("custom", "Du Lieu VinFast (Chieu 01)")
+        == "custom_du-lieu-vinfast-chieu-01"
+    )
+    assert default_scene_id("colmap", "colmap_stereo") == "colmap_stereo"
 
     argo = build_command(SOURCES["argoverse2"], tmp_path, "ignored", "3", 2)
     assert argo[argo.index("--dataset") + 1] == "argoverse"

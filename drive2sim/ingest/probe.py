@@ -54,6 +54,7 @@ from drive2sim.ingest.readers.pointcloud import (
 )
 from drive2sim.ingest.readers.poses import (
     ParsedPoses,
+    normalize_timestamps_to_us,
     parse_pose_directory,
     parse_pose_file,
     parse_timestamps_file,
@@ -447,6 +448,172 @@ def _verify_convention_with_lidar(
         )
         return best_dir, best_conv, False, note
     return cam_ext.direction, cam_ext.convention, False, None
+
+
+def _extract_numeric_stamp(name: str) -> Optional[float]:
+    """Trích chỉ số khung hoặc mốc thời gian dạng số cuối cùng trong tên file."""
+    matches = re.findall(r"\d+(?:\.\d+)?", name)
+    if not matches:
+        return None
+    try:
+        return float(matches[-1])
+    except ValueError:
+        return None
+
+
+def _nearest_index(sorted_values: list[int], target: int, tolerance: int) -> Optional[int]:
+    """Tìm vị trí phần tử gần ``target`` nhất trong mảng đã sắp tăng trong ngưỡng ``tolerance``."""
+    if not sorted_values:
+        return None
+    lo, hi = 0, len(sorted_values) - 1
+    while lo < hi:
+        mid = (lo + hi) // 2
+        if sorted_values[mid] < target:
+            lo = mid + 1
+        else:
+            hi = mid
+    best_idx = lo
+    best_diff = abs(sorted_values[lo] - target)
+    if lo > 0 and abs(sorted_values[lo - 1] - target) < best_diff:
+        best_idx = lo - 1
+        best_diff = abs(sorted_values[lo - 1] - target)
+    return best_idx if best_diff <= tolerance else None
+
+
+def _align_streams(
+    matched: list[MatchedCamera],
+    best_pose: ParsedPoses,
+    chosen_lidar: list[Path],
+    timestamps_us: Optional[list[int]],
+) -> tuple[list[MatchedCamera], ParsedPoses, list[Path], Optional[list[int]], Optional[str]]:
+    """Đồng bộ khung giữa các camera, LiDAR và pose khi số lượng file lệch nhau (rớt khung).
+
+    - Nếu mọi nguồn đã cùng số khung: giữ nguyên không đổi.
+    - Nếu số khung lệch nhau và tên file mang chỉ số khung / mốc thời gian: ưu tiên khớp đúng
+      theo chỉ số chung (intersection), rồi thử khớp gần nhất theo mốc thời gian (nearest-neighbor
+      trong 60% bước khung). Nhờ vậy rớt 1 khung LiDAR hoặc 1 ảnh không gây lệch dây chuyền toàn
+      bộ chuỗi phía sau.
+    """
+    counts = [len(m.image_files) for m in matched] + [len(best_pose.poses)]
+    if chosen_lidar:
+        counts.append(len(chosen_lidar))
+    if len(set(counts)) <= 1:
+        return matched, best_pose, chosen_lidar, timestamps_us, None
+
+    cam_stamps = [[_extract_numeric_stamp(p.stem) for p in m.image_files] for m in matched]
+    lidar_stamps = [_extract_numeric_stamp(p.stem) for p in chosen_lidar] if chosen_lidar else []
+    pose_stamps: Optional[list[Optional[float]]] = None
+    if best_pose.frame_keys:
+        pose_stamps = [_extract_numeric_stamp(k) for k in best_pose.frame_keys]
+    elif best_pose.timestamps_us:
+        pose_stamps = [float(t) for t in best_pose.timestamps_us]
+
+    def _all_valid(arr: list[Optional[float]]) -> bool:
+        return bool(arr) and all(v is not None for v in arr) and len(set(arr)) == len(arr)
+
+    if all(_all_valid(s) for s in cam_stamps) and (not chosen_lidar or _all_valid(lidar_stamps)):
+        # Chuẩn hoá về micro-giây (hoặc giữ nguyên chỉ số nguyên) nếu là mốc thời gian lớn
+        ref_raw = [float(v) for v in cam_stamps[0]]  # type: ignore[arg-type]
+        is_epoch = abs(ref_raw[0]) >= 1e8
+
+        def _norm(vals: list[Optional[float]]) -> list[int]:
+            nums = [float(v) for v in vals]  # type: ignore[arg-type]
+            return normalize_timestamps_to_us(nums) if is_epoch else [int(round(v)) for v in nums]
+
+        cam_keys = [_norm(s) for s in cam_stamps]
+        lidar_keys = _norm(lidar_stamps) if chosen_lidar else []
+        pose_keys = _norm(pose_stamps) if (pose_stamps and _all_valid(pose_stamps)) else None
+
+        # Tính ngưỡng dung sai: 0 nếu là chỉ số khung nhỏ, hoặc 60% bước trung vị nếu là timestamp
+        diffs = [
+            cam_keys[0][i] - cam_keys[0][i - 1]
+            for i in range(1, len(cam_keys[0]))
+            if cam_keys[0][i] > cam_keys[0][i - 1]
+        ]
+        median_step = sorted(diffs)[len(diffs) // 2] if diffs else 1
+        tolerance = max(50_000, int(0.6 * median_step)) if is_epoch else 0
+
+        keep_cam_idx: list[list[int]] = [[] for _ in matched]
+        keep_lidar_idx: list[int] = []
+        keep_pose_idx: list[int] = []
+        keep_ts: list[int] = []
+
+        for ref_i, key in enumerate(cam_keys[0]):
+            per_cam = [ref_i]
+            ok = True
+            for c_i in range(1, len(cam_keys)):
+                found = _nearest_index(cam_keys[c_i], key, tolerance)
+                if found is None:
+                    ok = False
+                    break
+                per_cam.append(found)
+            if not ok:
+                continue
+            lidar_found: Optional[int] = None
+            if chosen_lidar:
+                lidar_found = _nearest_index(lidar_keys, key, tolerance)
+                if lidar_found is None:
+                    continue
+            pose_found: Optional[int] = None
+            if pose_keys is not None:
+                pose_found = _nearest_index(pose_keys, key, tolerance)
+                if pose_found is None:
+                    continue
+            elif ref_i < len(best_pose.poses):
+                pose_found = ref_i
+            else:
+                continue
+
+            for c_i, idx in enumerate(per_cam):
+                keep_cam_idx[c_i].append(idx)
+            if lidar_found is not None:
+                keep_lidar_idx.append(lidar_found)
+            keep_pose_idx.append(pose_found)
+            if is_epoch:
+                keep_ts.append(key)
+
+        if keep_pose_idx:
+            new_matched = [
+                MatchedCamera(
+                    m.camera_id,
+                    [m.image_files[i] for i in keep_cam_idx[c_i]],
+                    m.resolution,
+                    m.intrinsics,
+                    m.extrinsics,
+                    m.ego_mask,
+                )
+                for c_i, m in enumerate(matched)
+            ]
+            new_poses = ParsedPoses(
+                best_pose.source,
+                best_pose.format,
+                [best_pose.poses[i] for i in keep_pose_idx],
+                timestamps_us=[best_pose.timestamps_us[i] for i in keep_pose_idx]
+                if best_pose.timestamps_us
+                else (keep_ts if keep_ts else None),
+                frame_keys=[best_pose.frame_keys[i] for i in keep_pose_idx]
+                if best_pose.frame_keys
+                else None,
+            )
+            new_lidar = [chosen_lidar[i] for i in keep_lidar_idx] if chosen_lidar else []
+            new_ts = (
+                [timestamps_us[i] for i in keep_pose_idx if i < len(timestamps_us)]
+                if timestamps_us and len(timestamps_us) == len(best_pose.poses)
+                else (keep_ts if keep_ts else timestamps_us)
+            )
+            dropped = max(counts) - len(keep_pose_idx)
+            mode_label = "mốc thời gian gần nhất" if is_epoch else "chỉ số khung trong tên file"
+            note = (
+                f"số khung giữa ảnh/pose/LiDAR không đều; đã tự đồng bộ theo {mode_label}: "
+                f"giữ {len(keep_pose_idx)} khung khớp (bỏ {dropped} khung bị rớt/lẻ)"
+            )
+            return new_matched, new_poses, new_lidar, new_ts, note
+
+    warn = (
+        f"số khung giữa ảnh/pose/LiDAR không bằng nhau ({counts}) và không có chỉ số/timestamp "
+        "chung trong tên file; cắt theo số khung nhỏ nhất — nên kiểm tra lại bằng lidar-check"
+    )
+    return matched, best_pose, chosen_lidar, timestamps_us, warn
 
 
 def _probe_scene_spec(root: Path, spec_path: Path, tree: list[str]) -> ProbeReport:
@@ -1147,10 +1314,15 @@ def probe_folder(root: Path) -> ProbeReport:
             notes=notes,
         )
 
-    # Chọn nguồn pose có số khung khớp nhất với số khung ảnh
+    # Chọn nguồn pose có số khung khớp nhất với số khung ảnh và tự đồng bộ nếu rớt khung
     img_frame_count = min(len(m.image_files) for m in matched)
     best_pose = min(pose_sources, key=lambda p: abs(len(p.poses) - img_frame_count))
-    num_frames = min(img_frame_count, len(best_pose.poses))
+    matched, best_pose, chosen_lidar, timestamps_us, align_note = _align_streams(
+        matched, best_pose, chosen_lidar, timestamps_us
+    )
+    if align_note:
+        notes.append(align_note)
+    num_frames = min(min(len(m.image_files) for m in matched), len(best_pose.poses))
     if chosen_lidar:
         num_frames = min(num_frames, len(chosen_lidar))
     if timestamps_us is None:

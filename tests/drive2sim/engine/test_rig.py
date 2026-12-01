@@ -23,5 +23,7 @@ def test_generate_rig_reports_script_failure(tmp_path: Path) -> None:
     body = "import sys\nprint('ModuleNotFoundError: torch', file=sys.stderr)\nsys.exit(1)\n"
     fake.write_text(f"#!{sys.executable}\n{body}")
     fake.chmod(0o755)
-    with pytest.raises(RigError, match="torch"):
+    with pytest.raises(RigError, match="torch") as exc_info:
         generate_rig(tmp_path, python=str(fake))
+    assert "Traceback" not in str(exc_info.value)
+    assert "thiếu thư viện torch" in str(exc_info.value)

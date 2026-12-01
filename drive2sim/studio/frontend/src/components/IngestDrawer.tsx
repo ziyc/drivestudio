@@ -135,7 +135,11 @@ export function IngestDrawer({ onClose }: { onClose: () => void }) {
     }
   };
 
-  const defaultId = report?.dataset && sequence ? `${report.dataset}_${sequence.toLowerCase().replace(/[^a-z0-9_-]/g, "-")}` : "";
+  const slugSeq = sequence.toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/-{2,}/g, "-").replace(/^-+|-+$/g, "");
+  const cleanSeq = report?.dataset && (slugSeq.startsWith(`${report.dataset}_`) || slugSeq.startsWith(`${report.dataset}-`)) && slugSeq.length > report.dataset.length + 1
+    ? slugSeq.slice(report.dataset.length + 1)
+    : slugSeq;
+  const defaultId = report?.dataset && sequence ? `${report.dataset}_${cleanSeq || "scene"}` : "";
   const customId = sceneId.trim().toLowerCase().replace(/[^a-z0-9_-]/g, "-");
   const prefix = report?.dataset ? `${report.dataset}_` : "";
   const effectiveId = customId ? (customId.startsWith(prefix) ? customId : `${prefix}${customId}`) : defaultId;
