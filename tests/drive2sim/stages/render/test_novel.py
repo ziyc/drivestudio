@@ -266,3 +266,43 @@ def test_render_novel_video_five_frames_on_gpu(tmp_path: Path) -> None:
     assert traj.poses[0].timestamp_us is not None
     loaded_meta = files.load(out_dir / META_FILE, NovelRender)
     assert loaded_meta.render_id == params.render_id
+
+
+def test_chase_preset_rejects_offsets_and_trajectory_file() -> None:
+    assert NovelParams(preset="chase").preset == "chase"
+    with pytest.raises(ValueError, match="trajectory_file"):
+        NovelParams(preset="chase", trajectory_file="t.json")
+    with pytest.raises(ValueError, match="shift_right_m"):
+        NovelParams(preset="chase", shift_right_m=1.0)
+
+
+def test_fixer_is_off_by_default_and_builds_two_commands(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    params = NovelParams()
+    assert params.fixer is False and params.fixer_mode == "full" and params.fixer_dtype == "auto"
+    home = tmp_path / "fixer"
+    (home / "venv" / "bin").mkdir(parents=True)
+    (home / "venv" / "bin" / "python").write_text("")
+    weights = home / "src" / "models" / "pretrained" / "pretrained_fixer.pkl"
+    weights.parent.mkdir(parents=True)
+    weights.write_bytes(b"x")
+    monkeypatch.setenv("D2S_FIXER_HOME", str(home))
+    params = NovelParams(fixer=True, fixer_mode="holes", fixer_dtype="fp32")
+    patch, finish = novel_mod.build_fixer_commands(params, tmp_path / "r")
+    assert patch[patch.index("--dtype") + 1] == "fp32"
+    assert patch[patch.index("--input") + 1] == str(
+        tmp_path / "r" / novel_mod.FIXER_DIR / "render"
+    )
+    assert finish[finish.index("-m") + 1] == "drive2sim.sim.novel_fixer"
+    assert finish[finish.index("--mode") + 1] == "holes"
+
+
+def test_fixer_without_install_is_a_params_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    workdir, run_dir = _make_trained_run(tmp_path)
+    record = files.load(run_dir / D2S_DIR / RUN_FILE, RunRecord)
+    monkeypatch.setenv("D2S_FIXER_HOME", str(tmp_path / "missing"))
+    with pytest.raises(ValueError, match="install_fixer"):
+        novel_mod.validate_novel_params(run_dir, record, workdir, NovelParams(fixer=True))
