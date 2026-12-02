@@ -296,7 +296,9 @@ def build_command(
         Câu lệnh dạng danh sách; ghi vào thư mục tương đối ``out``.
     """
     command = [
-        sys.executable,
+        (os.environ.get("D2S_WAYMO_PYTHON") or sys.executable)
+        if source.script_dataset == "waymo"
+        else sys.executable,
         "-m",
         "drive2sim.recon.preprocess.run",
         "--dataset",

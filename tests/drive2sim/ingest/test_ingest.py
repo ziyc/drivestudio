@@ -12,6 +12,7 @@ trọn đường qua CLI: ingest, tạo split, rồi ``approach check omnire``.
 
 import json
 import struct
+import sys
 from pathlib import Path
 
 import pytest
@@ -157,6 +158,16 @@ ARGOVERSE_LOG = (SCENE_LISTS_DIR / "argoverse_train_list.txt").read_text().split
     [
         (
             [f"{WAYMO_SEGMENT}.tfrecord", "not_listed.tfrecord"],
+            "waymo",
+            {"training": [WAYMO_SEGMENT]},
+        ),
+        (
+            [f"training_{WAYMO_SEGMENT}.tfrecord"],
+            "waymo",
+            {"training": [WAYMO_SEGMENT]},
+        ),
+        (
+            [f"{WAYMO_SEGMENT}.tfrecord", f"training_{WAYMO_SEGMENT}.tfrecord"],
             "waymo",
             {"training": [WAYMO_SEGMENT]},
         ),
@@ -322,6 +333,20 @@ def test_default_scene_id_and_commands(tmp_path: Path) -> None:
     kitti = build_command(SOURCES["kitti"], tmp_path, "2011_09_26", "x", 4, ["--a", "1"])
     assert kitti[kitti.index("--split") + 1] == "2011_09_26"
     assert kitti[-2:] == ["--a", "1"]
+
+
+def test_waymo_python_override_only_applies_to_waymo(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("D2S_WAYMO_PYTHON", raising=False)
+    assert build_command(SOURCES["waymo"], tmp_path, "training", "0", 1)[0] == sys.executable
+
+    monkeypatch.setenv("D2S_WAYMO_PYTHON", "/mock/waymo/python")
+    assert build_command(SOURCES["waymo"], tmp_path, "training", "0", 1)[0] == "/mock/waymo/python"
+    assert build_command(SOURCES["kitti"], tmp_path, "2011_09_26", "0", 1)[0] == sys.executable
+
+    monkeypatch.setenv("D2S_WAYMO_PYTHON", "")
+    assert build_command(SOURCES["waymo"], tmp_path, "training", "0", 1)[0] == sys.executable
 
 
 def test_find_scene_dir(tmp_path: Path) -> None:

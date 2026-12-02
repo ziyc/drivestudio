@@ -939,6 +939,7 @@
   "colab.account.update_failed": "Colab CLI update failed",
   "colab.account.updating": "Updating…",
   "colab.account.cli_update": "Update Colab CLI",
+  "colab.account.install_cli": "Install Colab CLI",
   "colab.account.cli_check": "Check for updates",
   "colab.account.cli_unknown": "Colab CLI: version unknown",
   "colab.account.cli_outdated": "Colab CLI {version}, {latest} available",

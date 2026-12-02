@@ -11,6 +11,7 @@ import { ApiError, api, asApiError, post, seg } from "../api/client";
 import type { Job, SourceReport } from "../api/types";
 import { useI18n } from "../i18n";
 import { JobActions, JobProgress } from "./JobProgress";
+import { DrivePrerequisites } from "./ColabPrerequisites";
 import { ErrorBox, InfoTip, Note } from "./ui";
 
 export interface Mount {
@@ -178,10 +179,11 @@ export function DriveSource({ onPulled }: { onPulled: (pathAbs: string) => void 
         {t("drive_source.title")}
         <InfoTip>{t("drive_source.help")}</InfoTip>
       </h3>
+      <DrivePrerequisites>
       <div className="row wrap" style={{ gap: 8, alignItems: "flex-end", marginTop: 8 }}>
         <label className="field grow">
           <span>{t("drive.session")}</span>
-          <input value={session} onChange={(e) => setSession(e.target.value)} pattern="[A-Za-z0-9_\-]{1,40}" disabled={Boolean(busy)} spellCheck={false} />
+          <input type="text" value={session} onChange={(e) => setSession(e.target.value)} pattern="[A-Za-z0-9_\-]{1,40}" disabled={Boolean(busy)} spellCheck={false} />
         </label>
         <button className="btn sm primary" type="button" onClick={() => void prepare()} disabled={Boolean(busy) || !/^[A-Za-z0-9_-]{1,40}$/.test(session)}>
           <HardDrive size={15} />
@@ -298,6 +300,7 @@ export function DriveSource({ onPulled }: { onPulled: (pathAbs: string) => void 
         </div>
       )}
       <ErrorBox error={error} />
+      </DrivePrerequisites>
     </section>
   );
 }

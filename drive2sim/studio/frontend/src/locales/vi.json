@@ -939,6 +939,7 @@
   "colab.account.update_failed": "Cập nhật Colab CLI lỗi",
   "colab.account.updating": "Đang cập nhật…",
   "colab.account.cli_update": "Cập nhật Colab CLI",
+  "colab.account.install_cli": "Cài Colab CLI",
   "colab.account.cli_check": "Kiểm tra cập nhật",
   "colab.account.cli_unknown": "Colab CLI: chưa rõ phiên bản",
   "colab.account.cli_outdated": "Colab CLI {version}, có bản mới {latest}",

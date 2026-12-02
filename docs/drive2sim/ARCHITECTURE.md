@@ -796,6 +796,15 @@ Schema Pydantic v2 cho manifest, split, artifact, approach (stage, mục cấu h
 
 `d2s scene ingest` chuyển một nguồn thành thư mục cảnh `data/<scene_id>/` (CONTRACTS mục 2.1), ghi `manifest.yaml` và báo cáo kiểm tra.
 
+**Python riêng cho Waymo (02/12/2026).** Có thể đặt `D2S_WAYMO_PYTHON` để chỉ định Python
+chạy script tiền xử lý Waymo khi TensorFlow/Waymo SDK cần môi trường khác với Studio. Không
+đặt hoặc đặt rỗng thì dùng Python đang chạy tool; dataset khác giữ Python hiện tại. Ưu điểm
+là tách dependency mà không đổi định dạng cảnh; đổi lại người dùng phải chuẩn bị môi trường
+Python đó với đúng mã `drive2sim` và SDK. Không tự cài hoặc kiểm tra đầy đủ môi trường thay thế.
+Waymo nhận cả `<segment>.tfrecord` và `training_<segment>.tfrecord`, ưu tiên tên không tiền tố
+nếu cả hai tồn tại. Nhận dạng tên và lựa chọn Python đã có test; ingest TFRecord thật bằng
+TensorFlow với nhánh sửa này **chưa chạy thật**.
+
 | Nguồn | Converter |
 |---|---|
 | nuScenes, Waymo, Argoverse 2, KITTI, nuPlan, PandaSet | Gọi script tiền xử lý có sẵn (`python -m drive2sim.recon.preprocess.run --dataset <dataset>`), rồi sinh `manifest.yaml` từ thư mục kết quả |

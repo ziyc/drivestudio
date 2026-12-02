@@ -281,7 +281,13 @@ export function IngestDrawer({ onClose }: { onClose: () => void }) {
               <dd>{yesNo(report.has_cuboids, t)}</dd>
             </div>
           </dl>
-          {report.notes.map((note) => (
+          {report.candidates.map((candidate) => (
+            <button type="button" className="btn" key={candidate.path} disabled={busy}
+              onClick={() => { setPath(candidate.path); void inspect(candidate.path); }}>
+              <FolderOpen size={16} />{candidate.path} · {candidate.dataset}
+            </button>
+          ))}
+          {!report.candidates.length && report.notes.map((note) => (
             <Note key={note} kind={report.ingest_supported ? "info" : "warn"}>
               {note}
             </Note>

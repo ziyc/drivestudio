@@ -9,6 +9,7 @@ import type { Job } from "../api/types";
 import { useI18n } from "../i18n";
 import { waitJob, type Mount } from "./DriveSource";
 import { JobActions, JobProgress } from "./JobProgress";
+import { DrivePrerequisites } from "./ColabPrerequisites";
 import { ErrorBox, bytes } from "./ui";
 
 export interface PushItem {
@@ -84,6 +85,7 @@ export function DrivePush({ runId, items }: { runId: string; items: PushItem[] }
   return (
     <div className="stack" style={{ gap: 8, marginTop: 8 }}>
       <p className="small muted">{t("drive_push.help")}</p>
+      <DrivePrerequisites>
       <div className="row wrap" style={{ gap: 8, alignItems: "flex-end" }}>
         <label className="field grow">
           <span>{t("drive.session")}</span>
@@ -149,6 +151,7 @@ export function DrivePush({ runId, items }: { runId: string; items: PushItem[] }
       )}
       {done && <span className="small">{t("drive_push.done", { path: done })}</span>}
       {error && <ErrorBox error={error} />}
+      </DrivePrerequisites>
     </div>
   );
 }

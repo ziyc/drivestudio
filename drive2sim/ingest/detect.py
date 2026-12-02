@@ -197,7 +197,7 @@ def _detect_waymo(root: Path, report: SourceReport) -> bool:
     đây mà ``_find_candidates`` báo thư mục con cần truyền: truyền thư mục cha thì script không
     thấy file.
     """
-    stems = sorted(path.stem for path in root.glob("*.tfrecord"))
+    stems = sorted({path.stem.removeprefix("training_") for path in root.glob("*.tfrecord")})
     if not stems:
         return False
     report.dataset = "waymo"

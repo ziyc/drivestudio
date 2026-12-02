@@ -34,7 +34,8 @@ USERINFO_URL = "https://openidconnect.googleapis.com/v1/userinfo"
 
 
 def _out(data: dict) -> None:
-    print("D2S_JSON:" + json.dumps(data), flush=True)
+    # The OAuth input prompt may leave stdout mid-line when stdin is piped.
+    print("\nD2S_JSON:" + json.dumps(data), flush=True)
 
 
 def _load() -> dict:
