@@ -385,23 +385,24 @@ export function NovelRenders({
       </div>
 
       {lastStopped && (
-        <div className={novelStage?.status === "failed" ? "alert" : "note warn"} role="alert">
-          <div className="row wrap" style={{ gap: 10, alignItems: "center", width: "100%" }}>
-            <span className="grow">
-              {novelStage?.status === "failed"
-                ? t("run.novel.last_failed", {
-                    message: novelStage.error?.message || t("common.status.failed"),
-                  })
-                : t("run.novel.last_cancelled")}
-            </span>
-            {canRender && (
+        <Note
+          kind={novelStage?.status === "failed" ? "error" : "warn"}
+          role="alert"
+          actions={
+            canRender ? (
               <button className="btn sm" disabled={active} onClick={onOpenDialog}>
                 <Film size={15} />
                 {t("run.novel.retry")}
               </button>
-            )}
-          </div>
-        </div>
+            ) : undefined
+          }
+        >
+          {novelStage?.status === "failed"
+            ? t("run.novel.last_failed", {
+                message: novelStage.error?.message || t("common.status.failed"),
+              })
+            : t("run.novel.last_cancelled")}
+        </Note>
       )}
 
       {items.length === 0 ? (

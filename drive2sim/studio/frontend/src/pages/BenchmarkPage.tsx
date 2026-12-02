@@ -8,7 +8,7 @@
 // - Mỗi nhóm có link mở trang So sánh với đúng cảnh, split và các run của nhóm (biểu đồ, video).
 // - Study (scalability, sensitivity): bảng metric theo biến và ba đường PSNR, VRAM, thời gian
 //   train; giá trị đọc từ run có dấu *; cảnh báo khi các điểm khác nhau ở thứ khác ngoài biến.
-import { AlertTriangle, BarChart3, Trophy } from "lucide-react";
+import { BarChart3, Trophy } from "lucide-react";
 import type { ReactNode } from "react";
 import { useApi } from "../api/client";
 import type { BenchmarkGroup, BenchmarkResult, BenchmarkRunRow, StudyResult } from "../api/generated/benchresult";
@@ -16,7 +16,7 @@ import { ChunkedResults } from "../components/ChunkedResults";
 import { useApproaches } from "../components/ConfigText";
 import { LineChart, type Point } from "../components/charts";
 import type { List } from "../api/types";
-import { duration, Empty, ErrorBox, fixed, InfoTip, Loading, PageHead, Panel } from "../components/ui";
+import { duration, Empty, ErrorBox, fixed, InfoTip, Loading, Note, PageHead, Panel } from "../components/ui";
 import { useI18n } from "../i18n";
 import { go, href } from "../router";
 
@@ -128,14 +128,13 @@ function GroupTable({ group, approachName }: { group: BenchmarkGroup; approachNa
             </div>
           )}
           {(group.warnings ?? []).length > 0 && (
-            <div className="alert warn" role="status">
-              <AlertTriangle size={18} />
+            <Note kind="warn">
               <ul>
                 {(group.warnings ?? []).map((warning) => (
                   <li key={warning}>{warning}</li>
                 ))}
               </ul>
-            </div>
+            </Note>
           )}
           {rows.length > 0 && (
             <div className="table-wrap">
@@ -244,14 +243,13 @@ function StudyPanel({ study, approachName }: { study: StudyResult; approachName:
       <Panel title={`${t(`benchmark.study.kind.${study.kind}`)} · ${study.name}`} sub={t("benchmark.study.sub", { variable: xLabel, count: study.points.length })} info={t("benchmark.study.info")}>
         <div className="stack" style={{ gap: 12 }}>
           {(study.warnings ?? []).length > 0 && (
-            <div className="alert warn" role="status">
-              <AlertTriangle size={18} />
+            <Note kind="warn">
               <ul>
                 {(study.warnings ?? []).map((warning) => (
                   <li key={warning}>{warning}</li>
                 ))}
               </ul>
-            </div>
+            </Note>
           )}
           {study.points.length > 0 && (
             <div className="table-wrap">
@@ -374,14 +372,13 @@ export function BenchmarkPage({ name }: { name?: string }) {
             <span>{t("benchmark.rules.text", { threshold: fixed(result.data.tie_threshold_db, 2) })}</span>
           </div>
           {(result.data.warnings ?? []).length > 0 && (
-            <div className="alert warn" role="status">
-              <AlertTriangle size={18} />
+            <Note kind="warn">
               <ul>
                 {(result.data.warnings ?? []).map((warning) => (
                   <li key={warning}>{warning}</li>
                 ))}
               </ul>
-            </div>
+            </Note>
           )}
           {result.data.groups.map((group, index) => (
             <GroupTable key={`${group.bench_track}-${group.cell}-${group.scene_id}-${group.split_id}-${index}`} group={group} approachName={approachName} />

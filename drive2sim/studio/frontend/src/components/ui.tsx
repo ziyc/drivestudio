@@ -97,36 +97,80 @@ export function Empty({ title, children, action }: { title: ReactNode; children?
   );
 }
 
+export type NoticeKind = "info" | "warn" | "error" | "success";
+
+/** Khung thông báo / cảnh báo chuẩn trên toàn Studio: phân biệt rõ 4 mức độ (info, warn, error, success). */
+export function Note({
+  kind = "info",
+  title,
+  actions,
+  className,
+  role,
+  children,
+}: {
+  kind?: NoticeKind;
+  title?: ReactNode;
+  actions?: ReactNode;
+  className?: string;
+  role?: "alert" | "status";
+  children?: ReactNode;
+}) {
+  const icon =
+    kind === "error" ? (
+      <XCircle size={17} />
+    ) : kind === "warn" ? (
+      <AlertTriangle size={17} />
+    ) : kind === "success" ? (
+      <CheckCircle2 size={17} />
+    ) : (
+      <Info size={17} />
+    );
+  return (
+    <div className={`alert ${kind}${className ? ` ${className}` : ""}`} role={role ?? (kind === "error" ? "alert" : "status")}>
+      <span className="alert-icon" aria-hidden="true">
+        {icon}
+      </span>
+      <div className="alert-body">
+        {title && <div className="alert-title">{title}</div>}
+        {children != null && <div className="alert-content">{children}</div>}
+      </div>
+      {actions && <div className="alert-actions">{actions}</div>}
+    </div>
+  );
+}
+
 /** Hộp lỗi API. Ở tiếng Anh, tiêu đề dịch theo error.code; thông báo gốc tiếng Việt vẫn hiện. */
 export function ErrorBox({ error, onRetry }: { error: ApiError | null | undefined; onRetry?: () => void }) {
   const { t, locale } = useI18n();
   if (!error) return null;
   const reasons = (error.details?.reasons as { message: string }[] | undefined) ?? [];
+  const hasBody = locale === "en" || reasons.length > 0;
   return (
-    <div className="alert" role="alert">
-      <XCircle size={20} />
-      <div>
-        <strong>{locale === "en" ? t(`errors.${error.code}`) : error.message}</strong>
-        {locale === "en" && <div className="detail">{error.message}</div>}
-        {onRetry && <button className="btn sm" onClick={onRetry}>{t("workspace.retry")}</button>}
-        {reasons.length > 0 && (
-          <ul>
-            {reasons.map((reason) => (
-              <li key={reason.message}>{reason.message}</li>
-            ))}
-          </ul>
-        )}
-      </div>
-    </div>
-  );
-}
-
-export function Note({ kind = "info", children }: { kind?: "info" | "warn"; children: ReactNode }) {
-  return (
-    <div className={`alert ${kind}`}>
-      {kind === "warn" ? <AlertTriangle size={20} /> : <Info size={20} />}
-      <div>{children}</div>
-    </div>
+    <Note
+      kind="error"
+      role="alert"
+      title={locale === "en" ? t(`errors.${error.code}`) : error.message}
+      actions={
+        onRetry ? (
+          <button type="button" className="btn sm" onClick={onRetry}>
+            {t("workspace.retry")}
+          </button>
+        ) : undefined
+      }
+    >
+      {hasBody ? (
+        <>
+          {locale === "en" && <div className="detail">{error.message}</div>}
+          {reasons.length > 0 && (
+            <ul>
+              {reasons.map((reason) => (
+                <li key={reason.message}>{reason.message}</li>
+              ))}
+            </ul>
+          )}
+        </>
+      ) : null}
+    </Note>
   );
 }
 
@@ -441,7 +485,7 @@ export function InfoTip({ children, label, warn }: { children: ReactNode; label?
 
 interface Toast {
   id: number;
-  kind: "ok" | "bad";
+  kind: "ok" | "bad" | "warn" | "info";
   title: string;
   detail?: string;
 }
@@ -449,23 +493,49 @@ interface Toast {
 const ToastContext = createContext<(toast: Omit<Toast, "id">) => void>(() => undefined);
 
 export function ToastProvider({ children }: { children: ReactNode }) {
+  const { t } = useI18n();
   const [toasts, setToasts] = useState<Toast[]>([]);
+  const dismiss = useCallback((id: number) => {
+    setToasts((list) => list.filter((item) => item.id !== id));
+  }, []);
   const push = useCallback((toast: Omit<Toast, "id">) => {
     const id = Date.now() + Math.random();
     setToasts((list) => [...list.slice(-3), { ...toast, id }]);
-    window.setTimeout(() => setToasts((list) => list.filter((item) => item.id !== id)), toast.kind === "bad" ? 9000 : 4500);
+    const durationMs = toast.kind === "bad" ? 9000 : toast.kind === "warn" ? 6500 : 4500;
+    window.setTimeout(() => setToasts((list) => list.filter((item) => item.id !== id)), durationMs);
   }, []);
+  const iconOf = (kind: Toast["kind"]) =>
+    kind === "ok" ? (
+      <CheckCircle2 size={18} />
+    ) : kind === "bad" ? (
+      <XCircle size={18} />
+    ) : kind === "warn" ? (
+      <AlertTriangle size={18} />
+    ) : (
+      <Info size={18} />
+    );
   return (
     <ToastContext.Provider value={push}>
       {children}
       <div className="toasts" aria-live="polite">
         {toasts.map((toast) => (
           <div key={toast.id} className={`toast ${toast.kind}`} role={toast.kind === "bad" ? "alert" : "status"}>
-            {toast.kind === "ok" ? <CheckCircle2 size={21} /> : <XCircle size={21} />}
-            <div className="grow">
-              <div>{toast.title}</div>
+            <span className="toast-icon" aria-hidden="true">
+              {iconOf(toast.kind)}
+            </span>
+            <div className="toast-body grow">
+              <div className="toast-title">{toast.title}</div>
               {toast.detail && <div className="detail">{toast.detail}</div>}
             </div>
+            <button
+              type="button"
+              className="btn ghost icon sm toast-close"
+              onClick={() => dismiss(toast.id)}
+              aria-label={t("workspace.close")}
+              title={t("workspace.close")}
+            >
+              <X size={14} />
+            </button>
           </div>
         ))}
       </div>

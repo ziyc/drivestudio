@@ -341,41 +341,49 @@ export function RunPage({ runId }: { runId: string }) {
       {localActive && <RunProgress runId={runId} data={data} stages={stages} progress={live.progress} />}
 
       {data.executor === "kaggle" && data.remote && (
-        <div className="attention-row" role="status">
-          <div className="stack" style={{ gap: 4 }}>
-            <strong>{t(`run.kaggle.banner.${shownStatus}`)}</strong>
-            <p className="small muted">
-              {activeKaggleJob
-                ? t("run.kaggle.banner.job_active", {
-                    status: t(`common.status.${activeKaggleJob.status}`),
-                    label: activeKaggleJob.label,
-                  })
-                : t(`run.kaggle.banner.hint.${shownStatus}`)}
-            </p>
-          </div>
-          <div className="row wrap" style={{ gap: 8 }}>
-            {!data.remote.pushed && (
-              <button className="btn primary" onClick={() => void queueKaggle("push")} disabled={Boolean(activeKaggleJob)}>
-                <CloudUpload size={17} />
-                {t("run.kaggle.push_first")}
+        <Note
+          kind={
+            shownStatus === "failed" || shownStatus === "remote_failed"
+              ? "error"
+              : shownStatus === "succeeded"
+                ? "success"
+                : shownStatus === "running" || shownStatus === "pending"
+                  ? "info"
+                  : "warn"
+          }
+          title={t(`run.kaggle.banner.${shownStatus}`)}
+          actions={
+            <>
+              {!data.remote.pushed && (
+                <button className="btn primary sm" onClick={() => void queueKaggle("push")} disabled={Boolean(activeKaggleJob)}>
+                  <CloudUpload size={16} />
+                  {t("run.kaggle.push_first")}
+                </button>
+              )}
+              {data.remote.pushed && (
+                <button
+                  className={shownStatus === "remote_done" || shownStatus === "remote_failed" ? "btn primary sm" : "btn sm"}
+                  onClick={() => void queueKaggle("pull")}
+                  disabled={Boolean(activeKaggleJob)}
+                  title={activeKaggleJob ? t("run.kaggle.pull_busy") : undefined}
+                >
+                  <CloudDownload size={16} />
+                  {t("run.kaggle.pull")}
+                </button>
+              )}
+              <button className="btn ghost sm" onClick={() => setTab("kaggle")}>
+                {t("run.kaggle.open_tab")}
               </button>
-            )}
-            {data.remote.pushed && (
-              <button
-                className={shownStatus === "remote_done" || shownStatus === "remote_failed" ? "btn primary" : "btn"}
-                onClick={() => void queueKaggle("pull")}
-                disabled={Boolean(activeKaggleJob)}
-                title={activeKaggleJob ? t("run.kaggle.pull_busy") : undefined}
-              >
-                <CloudDownload size={17} />
-                {t("run.kaggle.pull")}
-              </button>
-            )}
-            <button className="btn ghost" onClick={() => setTab("kaggle")}>
-              {t("run.kaggle.open_tab")}
-            </button>
-          </div>
-        </div>
+            </>
+          }
+        >
+          {activeKaggleJob
+            ? t("run.kaggle.banner.job_active", {
+                status: t(`common.status.${activeKaggleJob.status}`),
+                label: activeKaggleJob.label,
+              })
+            : t(`run.kaggle.banner.hint.${shownStatus}`)}
+        </Note>
       )}
 
       <StageRoad
@@ -413,29 +421,33 @@ export function RunPage({ runId }: { runId: string }) {
         const isLong = rawMsg.length > 220;
         const preview = isLong ? `${rawMsg.slice(0, 220).trimEnd()}…` : rawMsg;
         return (
-          <div className="alert run-error-alert" role="alert" key={s.stage_id}>
-            <div className="grow" style={{ minWidth: 0 }}>
-              <strong className="run-error-summary">{preview}</strong>
-              {isLong && (
-                <details className="run-error-more">
-                  <summary>{t("run.error.show_full")}</summary>
-                  <pre className="run-error-full">{rawMsg}</pre>
-                </details>
-              )}
-              <div className="detail">{t("run.error.where", { log: String(s.error?.details?.log ?? "d2s/log.txt") })}</div>
-            </div>
-            <button
-              type="button"
-              className="btn sm"
-              style={{ flex: "none" }}
-              onClick={() => {
-                setTab("logs");
-                setLogStage(s.stage_id);
-              }}
-            >
-              {t("run.error.open_log", { stage: s.stage_id })}
-            </button>
-          </div>
+          <Note
+            key={s.stage_id}
+            kind="error"
+            role="alert"
+            className="run-error-alert"
+            title={<span className="run-error-summary">{preview}</span>}
+            actions={
+              <button
+                type="button"
+                className="btn sm"
+                onClick={() => {
+                  setTab("logs");
+                  setLogStage(s.stage_id);
+                }}
+              >
+                {t("run.error.open_log", { stage: s.stage_id })}
+              </button>
+            }
+          >
+            {isLong && (
+              <details className="run-error-more">
+                <summary>{t("run.error.show_full")}</summary>
+                <pre className="run-error-full">{rawMsg}</pre>
+              </details>
+            )}
+            <div className="detail">{t("run.error.where", { log: String(s.error?.details?.log ?? "d2s/log.txt") })}</div>
+          </Note>
         );
       })}
 

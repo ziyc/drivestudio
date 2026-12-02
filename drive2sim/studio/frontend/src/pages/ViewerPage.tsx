@@ -832,7 +832,7 @@ export function ViewerPage({ runId }: { runId?: string }) {
                             </div>
                           </Note>
                         )}
-                        {trajectoryError && <div className="alert" role="alert"><XCircle size={18} /><div>{trajectoryError}</div></div>}
+                        {trajectoryError && <Note kind="error">{trajectoryError}</Note>}
                         {renders.error && <ErrorBox error={renders.error} />}
                       </div>
                     )}
@@ -904,9 +904,7 @@ export function ViewerPage({ runId }: { runId?: string }) {
 
       {error && (
         <div className="viewer-error">
-          <div className="alert" role="alert">
-            {error}
-          </div>
+          <Note kind="error">{error}</Note>
         </div>
       )}
       {splatMode && (activeTrajectory || (poses && poses.T_object_world.length > 1)) && (

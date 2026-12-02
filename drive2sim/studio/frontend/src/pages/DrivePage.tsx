@@ -348,8 +348,8 @@ export function DrivePage({ runId }: { runId?: string }) {
         </Note>
       )}
       {status?.state === "error" && status.run_id === runId && (
-        <Note kind="warn">
-          <strong>{t("drive.failed")}</strong> {status.message}
+        <Note kind="error" title={t("drive.failed")}>
+          {status.message}
           {status.log_tail && <pre className="drive-log">{status.log_tail}</pre>}
         </Note>
       )}

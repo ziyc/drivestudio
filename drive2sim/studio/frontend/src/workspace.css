@@ -164,7 +164,18 @@ tr[aria-selected="true"] { background: var(--accent-soft); }
 .drawer-head, .drawer-foot { padding: 18px 24px; }
 .drawer-body { padding: 20px 24px; }
 .dialog { border-radius: 12px; }
-.connection-banner { display: flex; align-items: center; justify-content: center; gap: 10px; background: var(--raised); color: var(--warn); font-size: 12px; padding: 5px 16px; border-bottom: 1px solid var(--line); }
+.connection-banner {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: color-mix(in srgb, var(--warn) 9%, var(--panel));
+  color: var(--text);
+  font-size: 12.5px;
+  padding: 6px 16px;
+  border-bottom: 1px solid color-mix(in srgb, var(--warn) 28%, var(--line));
+}
+.connection-banner svg { color: var(--warn); flex: none; }
 .skip-link { position: fixed; left: 12px; top: -100px; z-index: 100; background: var(--panel); padding: 10px 14px; border-radius: 6px; }
 .skip-link:focus { top: 12px; }
 .inspector { min-width: 0; border-left: 1px solid var(--line); padding-left: 24px; }
@@ -184,8 +195,6 @@ tr[aria-selected="true"] { background: var(--accent-soft); }
 .work-item .work-description { flex: 1; min-width: 0; }
 .work-item .progress { margin-top: 10px; }
 .work-item .work-title { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 4px; }
-.attention-row { display: flex; gap: 12px; align-items: center; padding: 12px 16px; background: color-mix(in srgb, var(--warn) 9%, var(--bg)); border: 1px solid color-mix(in srgb, var(--warn) 25%, var(--line)); border-radius: 7px; }
-.attention-row > div { flex: 1; min-width: 0; }
 .selection-layout { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 24px; align-items: start; }
 .selection-layout > .panel, .selection-layout > .runs-table-card { min-width: 0; }
 .selection-layout > .inspector { position: sticky; top: 0; align-self: start; max-height: calc(100dvh - 92px); overflow-y: auto; }
@@ -277,7 +286,10 @@ tr[aria-selected="true"] { background: var(--accent-soft); }
   .settings-nav { flex-direction: row; position: static; overflow: auto; }
   .settings-nav button { white-space: nowrap; }
   .tabs { gap: 12px; }
-  .attention-row { flex-wrap: wrap; }
+  .alert { flex-wrap: wrap; }
+  .alert-actions { width: 100%; padding-left: 29px; }
+  .toasts { right: 12px; left: 12px; bottom: 12px; }
+  .toast { min-width: 0; max-width: none; }
   .drawer { border-radius: 0; }
   .drawer-body, .drawer-head, .drawer-foot { padding: 16px; }
   .work-item img { width: 64px; height: 48px; }

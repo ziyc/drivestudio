@@ -75,11 +75,11 @@ export function ScenePage({ sceneId }: { sceneId: string }) {
 
       {/* Cảnh ingest bằng converter cũ: chỉ cảnh báo, run trên cảnh vẫn chạy được. */}
       {outdated && (
-        <Note kind="warn">
-          <strong>{t("scene.outdated.title", { converter: manifest.source.converter })}</strong>
-          <div className="detail">
-            {t("scene.outdated.detail", { recorded: outdated.output_version, current: outdated.current_output_version })}
-          </div>
+        <Note
+          kind="warn"
+          title={t("scene.outdated.title", { converter: manifest.source.converter })}
+        >
+          {t("scene.outdated.detail", { recorded: outdated.output_version, current: outdated.current_output_version })}
         </Note>
       )}
 

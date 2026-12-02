@@ -1,12 +1,12 @@
 // Tab "Kết quả" của trang run khi run đang chạy: tiến trình (từng stage, thời gian, log cuối, tải
 // GPU, cảnh báo khi stage có vẻ treo) và bảng cấu hình của run (approach, tham số từng stage, máy).
-import { AlertTriangle, Check, CircleDashed, Cpu, Database, FileText, Loader2, Settings2, X } from "lucide-react";
+import { Check, CircleDashed, Cpu, Database, FileText, Loader2, Settings2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { seg, useApi } from "../api/client";
 import type { Approach, RunDetail } from "../api/types";
 import { useI18n } from "../i18n";
 import { clock } from "./JobProgress";
-import { ago, duration } from "./ui";
+import { ago, duration, Note } from "./ui";
 
 interface LiveGpu {
   index: number;
@@ -106,15 +106,13 @@ export function RunProgress({
   return (
     <div className="stack">
       {stalled && (
-        <div className="alert" role="alert">
-          <AlertTriangle size={18} />
-          <div>
-            <strong>{t("run.live.stalled_title", { stage: state!.stage_id! })}</strong>
-            <div className="detail">
-              {t(endsInError ? "run.live.stalled_error" : "run.live.stalled_idle", { time: duration(idle) })}
-            </div>
-          </div>
-        </div>
+        <Note
+          kind={endsInError ? "error" : "warn"}
+          role="alert"
+          title={t("run.live.stalled_title", { stage: state!.stage_id! })}
+        >
+          {t(endsInError ? "run.live.stalled_error" : "run.live.stalled_idle", { time: duration(idle) })}
+        </Note>
       )}
 
       <section className="panel live-panel">

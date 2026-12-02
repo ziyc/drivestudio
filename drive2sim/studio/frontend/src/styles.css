@@ -320,14 +320,33 @@ td .id, td.id { white-space: nowrap; }
 
 /* ------------------------------------------------------------------ thông báo, trạng thái trống */
 
-.alert { display: flex; gap: 12px; align-items: flex-start; border: 1px solid color-mix(in srgb, var(--stop) 45%, var(--line)); background: color-mix(in srgb, var(--stop) 8%, var(--panel)); border-radius: 10px; padding: 12px 15px; }
-.alert svg { color: var(--stop); flex: none; margin-top: 2px; }
-.alert.warn { border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); background: color-mix(in srgb, var(--warn) 8%, var(--panel)); }
-.alert.warn svg { color: var(--warn); }
-.alert.info { border-color: color-mix(in srgb, var(--info) 45%, var(--line)); background: color-mix(in srgb, var(--info) 7%, var(--panel)); }
-.alert.info svg { color: var(--info); }
-.alert .detail { color: var(--muted); font-size: 14.5px; }
-.alert ul { margin: 6px 0 0; padding-left: 23px; }
+.alert {
+  --tone: var(--stop);
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  border: 1px solid color-mix(in srgb, var(--tone) 26%, var(--line));
+  border-left: 3px solid var(--tone);
+  background: color-mix(in srgb, var(--tone) 6%, var(--panel));
+  border-radius: 8px;
+  padding: 11px 14px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text);
+}
+.alert.error { --tone: var(--stop); }
+.alert.warn { --tone: var(--warn); background: color-mix(in srgb, var(--tone) 7%, var(--panel)); }
+.alert.info { --tone: var(--info); }
+.alert.success { --tone: var(--go); }
+.alert-icon { color: var(--tone); flex: none; display: inline-flex; margin-top: 2px; }
+.alert-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.alert-title { font-weight: 600; font-size: 13px; line-height: 1.4; color: var(--text); overflow-wrap: anywhere; }
+.alert-content { color: var(--muted); font-size: 12.5px; line-height: 1.5; overflow-wrap: anywhere; }
+.alert-content:first-child { color: var(--text); font-size: 13px; }
+.alert-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: none; align-self: center; }
+.alert .detail { color: var(--muted); font-size: 12.5px; margin-top: 2px; }
+.alert ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 2px; }
+.alert-title + .alert-content ul { margin-top: 4px; }
 .empty { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 30px 25px; color: var(--muted); }
 .empty .illo { margin-bottom: 4px; }
 .empty h3 { color: var(--text); font-size: 16.5px; }
@@ -489,10 +508,30 @@ pre.log {
 .palette .none { padding: 23px; color: var(--muted); }
 
 .toasts { position: fixed; right: 20px; bottom: 20px; display: flex; flex-direction: column; gap: 10px; z-index: 60; }
-.toast { display: flex; gap: 12px; align-items: flex-start; min-width: 352px; max-width: 528px; background: var(--panel); border: 1px solid var(--line-strong); border-radius: 14px; padding: 12px 15px; box-shadow: var(--shadow); animation: drawer 0.16s ease-out; }
-.toast.ok svg { color: var(--go); }
-.toast.bad svg { color: var(--stop); }
-.toast .detail { color: var(--muted); font-size: 14.5px; overflow-wrap: anywhere; }
+.toast {
+  --tone: var(--info);
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  min-width: 300px;
+  max-width: 440px;
+  background: var(--panel);
+  border: 1px solid color-mix(in srgb, var(--tone) 28%, var(--line-strong));
+  border-left: 3px solid var(--tone);
+  border-radius: 10px;
+  padding: 11px 12px 11px 13px;
+  box-shadow: var(--shadow);
+  animation: drawer 0.16s ease-out;
+}
+.toast.ok { --tone: var(--go); }
+.toast.bad { --tone: var(--stop); }
+.toast.warn { --tone: var(--warn); }
+.toast.info { --tone: var(--info); }
+.toast-icon { color: var(--tone); flex: none; display: inline-flex; margin-top: 1px; }
+.toast-body { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.toast-title { font-size: 13px; font-weight: 600; color: var(--text); line-height: 1.4; }
+.toast .detail { color: var(--muted); font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
+.toast-close { flex: none; width: 24px; height: 24px; min-height: 24px; color: var(--muted); margin: -2px -4px 0 2px; }
 
 /* ------------------------------------------------------------------ viewer 3D */
 

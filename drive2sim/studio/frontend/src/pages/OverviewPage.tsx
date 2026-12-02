@@ -7,7 +7,7 @@ import type { CacheList, List, Manifest, ReportRow } from "../api/types";
 import { useApproaches } from "../components/ConfigText";
 import { IngestDrawer } from "../components/IngestDrawer";
 import { SceneThumb } from "../components/SceneThumb";
-import { ago, bytes, Empty, ErrorBox, fixed, Loading, PageHead, Panel, Status } from "../components/ui";
+import { ago, bytes, Empty, ErrorBox, fixed, Loading, Note, PageHead, Panel, Status } from "../components/ui";
 import { useI18n } from "../i18n";
 import { isComparable } from "../metrics";
 import { useLive } from "../live";
@@ -82,19 +82,21 @@ export function OverviewPage() {
       <div className="workspace-grid">
         <div className="workspace-main">
           <ErrorBox error={runs.error} onRetry={runs.reload} />
-          {attention.length > 0 && <div className="attention-row">
-            <div>
-              <strong>{t("workspace.attention")}</strong>
-              <p className="small muted">
-                {t("workspace.attention.detail", { count: attention.length })}
-                {attentionBreakdown ? ` (${attentionBreakdown})` : ""}
-              </p>
-            </div>
-            <div className="row wrap" style={{ gap: 8 }}>
-              <a className="btn ghost sm" href={href({ page: "runs", status: primaryAttentionStatus })}>{t("overview.attention.view_all")}</a>
-              <a className="btn sm" href={href({ page: "run", runId: attention[0].run_id })}>{t("workspace.run.open")}</a>
-            </div>
-          </div>}
+          {attention.length > 0 && (
+            <Note
+              kind="warn"
+              title={t("workspace.attention")}
+              actions={
+                <>
+                  <a className="btn ghost sm" href={href({ page: "runs", status: primaryAttentionStatus })}>{t("overview.attention.view_all")}</a>
+                  <a className="btn sm" href={href({ page: "run", runId: attention[0].run_id })}>{t("workspace.run.open")}</a>
+                </>
+              }
+            >
+              {t("workspace.attention.detail", { count: attention.length })}
+              {attentionBreakdown ? ` (${attentionBreakdown})` : ""}
+            </Note>
+          )}
           <Panel title={t("overview.active.title")} flush>
             {!runs.data && !runs.error && <Loading />}
             {runs.data && active.length === 0 && <Empty title={t("overview.active.none")} action={<a className="btn" href={href({ page: "new" })}>{t("nav.menu.new_run")}</a>} />}

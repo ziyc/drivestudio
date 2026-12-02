@@ -2,6 +2,7 @@
 // Ctrl+B, nhớ trong trình duyệt), thanh trên có đường dẫn trang, nút hoạt động (run đang
 // chạy và việc nền), ô tìm nhanh (Ctrl+K), nút đổi giao diện sáng/tối và ngôn ngữ.
 import {
+  AlertTriangle,
   Bot,
   Box,
   Boxes,
@@ -251,7 +252,8 @@ export function Layout({ route, children }: { route: Route; children: ReactNode 
         </header>
         {(live.connection === "reconnecting" || live.jobsError) && (
           <div className="connection-banner" role="status">
-            {t(live.connection === "reconnecting" ? "workspace.connection.warning" : "workspace.jobs.warning")}
+            <AlertTriangle size={14} aria-hidden="true" />
+            <span>{t(live.connection === "reconnecting" ? "workspace.connection.warning" : "workspace.jobs.warning")}</span>
             <button className="btn ghost sm" onClick={live.refreshJobs}>{t("workspace.retry")}</button>
           </div>
         )}
