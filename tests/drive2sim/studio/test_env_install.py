@@ -96,3 +96,21 @@ def test_routes(tmp_path: Path) -> None:
         assert refused.status_code == 400 and "GPU" in refused.json()["error"]["message"]
         assert client.post("/api/environment/install", json={"from_step": 0}).status_code == 400
         assert client.post("/api/environment/install/cancel").json()["state"] == "idle"
+
+
+def test_smpl_upload(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import hashlib
+
+    data = b"approved model fixture"
+    monkeypatch.delenv("D2S_SMPL_MODEL", raising=False)
+    monkeypatch.delenv("D2S_SMPL_SHA256", raising=False)
+    workdir = Workdir(tmp_path / "work")
+    app = create_app(workdir, registry=StageRegistry(), frontend_dir=None)
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        url = "/api/environment/smpl"
+        assert client.put(url, content=data).status_code == 403
+        monkeypatch.setenv("D2S_SMPL_SHA256", hashlib.sha256(data).hexdigest())
+        assert client.put(url, content=b"wrong").status_code == 422
+        assert client.put(url, content=data).status_code == 200
+        assert client.put(url, content=b"wrong").status_code == 409
+    assert (workdir.root / "smpl_models" / "SMPL_NEUTRAL.pkl").read_bytes() == data
