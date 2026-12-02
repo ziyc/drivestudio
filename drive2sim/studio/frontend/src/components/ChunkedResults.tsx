@@ -25,7 +25,26 @@ export function ChunkedResults({ group }: { group: BenchmarkChunkedGroup }) {
   >
     <div className="stack" style={{ gap: 12 }}>
       <Note>{t("workspace.chunk.hint")}</Note>
-      {(group.warnings ?? []).map((warning, index) => <Note key={index} kind="warn">{warning}</Note>)}
+      {(group.warnings ?? []).length > 0 && (
+        <Note
+          kind="warn"
+          title={
+            (group.warnings?.length ?? 0) > 1
+              ? `${t("benchmark.warnings.title")} (${group.warnings!.length})`
+              : t("benchmark.warnings.title")
+          }
+        >
+          {(group.warnings?.length ?? 0) === 1 ? (
+            group.warnings![0]
+          ) : (
+            <ul>
+              {(group.warnings ?? []).map((warning, index) => (
+                <li key={index}>{warning}</li>
+              ))}
+            </ul>
+          )}
+        </Note>
+      )}
       <dl className="chunk-summary">
         <div><dt>PSNR ↑</dt><dd>{group.psnr == null ? "–" : `${fixed(group.psnr)} dB`}</dd></div>
         <div><dt>SSIM ↑</dt><dd>{fixed(group.ssim, 4)}</dd></div>

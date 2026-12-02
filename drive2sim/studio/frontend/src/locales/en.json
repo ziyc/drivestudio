@@ -1250,6 +1250,7 @@
   "benchmark.group.info": "Runs within the tie threshold (PSNR) of the best run are tied (≈). Ties are settled in turn by shifted-camera PSNR, static .ply PSNR, then train time (same GPU only). If any tied run lacks a value for a step, that step is skipped for the group.",
   "benchmark.group.winner": "Winner",
   "benchmark.group.no_winner": "No winner selected",
+  "benchmark.warnings.title": "Warning",
   "benchmark.decided.avg": "Better combined error",
   "benchmark.decided.r2": "Higher shifted-cam PSNR",
   "benchmark.decided.r3": "Higher static .ply PSNR",

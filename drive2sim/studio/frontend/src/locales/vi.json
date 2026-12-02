@@ -1250,6 +1250,7 @@
   "benchmark.group.info": "Thí nghiệm kém run đứng đầu dưới ngưỡng hoà (theo PSNR) được coi là ngang điểm (≈). Khi ngang điểm, hệ thống phân xử lần lượt theo: PSNR góc lệch, PSNR file .ply nền tĩnh, rồi thời gian train (chỉ khi chạy cùng GPU). Nếu một run ngang điểm bị thiếu số ở bước nào thì bước đó bị bỏ qua cho cả nhóm.",
   "benchmark.group.winner": "Đứng đầu",
   "benchmark.group.no_winner": "Chưa chọn được phương án đứng đầu",
+  "benchmark.warnings.title": "Cảnh báo",
   "benchmark.decided.avg": "Hơn điểm sai số gộp",
   "benchmark.decided.r2": "Hơn PSNR góc lệch",
   "benchmark.decided.r3": "Hơn PSNR file .ply nền tĩnh",

@@ -38,6 +38,27 @@ function benchmarkCellLabel(t: (key: string) => string, cell: string): string {
   return label === key ? cell : label;
 }
 
+/** Khung cảnh báo chuẩn cho nhóm/study/benchmark: đồng nhất bố cục tiêu đề + nội dung như Tổng quan. */
+function WarningNote({ warnings }: { warnings?: string[] }) {
+  const { t } = useI18n();
+  const list = warnings ?? [];
+  if (list.length === 0) return null;
+  const title = list.length > 1 ? `${t("benchmark.warnings.title")} (${list.length})` : t("benchmark.warnings.title");
+  return (
+    <Note kind="warn" title={title}>
+      {list.length === 1 ? (
+        list[0]
+      ) : (
+        <ul>
+          {list.map((warning) => (
+            <li key={warning}>{warning}</li>
+          ))}
+        </ul>
+      )}
+    </Note>
+  );
+}
+
 /** Số đoạn hỏng của một run: "0", hoặc "pinhole 1 · mắt cá 2" khi có hai nhóm; "–" khi chưa đo. */
 function segmentsText(row: BenchmarkRunRow, t: (key: string) => string): string {
   if (!row.frames_measured) return "–";
@@ -127,15 +148,7 @@ function GroupTable({ group, approachName }: { group: BenchmarkGroup; approachNa
               )}
             </div>
           )}
-          {(group.warnings ?? []).length > 0 && (
-            <Note kind="warn">
-              <ul>
-                {(group.warnings ?? []).map((warning) => (
-                  <li key={warning}>{warning}</li>
-                ))}
-              </ul>
-            </Note>
-          )}
+          <WarningNote warnings={group.warnings} />
           {rows.length > 0 && (
             <div className="table-wrap">
               <table className="benchmark-table">
@@ -242,15 +255,7 @@ function StudyPanel({ study, approachName }: { study: StudyResult; approachName:
     <div className="benchmark-card">
       <Panel title={`${t(`benchmark.study.kind.${study.kind}`)} · ${study.name}`} sub={t("benchmark.study.sub", { variable: xLabel, count: study.points.length })} info={t("benchmark.study.info")}>
         <div className="stack" style={{ gap: 12 }}>
-          {(study.warnings ?? []).length > 0 && (
-            <Note kind="warn">
-              <ul>
-                {(study.warnings ?? []).map((warning) => (
-                  <li key={warning}>{warning}</li>
-                ))}
-              </ul>
-            </Note>
-          )}
+          <WarningNote warnings={study.warnings} />
           {study.points.length > 0 && (
             <div className="table-wrap">
               <table className="benchmark-table">
@@ -371,15 +376,7 @@ export function BenchmarkPage({ name }: { name?: string }) {
             <b>{t("benchmark.rules.label")}:</b>{" "}
             <span>{t("benchmark.rules.text", { threshold: fixed(result.data.tie_threshold_db, 2) })}</span>
           </div>
-          {(result.data.warnings ?? []).length > 0 && (
-            <Note kind="warn">
-              <ul>
-                {(result.data.warnings ?? []).map((warning) => (
-                  <li key={warning}>{warning}</li>
-                ))}
-              </ul>
-            </Note>
-          )}
+          <WarningNote warnings={result.data.warnings} />
           {result.data.groups.map((group, index) => (
             <GroupTable key={`${group.bench_track}-${group.cell}-${group.scene_id}-${group.split_id}-${index}`} group={group} approachName={approachName} />
           ))}
