@@ -18,6 +18,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Optional
 
+from drive2sim.engine import machine
 from drive2sim.engine.environment import MissingModuleError, missing_module_message
 from drive2sim.engine.stage import StageCancelledError
 
@@ -83,18 +84,52 @@ def raise_open_file_limit() -> None:
             pass
 
 
+def _resolve_subprocess_env(
+    env: Optional[dict[str, str]], select_gpu: bool
+) -> tuple[Optional[dict[str, str]], Optional[int]]:
+    """Dựng môi trường cho tiến trình con, tự chọn GPU trống nhất trên máy nhiều GPU.
+
+    Nếu người dùng đã đặt ``CUDA_VISIBLE_DEVICES`` ở môi trường ngoài hoặc stage đã tự truyền
+    trong ``env`` thì giữ nguyên, không ghi đè. Trên máy 0–1 GPU hoặc không có ``nvidia-smi``,
+    ``machine.freest_gpu()`` trả ``None`` nên giữ hành vi mặc định.
+
+    Args:
+        env: Biến môi trường bổ sung của stage.
+        select_gpu: ``True`` để tự chọn GPU nhiều VRAM trống nhất khi chưa có
+            ``CUDA_VISIBLE_DEVICES``.
+
+    Returns:
+        Bộ ``(môi trường đầy đủ hoặc None, chỉ số GPU vừa tự chọn hoặc None)``.
+    """
+    chosen_gpu: Optional[int] = None
+    if (
+        select_gpu
+        and "CUDA_VISIBLE_DEVICES" not in os.environ
+        and (env is None or "CUDA_VISIBLE_DEVICES" not in env)
+    ):
+        chosen_gpu = machine.freest_gpu()
+    if env is None and chosen_gpu is None:
+        return None, None
+    merged = {**os.environ, **(env or {})}
+    if chosen_gpu is not None:
+        merged["CUDA_VISIBLE_DEVICES"] = str(chosen_gpu)
+    return merged, chosen_gpu
+
+
 def run_logged(
     command: list[str],
     log_path: Path,
     cwd: Optional[Path] = None,
     should_stop: Optional[Callable[[], bool]] = None,
     env: Optional[dict[str, str]] = None,
+    select_gpu: bool = True,
 ) -> None:
     """Chạy một câu lệnh, nối stdout và stderr vào ``log_path``.
 
     Ghi nối thay vì ghi đè, nên khi chạy tiếp một run bị ngắt, log của các lần trước vẫn còn.
     Dòng đầu mỗi lần chạy là chính câu lệnh, để biết lệnh nào sinh ra log. Trong lúc lệnh chạy,
-    cứ mỗi giây hỏi ``should_stop``; trả ``True`` thì dừng cả nhóm tiến trình của lệnh.
+    cứ mỗi giây hỏi ``should_stop``; trả ``True`` thì dừng cả nhóm tiến trình của lệnh. Trên máy
+    nhiều GPU chưa đặt ``CUDA_VISIBLE_DEVICES``, tự chọn GPU còn nhiều VRAM trống nhất.
 
     Args:
         command: Câu lệnh dạng danh sách, ví dụ ``[sys.executable, "-m", "..."]``.
@@ -103,6 +138,8 @@ def run_logged(
         should_stop: Hàm cho biết người dùng đã yêu cầu huỷ chưa, thường là
             ``ctx.should_stop`` của stage.
         env: Biến môi trường thêm cho lệnh, cộng vào môi trường hiện tại.
+        select_gpu: ``True`` (mặc định) để tự chọn GPU rảnh nhất trên máy nhiều GPU khi chưa có
+            ``CUDA_VISIBLE_DEVICES``; đặt ``False`` cho lệnh dùng nhiều GPU cùng lúc.
 
     Raises:
         StageCancelledError: Nếu bị huỷ giữa chừng.
@@ -112,8 +149,11 @@ def run_logged(
             log, để người dùng thấy nguyên nhân mà không phải mở file.
     """
     log_path.parent.mkdir(parents=True, exist_ok=True)
+    effective_env, chosen_gpu = _resolve_subprocess_env(env, select_gpu)
     with log_path.open("a", encoding="utf-8") as log_file:
         log_file.write("$ " + " ".join(command) + "\n")
+        if chosen_gpu is not None:
+            log_file.write(f"[d2s] tự chọn GPU {chosen_gpu} (nhiều VRAM trống nhất)\n")
         log_file.flush()
         start = log_file.tell()  # chỉ xét đầu ra của lần chạy này, không phải các lần trước
         raise_open_file_limit()
@@ -123,7 +163,7 @@ def run_logged(
             stderr=subprocess.STDOUT,
             cwd=cwd,
             start_new_session=True,
-            env={**os.environ, **env} if env else None,
+            env=effective_env,
         )
         while True:
             try:
