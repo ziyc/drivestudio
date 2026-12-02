@@ -14,9 +14,13 @@ export interface Point {
 
 const W = 560;
 const H = 240;
-const PAD = { left: 62, right: 20, top: 18, bottom: 42 };
+const PAD = { left: 62, right: 20, top: 18, bottom: 48 };
 // Màu phân loại cho approach: phân biệt được ở cả nền sáng và tối, không trùng màu trạng thái.
 const SERIES = ["#5ca8ff", "#c38cff", "#2fc6c6", "#ff8fb1", "#a3c95a", "#f0a35e"];
+
+function ellipsize(text: string, maxChars: number): string {
+  return text.length > maxChars ? `${text.slice(0, Math.max(1, maxChars - 1))}…` : text;
+}
 
 function niceTicks(min: number, max: number, count = 4): number[] {
   const step = (max - min) / count;
@@ -33,15 +37,29 @@ function scale(values: number[], margin = 0): [number, number] {
   return [Math.max(floor, min - pad), max + pad];
 }
 
-function project(points: Point[], margin = 0) {
+function project(points: Point[], margin = 0, height = H) {
   const xRange = scale(points.map((p) => p.x), margin);
   const yRange = scale(points.map((p) => p.y), margin);
   const px = (x: number) => PAD.left + ((x - xRange[0]) / (xRange[1] - xRange[0])) * (W - PAD.left - PAD.right);
-  const py = (y: number) => H - PAD.bottom - ((y - yRange[0]) / (yRange[1] - yRange[0])) * (H - PAD.top - PAD.bottom);
+  const py = (y: number) => height - PAD.bottom - ((y - yRange[0]) / (yRange[1] - yRange[0])) * (height - PAD.top - PAD.bottom);
   return { xRange, yRange, px, py };
 }
 
-function Axes({ xRange, yRange, xLabel, px, py }: { xRange: [number, number]; yRange: [number, number]; xLabel: string; px: (x: number) => number; py: (y: number) => number }) {
+function Axes({
+  xRange,
+  yRange,
+  xLabel,
+  px,
+  py,
+  height = H,
+}: {
+  xRange: [number, number];
+  yRange: [number, number];
+  xLabel: string;
+  px: (x: number) => number;
+  py: (y: number) => number;
+  height?: number;
+}) {
   const yTicks = niceTicks(yRange[0], yRange[1]);
   const xTicks = niceTicks(xRange[0], xRange[1]);
   const digits = (range: [number, number]) => (range[1] - range[0] < 5 ? 2 : range[1] - range[0] < 50 ? 1 : 0);
@@ -53,19 +71,19 @@ function Axes({ xRange, yRange, xLabel, px, py }: { xRange: [number, number]; yR
       {yTicks.map((y) => (
         <g key={`y${y}`}>
           <line className="grid" x1={PAD.left} x2={W - PAD.right} y1={py(y)} y2={py(y)} />
-          <text x={PAD.left - 8} y={py(y) + 6} textAnchor="end">
+          <text x={PAD.left - 8} y={py(y) + 4} textAnchor="end">
             {tick(y, yRange)}
           </text>
         </g>
       ))}
       {xTicks.map((x, i) => (
-        <text key={`x${x}`} x={px(x)} y={H - 15} textAnchor={i === 0 ? "start" : i === xTicks.length - 1 ? "end" : "middle"}>
+        <text key={`x${x}`} x={px(x)} y={height - 26} textAnchor={i === 0 ? "start" : i === xTicks.length - 1 ? "end" : "middle"}>
           {tick(x, xRange)}
         </text>
       ))}
-      <line className="axis" x1={PAD.left} y1={H - PAD.bottom} x2={W - PAD.right} y2={H - PAD.bottom} />
-      {/* Đơn vị trục ngang: ngay trên trục, góc phải, để không đè lên số. */}
-      <text className="axis-unit" x={W - PAD.right} y={H - PAD.bottom - 8} textAnchor="end">
+      <line className="axis" x1={PAD.left} y1={height - PAD.bottom} x2={W - PAD.right} y2={height - PAD.bottom} />
+      {/* Đơn vị trục ngang đặt dưới dãy số trục X để không bao giờ đè chấm hay đường biểu đồ. */}
+      <text className="axis-unit" x={W - PAD.right} y={height - 6} textAnchor="end">
         {xLabel}
       </text>
     </g>
@@ -113,8 +131,9 @@ export function ScatterChart({
   /** Mỗi nhóm một đường Pareto riêng (ví dụ mỗi split), thay vì một đường chung. */
   frontByGroup?: boolean;
 }) {
-  // Chừa 22% lề để chấm và nhãn không nằm sát trục hoặc đè lên đơn vị trục ngang.
-  const { xRange, yRange, px, py } = project(points, 0.22);
+  const height = 276;
+  // Chừa 18% lề để chấm và nhãn nằm gọn trong khung vẽ.
+  const { xRange, yRange, px, py } = project(points, 0.18, height);
   const best = Math.max(...points.map((p) => p.y));
   const groups = groupOrder ?? [...new Set(points.map((p) => p.group ?? p.name ?? ""))];
   const groupOf = (p: Point) => p.group ?? p.name ?? "";
@@ -124,22 +143,91 @@ export function ScatterChart({
       ? groups.map((g) => ({ group: g, points: paretoFront(points.filter((p) => groupOf(p) === g), xBetter) }))
       : [{ group: "", points: paretoFront(points, xBetter) }];
   const marked = (p: Point) => (xBetter ? fronts.some((f) => f.points.includes(p)) : p.y === best);
-  // Đẩy nhãn của các chấm gần nhau ra xa theo chiều dọc và giữ cách trục đáy để không đè trục.
-  const labelY = new Map<Point, number>();
-  const placed: { x: number; y: number }[] = [];
-  const maxLabelY = H - PAD.bottom - 18;
-  for (const p of [...points].sort((a, b) => py(a.y) - py(b.y))) {
-    let y = Math.min(maxLabelY, Math.max(PAD.top + 12, py(p.y) + 5));
-    while (placed.some((q) => Math.abs(q.x - px(p.x)) < 170 && Math.abs(q.y - y) < 19)) {
-      y = y + 19 <= maxLabelY ? y + 19 : y - 19;
+  const dense = points.length > 6;
+  const displayName = (p: Point): string => {
+    if (!p.name) return "";
+    if (!dense || marked(p)) return p.name;
+    // Khi nhiều điểm: màu đã thể hiện approach/split (có chú thích dưới biểu đồ), nên điểm không
+    // nằm trên biên Pareto chỉ ghi 4 ký tự cuối của run_id để tránh chồng chữ.
+    const parts = p.name.trim().split(/\s+/);
+    return parts.length > 1 ? parts[parts.length - 1] : p.name;
+  };
+  // Đặt nhãn 2D theo hộp chữ nhật (trái/phải/trên/dưới) không đè nhau và nằm gọn trong khung vẽ.
+  type Box = { x1: number; y1: number; x2: number; y2: number };
+  type Placement = { x: number; y: number; anchor: "start" | "end" | "middle"; text: string; leader: boolean };
+  const placements = new Map<Point, Placement>();
+  const boxes: Box[] = points.map((p) => ({ x1: px(p.x) - 8, y1: py(p.y) - 8, x2: px(p.x) + 8, y2: py(p.y) + 8 }));
+  const minX = PAD.left + 4;
+  const maxX = W - PAD.right - 4;
+  const minY = PAD.top + 12;
+  const maxY = height - PAD.bottom - 8;
+  const overlaps = (a: Box, b: Box) => a.x1 < b.x2 && a.x2 > b.x1 && a.y1 < b.y2 && a.y2 > b.y1;
+  const ordered = [...points].sort((a, b) => (marked(b) ? 1 : 0) - (marked(a) ? 1 : 0) || py(a.y) - py(b.y));
+  for (const p of ordered) {
+    const text = displayName(p);
+    if (!text) continue;
+    const cx = px(p.x);
+    const cy = py(p.y);
+    const w = Math.max(30, text.length * 6.9 + 6);
+    const h = 15;
+    const rightFirst = cx <= W * 0.68;
+    const candidates: { x: number; y: number; anchor: "start" | "end" | "middle" }[] = [
+      ...(rightFirst
+        ? [
+            { x: cx + 11, y: cy + 4, anchor: "start" as const },
+            { x: cx - 11, y: cy + 4, anchor: "end" as const },
+          ]
+        : [
+            { x: cx - 11, y: cy + 4, anchor: "end" as const },
+            { x: cx + 11, y: cy + 4, anchor: "start" as const },
+          ]),
+      { x: cx, y: cy - 12, anchor: "middle" },
+      { x: cx, y: cy + 20, anchor: "middle" },
+      { x: cx + 12, y: cy - 12, anchor: "start" },
+      { x: cx - 12, y: cy - 12, anchor: "end" },
+      { x: cx + 12, y: cy + 20, anchor: "start" },
+      { x: cx - 12, y: cy + 20, anchor: "end" },
+      { x: cx, y: cy - 28, anchor: "middle" },
+      { x: cx, y: cy + 36, anchor: "middle" },
+      { x: cx + 22, y: cy - 24, anchor: "start" },
+      { x: cx - 22, y: cy - 24, anchor: "end" },
+      { x: cx + 22, y: cy + 32, anchor: "start" },
+      { x: cx - 22, y: cy + 32, anchor: "end" },
+    ];
+    const boxOf = (cand: { x: number; y: number; anchor: "start" | "end" | "middle" }): Box => {
+      const x1 = cand.anchor === "start" ? cand.x : cand.anchor === "end" ? cand.x - w : cand.x - w / 2;
+      return { x1, y1: cand.y - h + 3, x2: x1 + w, y2: cand.y + 3 };
+    };
+    const inBounds = (b: Box) => b.x1 >= minX && b.x2 <= maxX && b.y1 >= PAD.top && b.y2 <= height - PAD.bottom;
+    let chosen: { x: number; y: number; anchor: "start" | "end" | "middle" } | null = null;
+    for (const cand of candidates) {
+      const b = boxOf(cand);
+      if (inBounds(b) && !boxes.some((q) => overlaps(b, q))) {
+        chosen = cand;
+        boxes.push(b);
+        break;
+      }
     }
-    placed.push({ x: px(p.x), y });
-    labelY.set(p, y);
+    // Với điểm Pareto luôn giữ nhãn; điểm không phải Pareto bị kẹt hoàn toàn trong cụm quá dày thì
+    // ẩn nhãn tĩnh (rê chuột vẫn hiện đủ thông tin) thay vì đè chữ lên nhau.
+    if (!chosen && marked(p)) {
+      const fallback = candidates.find((c) => inBounds(boxOf(c))) ?? {
+        x: Math.min(maxX - w, Math.max(minX, cx + 10)),
+        y: Math.min(maxY, Math.max(minY, cy + 4)),
+        anchor: "start" as const,
+      };
+      chosen = fallback;
+      boxes.push(boxOf(fallback));
+    }
+    if (chosen) {
+      const dist = Math.hypot(chosen.x - cx, chosen.y - 4 - cy);
+      placements.set(p, { ...chosen, text, leader: dist > 18 });
+    }
   }
   const color = (p: Point) => SERIES[Math.max(0, groups.indexOf(groupOf(p))) % SERIES.length];
   return (
-    <svg className="chart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={label}>
-      <Axes xRange={xRange} yRange={yRange} xLabel={xLabel} px={px} py={py} />
+    <svg className="chart" viewBox={`0 0 ${W} ${height}`} role="img" aria-label={label}>
+      <Axes xRange={xRange} yRange={yRange} xLabel={xLabel} px={px} py={py} height={height} />
       {fronts.map(
         (front) =>
           front.points.length > 1 && (
@@ -151,20 +239,27 @@ export function ScatterChart({
             />
           ),
       )}
-      {points.map((p) => (
-        <g key={p.label}>
-          {marked(p) && <circle cx={px(p.x)} cy={py(p.y)} r={10} fill="none" stroke="var(--accent)" strokeWidth={2} />}
-          <circle className="dot" cx={px(p.x)} cy={py(p.y)} r={6} fill={color(p)}>
-            <title>{`${p.label}: ${p.y.toFixed(2)}`}</title>
-          </circle>
-          {p.name && (
-            // Chấm ở phần phải của biểu đồ thì ghi nhãn sang trái, để không bị cắt ở mép.
-            <text className="dot-label" x={px(p.x) + (px(p.x) > W * 0.7 ? -14 : 14)} y={labelY.get(p) ?? py(p.y) + 5} textAnchor={px(p.x) > W * 0.7 ? "end" : "start"}>
-              {p.name}
-            </text>
-          )}
-        </g>
-      ))}
+      {points.map((p) => {
+        const place = placements.get(p);
+        const cx = px(p.x);
+        const cy = py(p.y);
+        return (
+          <g key={p.label}>
+            {place?.leader && (
+              <line className="dot-leader" x1={cx} y1={cy} x2={place.x} y2={place.y - 4} />
+            )}
+            {marked(p) && <circle cx={cx} cy={cy} r={9.5} fill="none" stroke="var(--accent)" strokeWidth={1.8} />}
+            <circle className="dot" cx={cx} cy={cy} r={5.5} fill={color(p)}>
+              <title>{`${p.name ? `${p.name} · ` : ""}${p.label}: PSNR ${p.y.toFixed(2)} dB, ${p.x.toFixed(2)} ${xLabel}`}</title>
+            </circle>
+            {place && (
+              <text className="dot-label" x={place.x} y={place.y} textAnchor={place.anchor}>
+                {place.text}
+              </text>
+            )}
+          </g>
+        );
+      })}
     </svg>
   );
 }
@@ -221,37 +316,56 @@ export function GroupedBarChart({
   // Trục y không bắt đầu từ 0: PSNR các vùng khác nhau vài dB, bắt đầu từ 0 sẽ làm mất khác biệt.
   const low = Math.floor(Math.min(...values) - 1);
   const high = Math.ceil(Math.max(...values) + 0.5);
-  const py = (y: number) => H - PAD.bottom - ((y - low) / (high - low)) * (H - PAD.top - PAD.bottom);
+  const rotated = groups.length > 5 || groups.some((g) => g.label.length > 14);
+  const bottom = rotated ? 86 : PAD.bottom;
+  const height = rotated ? 286 : H;
+  const py = (y: number) => height - bottom - ((y - low) / (high - low)) * (height - PAD.top - bottom);
   const slot = (W - PAD.left - PAD.right) / groups.length;
   const bar = Math.min(22, (slot * 0.8) / seriesNames.length);
   return (
-    <svg className="chart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={label}>
+    <svg className="chart" viewBox={`0 0 ${W} ${height}`} role="img" aria-label={label}>
       {niceTicks(low, high).map((y) => (
         <g key={y}>
           <line className="grid" x1={PAD.left} x2={W - PAD.right} y1={py(y)} y2={py(y)} />
-          <text x={PAD.left - 8} y={py(y) + 6} textAnchor="end">
+          <text x={PAD.left - 8} y={py(y) + 4} textAnchor="end">
             {y.toFixed(0)}
           </text>
         </g>
       ))}
       {groups.map((group, gi) => {
         const x0 = PAD.left + gi * slot + (slot - bar * seriesNames.length) / 2;
+        const cx = PAD.left + gi * slot + slot / 2;
+        const shownLabel = ellipsize(group.label, rotated ? 16 : 14);
         return (
           <g key={group.label}>
             {group.values.map((value, si) =>
               value == null ? null : (
-                <rect key={si} className="bar" x={x0 + si * bar} y={py(value)} width={bar - 2} height={H - PAD.bottom - py(value)} style={{ fill: seriesColor(si) }}>
+                <rect key={si} className="bar" x={x0 + si * bar} y={py(value)} width={Math.max(2, bar - 2)} height={height - bottom - py(value)} style={{ fill: seriesColor(si) }}>
                   <title>{`${group.label}, ${seriesNames[si]}: ${value.toFixed(2)} ${unit}`}</title>
                 </rect>
               ),
             )}
-            <text x={PAD.left + gi * slot + slot / 2} y={H - 15} textAnchor="middle">
-              {group.label}
-            </text>
+            {rotated ? (
+              <text
+                className="bar-xlabel"
+                x={cx}
+                y={height - bottom + 14}
+                textAnchor="end"
+                transform={`rotate(-38 ${cx} ${height - bottom + 14})`}
+              >
+                <title>{group.label}</title>
+                {shownLabel}
+              </text>
+            ) : (
+              <text x={cx} y={height - 20} textAnchor="middle">
+                <title>{group.label}</title>
+                {shownLabel}
+              </text>
+            )}
           </g>
         );
       })}
-      <line className="axis" x1={PAD.left} y1={H - PAD.bottom} x2={W - PAD.right} y2={H - PAD.bottom} />
+      <line className="axis" x1={PAD.left} y1={height - bottom} x2={W - PAD.right} y2={height - bottom} />
     </svg>
   );
 }
@@ -270,10 +384,12 @@ export function StackedBarChart({
 }) {
   const totals = rows.map((r) => r.parts.reduce((a, p) => a + p.value, 0));
   const max = Math.max(...totals, 1);
-  const rowH = 30;
-  const left = 150;
+  const rowH = 28;
+  const maxLabelLen = Math.max(...rows.map((r) => r.label.length), 8);
+  const left = Math.min(188, Math.max(126, Math.round(maxLabelLen * 7.2) + 14));
+  const maxChars = Math.max(14, Math.floor((left - 14) / 7.2));
   const height = PAD.top + rows.length * rowH + 10;
-  const sx = (v: number) => (v / max) * (W - left - 120);
+  const sx = (v: number) => (v / max) * (W - left - 110);
   return (
     <svg className="chart" viewBox={`0 0 ${W} ${height}`} role="img" aria-label={label}>
       {rows.map((row, ri) => {
@@ -281,20 +397,21 @@ export function StackedBarChart({
         const y = PAD.top + ri * rowH;
         return (
           <g key={row.label}>
-            <text x={left - 8} y={y + rowH / 2 + 5} textAnchor="end">
-              {row.label}
+            <text className="bar-ylabel" x={left - 8} y={y + rowH / 2 + 4} textAnchor="end">
+              <title>{row.label}</title>
+              {ellipsize(row.label, maxChars)}
             </text>
             {row.parts.map((part, pi) => {
               const w = sx(part.value);
               const rect = (
-                <rect key={pi} className="bar" x={x} y={y + 4} width={Math.max(0, w - 1)} height={rowH - 10} style={{ fill: seriesColor(pi), opacity: part.faded ? 0.4 : 1 }}>
+                <rect key={pi} className="bar" x={x} y={y + 4} width={Math.max(0, w - 1)} height={rowH - 9} style={{ fill: seriesColor(pi), opacity: part.faded ? 0.4 : 1 }}>
                   <title>{`${row.label}, ${partNames[pi]}: ${format(part.value)}${part.faded ? " (cache)" : ""}`}</title>
                 </rect>
               );
               x += w;
               return rect;
             })}
-            <text x={x + 6} y={y + rowH / 2 + 5}>
+            <text className="bar-ylabel" x={x + 6} y={y + rowH / 2 + 4}>
               {format(totals[ri])}
             </text>
           </g>

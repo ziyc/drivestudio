@@ -16,7 +16,7 @@ import { ApiError, api, asApiError, playableUrl, post, preferredVideo, seg, useA
 import type { List, Manifest, ReportRow, SceneDetail, Video } from "../api/types";
 import { GroupedBarChart, Legend, MultiLineChart, ScatterChart, seriesColor, StackedBarChart, type Point } from "../components/charts";
 import { Exportable } from "../components/figureExport";
-import { count, duration, Empty, ErrorBox, InfoTip, Loading, Note, PageHead, Panel, Segmented, Tabs } from "../components/ui";
+import { count, duration, Empty, ErrorBox, fixed, InfoTip, Loading, Note, PageHead, Panel, Segmented, Tabs } from "../components/ui";
 import { ConfigText } from "../components/ConfigText";
 import { SaveBenchmarkDialog } from "../components/SaveBenchmark";
 import { useI18n } from "../i18n";
@@ -199,7 +199,7 @@ export function ComparePage({ sceneId = "", splitId = "", runIds }: { sceneId?: 
           </>
         }
       />
-      <div className="row wrap">
+      <div className="compare-filters">
         <label className="field">
           <span>{t("compare.field.scene")}</span>
           <select value={allScenes ? ALL_SCENES : currentScene} disabled={!scenes.data?.items.length} onChange={(e) => go({ page: "compare", sceneId: e.target.value })}>
@@ -220,6 +220,45 @@ export function ComparePage({ sceneId = "", splitId = "", runIds }: { sceneId?: 
         </label>
       </div>
 
+      {!allScenes && rows.length > 0 && (() => {
+        const pickBest = (pick: (r: ReportRow) => number | null | undefined, better: "high" | "low") =>
+          rows.reduce<ReportRow | null>((best, r) => {
+            const v = pick(r);
+            if (v == null) return best;
+            if (!best) return r;
+            const bv = pick(best)!;
+            return (better === "high" ? v > bv : v < bv) ? r : best;
+          }, null);
+        const bestAvg = pickBest((r) => r.avg_error, "low");
+        const bestPsnr = pickBest((r) => r.psnr, "high");
+        const bestTrain = pickBest((r) => r.train_time_s, "low");
+        const bestVram = pickBest((r) => r.peak_vram_mb, "low");
+        const cards = [
+          bestAvg && { key: "avg", label: t("compare.kpi.best_avg"), better: "low" as const, value: fixed(bestAvg.avg_error, 4), unit: "", run: bestAvg },
+          bestPsnr && { key: "psnr", label: t("compare.kpi.best_psnr"), better: "high" as const, value: fixed(bestPsnr.psnr, 2), unit: "dB", run: bestPsnr },
+          bestTrain && { key: "train", label: t("compare.kpi.fastest_train"), better: "low" as const, value: duration(bestTrain.train_time_s), unit: "", run: bestTrain },
+          bestVram && { key: "vram", label: t("compare.kpi.lowest_vram"), better: "low" as const, value: fixed((bestVram.peak_vram_mb ?? 0) / 1024, 1), unit: "GB", run: bestVram },
+        ].filter((c): c is NonNullable<typeof c> => Boolean(c));
+        if (!cards.length) return null;
+        return (
+          <div className={`stat-row${cards.length === 3 ? " cols-3" : ""}`}>
+            {cards.map((c) => (
+              <a key={c.key} className="stat stat-link" href={href({ page: "run", runId: c.run.run_id })}>
+                <span className="label">
+                  {c.label}
+                  <BetterArrow better={c.better} />
+                </span>
+                <span className="value">
+                  {c.value}
+                  {c.unit && <small>{c.unit}</small>}
+                </span>
+                <span className="small muted ellipsis">{`${c.run.approach_id} ${c.run.run_id.slice(-4)}`}</span>
+              </a>
+            ))}
+          </div>
+        );
+      })()}
+
       {onlyRuns && (
         <Note>
           {t("compare.only_runs", { count: onlyRuns.size })}{" "}
@@ -238,7 +277,7 @@ export function ComparePage({ sceneId = "", splitId = "", runIds }: { sceneId?: 
       )}
 
       {group && sort && (
-        <section className="panel">
+        <section className="compare-table-card">
           <Tabs<string> value={group.id} onChange={chooseGroup} items={groups.map((g) => ({ value: g.id, label: t(g.label) }))} />
           <div className="table-toolbar">
             <span className="small muted row" style={{ gap: 2 }}>
@@ -306,8 +345,8 @@ export function ComparePage({ sceneId = "", splitId = "", runIds }: { sceneId?: 
             <table className="compare-table">
               <thead>
                 <tr>
-                  <th className="num">#</th>
-                  <th>{t("runs.table.run")}</th>
+                  <th className="num sticky-rank">#</th>
+                  <th className="sticky-run">{t("runs.table.run")}</th>
                   {!currentSplit && !grouped && <th>{t("compare.table.split")}</th>}
                   <th>{t("runs.table.options")}</th>
                   {group.metrics.map((metric) => (
@@ -367,8 +406,8 @@ export function ComparePage({ sceneId = "", splitId = "", runIds }: { sceneId?: 
                 </tr>
                 {block.rows.map((row, index) => (
                   <tr key={row.run_id}>
-                    <td className="num faint">{sort.value(row) == null ? "–" : index + 1}</td>
-                    <td>
+                    <td className={`num sticky-rank ${index === 0 && sort.value(row) != null ? "rank-top" : "faint"}`}>{sort.value(row) == null ? "–" : index + 1}</td>
+                    <td className="sticky-run">
                       <a className="id" href={href({ page: "run", runId: row.run_id })}>{row.run_id}</a>
                       <div className="small faint row" style={{ gap: 6 }}>
                         {row.approach_id}
@@ -399,10 +438,12 @@ export function ComparePage({ sceneId = "", splitId = "", runIds }: { sceneId?: 
       {chartRows.length > 0 && <Charts rows={chartView} splits={chartSplits} grouped={grouped || allScenes} gpus={gpus} source={figureSource} />}
 
       {rows.length > 1 && (
-        <Panel title={t("compare.side.title")} info={t("compare.side.info")}>
-          {/* key: đổi cảnh hoặc split thì chọn lại hai run, không giữ run của cảnh cũ. */}
-          <SideBySide key={`${allScenes ? ALL_SCENES : currentScene}/${currentSplit}`} rows={rows} />
-        </Panel>
+        <div className="chart-card">
+          <Panel title={t("compare.side.title")} info={t("compare.side.info")}>
+            {/* key: đổi cảnh hoặc split thì chọn lại hai run, không giữ run của cảnh cũ. */}
+            <SideBySide key={`${allScenes ? ALL_SCENES : currentScene}/${currentSplit}`} rows={rows} />
+          </Panel>
+        </div>
       )}
     </div>
   );
@@ -455,72 +496,84 @@ function Charts({ rows: sorted, splits, grouped, gpus, source }: { rows: ReportR
         return { value: stages.reduce((sum, [, v]) => sum + v.seconds, 0), faded: stages.length > 0 && stages.every(([, v]) => v.reused) };
       }),
     }));
+  const scatterGroups = grouped ? splits : [...new Set(withPsnr.map((r) => r.approach_id))];
+  const scatterLegend = scatterGroups.map((name, i) => ({ name, color: seriesColor(i) }));
+  const wideBars = timeRows.length > 7 || regionGroups.length > 7;
   return (
     <>
       <div className="grid-2">
         {plots.map((plot) => (
-          <Panel key={plot.key} title={titled(`compare.chart.${plot.key}`, splitWarn, plot.hardware && gpuWarn)} info={t("compare.chart.pareto_hint")}>
-            {plot.points.length ? (
-              <>
+          <div key={plot.key} className="chart-card">
+            <Panel title={titled(`compare.chart.${plot.key}`, splitWarn, plot.hardware && gpuWarn)} info={t("compare.chart.pareto_hint")}>
+              {plot.points.length ? (
                 <Exportable
                   info={{
                     title: t(`compare.chart.${plot.key}`),
                     notes: notes(splitNote, plot.hardware && gpuNote, t("compare.chart.pareto_hint")),
                     source,
-                    legend: grouped ? splits.map((name, i) => ({ name, color: seriesColor(i) })) : [],
-                  }}>
+                    legend: scatterLegend,
+                  }}
+                  legend={scatterLegend.length > 1 || grouped ? <Legend items={scatterLegend} /> : undefined}
+                >
                   <ScatterChart
                     points={plot.points}
                     label={t(`compare.chart.${plot.key}`)}
                     xLabel={plot.xLabel}
                     xBetter={plot.xBetter}
-                    groups={grouped ? splits : undefined}
+                    groups={scatterGroups}
                     frontByGroup={grouped}
                   />
                 </Exportable>
-                {grouped && <Legend items={splits.map((name, i) => ({ name, color: seriesColor(i) }))} />}
-              </>
-            ) : (
-              <p className="muted small">{t("compare.chart.none")}</p>
-            )}
-          </Panel>
+              ) : (
+                <p className="muted small">{t("compare.chart.none")}</p>
+              )}
+            </Panel>
+          </div>
         ))}
-        <Panel title={titled("compare.chart.regions", splitWarn)} info={t("compare.chart.regions_hint")}>
-          {regionGroups.length ? (
-            <>
+      </div>
+      <div className={wideBars ? "stack" : "grid-2"}>
+        <div className="chart-card">
+          <Panel title={titled("compare.chart.regions", splitWarn)} info={t("compare.chart.regions_hint")}>
+            {regionGroups.length ? (
               <Exportable
                 info={{
                   title: t("compare.chart.regions"),
                   notes: notes(splitNote),
                   source,
                   legend: regionSeries.map((name, i) => ({ name, color: seriesColor(i) })),
-                }}>
-                <GroupedBarChart groups={regionGroups} seriesNames={regionSeries} label={t("compare.chart.regions")} unit="dB" />
+                }}
+                legend={<Legend items={regionSeries.map((name, i) => ({ name, color: seriesColor(i) }))} />}
+              >
+                <div style={wideBars ? { maxWidth: 880 } : undefined}>
+                  <GroupedBarChart groups={regionGroups} seriesNames={regionSeries} label={t("compare.chart.regions")} unit="dB" />
+                </div>
               </Exportable>
-              <Legend items={regionSeries.map((name, i) => ({ name, color: seriesColor(i) }))} />
-            </>
-          ) : (
-            <p className="muted small">{t("compare.chart.none")}</p>
-          )}
-        </Panel>
-        <Panel title={titled("compare.chart.breakdown", gpuWarn)} info={t("compare.chart.breakdown_hint")}>
-          {timeRows.length ? (
-            <>
+            ) : (
+              <p className="muted small">{t("compare.chart.none")}</p>
+            )}
+          </Panel>
+        </div>
+        <div className="chart-card">
+          <Panel title={titled("compare.chart.breakdown", gpuWarn)} info={t("compare.chart.breakdown_hint")}>
+            {timeRows.length ? (
               <Exportable
                 info={{
                   title: t("compare.chart.breakdown"),
                   notes: notes(gpuNote),
                   source,
                   legend: TIME_PARTS.map((p, i) => ({ name: t(`compare.chart.part.${p}`), color: seriesColor(i) })),
-                }}>
-                <StackedBarChart rows={timeRows} partNames={TIME_PARTS.map((p) => t(`compare.chart.part.${p}`))} label={t("compare.chart.breakdown")} format={(s) => duration(s)} />
+                }}
+                legend={<Legend items={TIME_PARTS.map((p, i) => ({ name: t(`compare.chart.part.${p}`), color: seriesColor(i) }))} />}
+              >
+                <div style={wideBars ? { maxWidth: 880 } : undefined}>
+                  <StackedBarChart rows={timeRows} partNames={TIME_PARTS.map((p) => t(`compare.chart.part.${p}`))} label={t("compare.chart.breakdown")} format={(s) => duration(s)} />
+                </div>
               </Exportable>
-              <Legend items={TIME_PARTS.map((p, i) => ({ name: t(`compare.chart.part.${p}`), color: seriesColor(i) }))} />
-            </>
-          ) : (
-            <p className="muted small">{t("compare.chart.none")}</p>
-          )}
-        </Panel>
+            ) : (
+              <p className="muted small">{t("compare.chart.none")}</p>
+            )}
+          </Panel>
+        </div>
       </div>
       <TrainCurves rows={rows} grouped={grouped} warn={splitWarn} note={splitNote} source={source} />
     </>
@@ -552,29 +605,34 @@ function TrainCurves({ rows, grouped, warn, note, source }: { rows: ReportRow[];
     .map((r) => ({ name: `${r.approach_id} ${r.run_id.slice(-4)}${grouped ? ` · ${r.split_id}` : ""}`, points: curves[r.run_id] ?? [] }))
     .filter((s) => s.points.length > 1);
   if (!series.length) return null;
+  const legendItems = series.map((s, i) => ({ name: s.name, color: seriesColor(i) }));
   return (
-    <Panel
-      title={
-        <span className="row" style={{ gap: 6 }}>
-          {t("compare.chart.curves")}
-          {warn}
-        </span>
-      }
-      info={t("compare.chart.curves_hint")}>
-      {/* Biểu đồ vẽ theo viewBox cố định: giới hạn bề rộng để chữ trên trục không phóng quá to. */}
-      <div style={{ maxWidth: 820 }}>
+    <div className="chart-card">
+      <Panel
+        title={
+          <span className="row" style={{ gap: 6 }}>
+            {t("compare.chart.curves")}
+            {warn}
+          </span>
+        }
+        info={t("compare.chart.curves_hint")}
+      >
+        {/* Biểu đồ vẽ theo viewBox cố định: giới hạn bề rộng để chữ trên trục không phóng quá to. */}
         <Exportable
           info={{
             title: t("compare.chart.curves"),
             notes: note ? [note] : [],
             source,
-            legend: series.map((s, i) => ({ name: s.name, color: seriesColor(i) })),
-          }}>
-          <MultiLineChart series={series} label={t("compare.chart.curves")} xLabel={t("run.curve.step")} />
+            legend: legendItems,
+          }}
+          legend={<Legend items={legendItems} />}
+        >
+          <div style={{ maxWidth: 880 }}>
+            <MultiLineChart series={series} label={t("compare.chart.curves")} xLabel={t("run.curve.step")} />
+          </div>
         </Exportable>
-      </div>
-      <Legend items={series.map((s, i) => ({ name: s.name, color: seriesColor(i) }))} />
-    </Panel>
+      </Panel>
+    </div>
   );
 }
 
@@ -624,8 +682,8 @@ function SideBySide({ rows }: { rows: ReportRow[] }) {
     setPlaying(!playing);
   };
   return (
-    <div className="stack" style={{ gap: 12 }}>
-      <div className="row wrap" style={{ gap: 12, alignItems: "flex-end" }}>
+    <div className="stack" style={{ gap: 14 }}>
+      <div className="compare-video-bar">
         {[
           { label: t("compare.side.left"), value: left, set: setLeft },
           { label: t("compare.side.right"), value: right, set: setRight },
