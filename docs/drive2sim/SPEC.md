@@ -150,6 +150,11 @@ giao diện nêu rõ trạng thái. Các số trên ảnh mockup chỉ minh ho�
 
 
 **A. Dữ liệu đầu vào**
+
+Waymo nhận file TFRecord có hoặc không có tiền tố `training_`. Khi SDK cần môi trường riêng,
+có thể chọn Python cho riêng bước tiền xử lý Waymo bằng `D2S_WAYMO_PYTHON`; không đổi môi
+trường của Studio hoặc các dataset khác (ARCHITECTURE mục 4.2, CONTRACTS mục 10.4).
+
 - Tổng quan cảnh: nguồn, số khung, thời lượng, những gì có và thiếu (từ manifest).
 - Sơ đồ rig nhìn từ trên xuống: vị trí, hướng, FOV, loại ống kính của từng camera.
 - Quỹ đạo xe trên bản đồ 2D, có thanh thời gian.

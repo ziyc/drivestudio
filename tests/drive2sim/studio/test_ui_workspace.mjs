@@ -12,7 +12,7 @@ const React = require("react");
 const { renderToStaticMarkup } = require("react-dom/server");
 const { createServer } = await import(pathToFileURL(require.resolve("vite")));
 let server;
-let I18nProvider, ChunkedResults, ReadinessList, Tabs;
+let I18nProvider, ChunkedResults, ReadinessList, Tabs, DriveSource;
 
 before(async () => {
   globalThis.document = { documentElement: { lang: "vi" } };
@@ -23,6 +23,7 @@ before(async () => {
   ({ ChunkedResults } = await server.ssrLoadModule("/src/components/ChunkedResults.tsx"));
   ({ ReadinessList } = await server.ssrLoadModule("/src/components/ReadinessList.tsx"));
   ({ Tabs } = await server.ssrLoadModule("/src/components/ui.tsx"));
+  ({ DriveSource } = await server.ssrLoadModule("/src/components/DriveSource.tsx"));
 });
 after(async () => {
   await server?.close();
@@ -35,6 +36,20 @@ function render(component, props, locale = "vi") {
   return renderToStaticMarkup(React.createElement(I18nProvider, null,
     React.createElement(component, props)));
 }
+
+test("Google Drive intake keeps its own title while checking Colab prerequisites", () => {
+  for (const [locale, title, checking] of [
+    ["vi", "Lấy dữ liệu từ Google Drive", "đang kiểm tra…"],
+    ["en", "Get data from Google Drive", "checking…"],
+  ]) {
+    const html = render(DriveSource, { onPulled: () => {} }, locale);
+    assert.ok(html.includes(title));
+    assert.ok(html.includes(checking));
+    assert.match(html, /role="status"/);
+    assert.doesNotMatch(html, /value="d2s-drive"/);
+    assert.doesNotMatch(html, /CARLA|<details|<summary/);
+  }
+});
 
 test("chunked results keep unknown metrics and missing poses explicit", () => {
   const group = {
