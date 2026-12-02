@@ -530,12 +530,38 @@ pre.log {
 .compare-video-bar {
   display: flex;
   flex-wrap: wrap;
-  gap: 12px;
-  align-items: flex-end;
-  padding: 12px 14px;
+  gap: 10px 16px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
   background: var(--raised);
   border: 1px solid var(--line);
   border-radius: 8px;
+}
+.compare-video-grid { display: grid; gap: 14px; }
+.compare-video-grid.vstack { grid-template-columns: minmax(0, 1fr); }
+.compare-video-grid.hstack { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.compare-video-card {
+  margin: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--sunken);
+  overflow: hidden;
+  min-width: 0;
+}
+.compare-video-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+}
+.compare-video-head select { flex: 1; min-width: 0; height: 30px; font-size: 12.5px; }
+.compare-video-card video { width: 100%; display: block; background: #000; }
+.compare-video-empty { padding: 28px 16px; text-align: center; }
+@media (max-width: 960px) {
+  .compare-video-grid.hstack { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 720px) {
   .compare-table .sticky-rank, .compare-table .sticky-run { position: static; box-shadow: none; }

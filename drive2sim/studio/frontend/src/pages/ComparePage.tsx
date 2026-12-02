@@ -641,7 +641,6 @@ function SideBySide({ rows }: { rows: ReportRow[] }) {
   const { t } = useI18n();
   const [left, setLeft] = useState(rows[0]?.run_id ?? "");
   const [right, setRight] = useState(rows[1]?.run_id ?? "");
-  const runIds = [left, right];
   const refs = useRef<(HTMLVideoElement | null)[]>([]);
   const [playing, setPlaying] = useState(false);
   // Video đang hiện ở mỗi bên, để ghép đúng hai video đó thành một file.
@@ -681,58 +680,58 @@ function SideBySide({ rows }: { rows: ReportRow[] }) {
     }
     setPlaying(!playing);
   };
+  const slots = [
+    { key: "a", label: t("compare.side.left"), value: left, set: setLeft },
+    { key: "b", label: t("compare.side.right"), value: right, set: setRight },
+  ];
   return (
     <div className="stack" style={{ gap: 14 }}>
       <div className="compare-video-bar">
-        {[
-          { label: t("compare.side.left"), value: left, set: setLeft },
-          { label: t("compare.side.right"), value: right, set: setRight },
-        ].map((side) => (
-          <label key={side.label} className="field">
-            <span>{side.label}</span>
-            <select value={side.value} onChange={(e) => side.set(e.target.value)}>
-              {rows.map((r) => (
-                <option key={r.run_id} value={r.run_id}>{`${r.approach_id} ${r.run_id.slice(-4)} (${r.run_id})`}</option>
-              ))}
-            </select>
-          </label>
-        ))}
-        <button className="btn" onClick={toggle}>
-          {playing ? <Pause size={17} /> : <Play size={17} />}
-          {t(playing ? "compare.side.pause" : "compare.side.play")}
-        </button>
-        <span className="grow" />
-        <label className="field">
-          <span>
-            {t("compare.merge.layout")}
-            <InfoTip>{t("compare.merge.help")}</InfoTip>
-          </span>
-          <select value={layout} onChange={(e) => setLayout(e.target.value as "vstack" | "hstack")}>
-            <option value="vstack">{t("compare.merge.vstack")}</option>
-            <option value="hstack">{t("compare.merge.hstack")}</option>
-          </select>
-        </label>
-        <button className="btn" onClick={() => void merge()} disabled={merging || !chosen[0] || !chosen[1] || left === right}>
-          <Film size={17} />
-          {t(merging ? "compare.merge.working" : "compare.merge.start")}
-        </button>
+        <div className="row wrap" style={{ gap: 10 }}>
+          <button className="btn primary" onClick={toggle}>
+            {playing ? <Pause size={16} /> : <Play size={16} />}
+            {t(playing ? "compare.side.pause" : "compare.side.play")}
+          </button>
+          <Segmented<"vstack" | "hstack">
+            label={t("compare.merge.layout")}
+            value={layout}
+            onChange={setLayout}
+            options={[
+              { value: "vstack", label: t("compare.merge.vstack") },
+              { value: "hstack", label: t("compare.merge.hstack") },
+            ]}
+          />
+        </div>
+        <div className="row" style={{ gap: 6, marginLeft: "auto" }}>
+          <button className="btn" onClick={() => void merge()} disabled={merging || !chosen[0] || !chosen[1] || left === right}>
+            <Film size={16} />
+            {t(merging ? "compare.merge.working" : "compare.merge.start")}
+          </button>
+          <InfoTip>{t("compare.merge.help")}</InfoTip>
+        </div>
       </div>
       <ErrorBox error={mergeError} />
       {merged && (
-        <figure className="stack" style={{ gap: 6 }}>
-          <video src={merged.url} controls muted preload="metadata" style={{ width: "100%" }} />
-          <figcaption className="small">
-            <a href={merged.url} download={merged.name}>
+        <figure className="compare-video-card">
+          <div className="compare-video-head">
+            <span className="tag">{t("compare.merge.download")}</span>
+            <span className="small muted ellipsis grow">{merged.name}</span>
+            <a className="btn sm" href={merged.url} download={merged.name}>
+              <Download size={14} />
               {t("compare.merge.download")}
             </a>
-          </figcaption>
+          </div>
+          <video src={merged.url} controls muted preload="metadata" />
         </figure>
       )}
-      <div className="videos">
-        {runIds.map((runId, index) => (
+      <div className={`compare-video-grid ${layout}`}>
+        {slots.map((slot, index) => (
           <FirstVideo
-            key={`${index}-${runId}`}
-            runId={runId}
+            key={`${slot.key}-${slot.value}`}
+            label={slot.label}
+            runId={slot.value}
+            rows={rows}
+            onChange={slot.set}
             register={(el) => (refs.current[index] = el)}
             onVideo={(video) =>
               setChosen((list) => {
@@ -749,11 +748,17 @@ function SideBySide({ rows }: { rows: ReportRow[] }) {
 }
 
 function FirstVideo({
+  label,
   runId,
+  rows,
+  onChange,
   register,
   onVideo,
 }: {
+  label: string;
   runId: string;
+  rows: ReportRow[];
+  onChange: (next: string) => void;
   register: (el: HTMLVideoElement | null) => void;
   onVideo: (video: Video | undefined) => void;
 }) {
@@ -762,9 +767,23 @@ function FirstVideo({
   const video = preferredVideo(videos.data?.items ?? []);
   useEffect(() => onVideo(video), [video?.stage_id, video?.name]);
   return (
-    <figure>
-      {video ? <video ref={register} src={playableUrl(video)} controls muted preload="metadata" /> : <p className="muted">{t("run.videos.none")}</p>}
-      <figcaption>{runId}</figcaption>
+    <figure className="compare-video-card">
+      <div className="compare-video-head">
+        <span className="tag">{label}</span>
+        <select value={runId} onChange={(e) => onChange(e.target.value)} aria-label={label}>
+          {rows.map((r) => (
+            <option key={r.run_id} value={r.run_id}>{`${r.approach_id} ${r.run_id.slice(-4)} · ${r.run_id}`}</option>
+          ))}
+        </select>
+        <a className="btn sm ghost" href={href({ page: "run", runId })}>
+          {t("workspace.run.open")}
+        </a>
+      </div>
+      {video ? (
+        <video ref={register} src={playableUrl(video)} controls muted preload="metadata" />
+      ) : (
+        <div className="compare-video-empty small muted">{t("run.videos.none")}</div>
+      )}
     </figure>
   );
 }
