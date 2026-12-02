@@ -13,6 +13,7 @@ const { renderToStaticMarkup } = require("react-dom/server");
 const { createServer } = await import(pathToFileURL(require.resolve("vite")));
 let server;
 let I18nProvider, ChunkedResults, ReadinessList, Tabs, DriveSource;
+let AppearanceMenu, initializeAppearance;
 
 before(async () => {
   globalThis.document = { documentElement: { lang: "vi" } };
@@ -24,6 +25,7 @@ before(async () => {
   ({ ReadinessList } = await server.ssrLoadModule("/src/components/ReadinessList.tsx"));
   ({ Tabs } = await server.ssrLoadModule("/src/components/ui.tsx"));
   ({ DriveSource } = await server.ssrLoadModule("/src/components/DriveSource.tsx"));
+  ({ AppearanceMenu, initializeAppearance } = await server.ssrLoadModule("/src/components/AppearanceMenu.tsx"));
 });
 after(async () => {
   await server?.close();
@@ -36,6 +38,36 @@ function render(component, props, locale = "vi") {
   return renderToStaticMarkup(React.createElement(I18nProvider, null,
     React.createElement(component, props)));
 }
+
+test("appearance preserves the existing mode independently of the design", () => {
+  const element = globalThis.document.documentElement;
+  element.dataset = {};
+  let saved = { "d2s.theme": "dark", "d2s.appearance": "workspace" };
+  globalThis.localStorage = { getItem: key => saved[key] ?? null };
+  initializeAppearance();
+  assert.deepEqual(element.dataset, { appearance: "workspace", theme: "dark" });
+  saved = { "d2s.theme": "light" };
+  initializeAppearance();
+  assert.deepEqual(element.dataset, { appearance: "classic", theme: "light" });
+  saved = { "d2s.theme": "invalid", "d2s.appearance": "invalid" };
+  initializeAppearance();
+  assert.deepEqual(element.dataset, { appearance: "classic" });
+});
+
+test("appearance works when browser storage is unavailable", () => {
+  globalThis.localStorage = { getItem: () => { throw new Error("storage unavailable"); } };
+  initializeAppearance();
+  assert.deepEqual(globalThis.document.documentElement.dataset, { appearance: "classic" });
+});
+
+test("appearance trigger exposes its dialog in both languages", () => {
+  for (const [locale, title] of [["vi", "Giao diện"], ["en", "Appearance"]]) {
+    const html = render(AppearanceMenu, {}, locale);
+    assert.ok(html.includes(`aria-label="${title}"`));
+    assert.match(html, /aria-haspopup="dialog"/);
+    assert.match(html, /aria-expanded="false"/);
+  }
+});
 
 test("Google Drive intake keeps its own title while checking Colab prerequisites", () => {
   for (const [locale, title, checking] of [

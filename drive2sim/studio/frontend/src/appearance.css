@@ -1,0 +1,70 @@
+/* Nút chọn giao diện dùng chung cho Classic và Workspace. */
+.appearance-menu { position: relative; flex: none; }
+.appearance-panel {
+  position: absolute; right: 0; top: calc(100% + 10px); z-index: 70;
+  width: 330px; max-width: calc(100vw - 24px); max-height: calc(100dvh - 80px);
+  overflow-y: auto; padding: 18px; border: 1px solid var(--line-strong);
+  border-radius: 12px; background: var(--panel); color: var(--text); box-shadow: var(--shadow);
+  font: 400 13px/1.5 var(--font);
+}
+:root[data-appearance] .appearance-panel h2 { font-size: 15px; margin: 0 0 16px; }
+.appearance-panel fieldset { min-width: 0; border: 0; margin: 0; padding: 0; }
+.appearance-panel fieldset + fieldset { margin-top: 20px; }
+.appearance-panel legend { padding: 0; margin-bottom: 9px; color: var(--muted); font-size: 12px; }
+.appearance-designs { display: grid; gap: 8px; }
+.appearance-design {
+  display: flex; align-items: center; gap: 10px; cursor: pointer;
+  padding: 11px; border: 1px solid var(--line); border-radius: 8px;
+}
+.appearance-design:has(input:checked), .appearance-modes label:has(input:checked) {
+  background: var(--accent-soft); border-color: var(--accent); color: var(--accent-ink);
+}
+.appearance-panel input[type="radio"] {
+  flex: none; width: 15px; height: 15px; min-height: 0; margin: 0; accent-color: var(--accent);
+}
+.appearance-design strong { display: block; font-size: 13px; font-weight: 600; }
+.appearance-design small { display: block; font-size: 11px; color: var(--muted); }
+.appearance-swatch { width: 26px; height: 30px; border-radius: 4px; flex: none; }
+.appearance-swatch.classic { background: linear-gradient(90deg, #0f7a85 0 45%, #f2b01e 45%); }
+.appearance-swatch.workspace { background: linear-gradient(90deg, #5558d9 0 45%, #e9e9fc 45%); }
+.appearance-modes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.appearance-modes label {
+  display: flex; flex-direction: column; align-items: center; gap: 6px; cursor: pointer;
+  border: 1px solid var(--line); border-radius: 8px; padding: 9px 3px; font-size: 11px;
+}
+
+/* Viewer luôn tối: phần kiểm tra GPU của Classic cũng phải có chữ và nền tương phản. */
+:root:not([data-appearance="workspace"]) .viewer-full {
+  --panel: #000; --raised: #141414; --sunken: #0a0a0a;
+  --line: #262626; --line-strong: #3a3a3a;
+  --text: #fff; --muted: #a6a6a6; --faint: #767676;
+  --accent: #3eb8c2; --accent-ink: #5fcbd4; --accent-soft: #15302f; --on-accent: #0f1a1c;
+  --go: #3fc48f; --info: #3db7e0; --stop: #ff6b6b; --warn: #ffb454;
+  color-scheme: dark; color: var(--text);
+}
+
+/* Logo Classic hiện tại là nhận diện chung, không thay theo bộ CSS Workspace. */
+:root[data-appearance] .nav .brand {
+  padding: 0; gap: 12px; border-radius: 10px; color: #000;
+  font-family: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+}
+:root[data-appearance] .nav .brand-mark {
+  width: 34px; height: 34px; flex: none; border-radius: 11px;
+  background: #f2b01e; color: #1c2733;
+}
+:root[data-appearance] .nav .brand-name { font-size: 19.5px; font-weight: 600; }
+:root[data-appearance] .nav .brand-name b { color: #0f7a85; font-weight: 600; }
+:root[data-appearance][data-theme="dark"] .nav .brand { color: #fff; }
+:root[data-appearance][data-theme="dark"] .nav .brand-name b { color: #5fcbd4; }
+@media (prefers-color-scheme: dark) {
+  :root[data-appearance]:not([data-theme="light"]) .nav .brand { color: #fff; }
+  :root[data-appearance]:not([data-theme="light"]) .nav .brand-name b { color: #5fcbd4; }
+}
+
+@media (max-width: 640px) {
+  .appearance-panel { position: fixed; top: 64px; right: 12px; }
+  /* Tránh tiêu đề bị ép thành một cột ký tự khi có nhiều nút thao tác. */
+  :root[data-appearance] .page-head { flex-direction: column; align-items: stretch; }
+  :root[data-appearance] .page-head .titles { min-width: 0; width: 100%; }
+  .page-head .actions { max-width: 100%; }
+}

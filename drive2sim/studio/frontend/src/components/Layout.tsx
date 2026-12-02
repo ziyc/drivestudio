@@ -14,13 +14,10 @@ import {
   LayoutDashboard,
   ListChecks,
   ListOrdered,
-  Monitor,
-  Moon,
   PanelLeftClose,
   PanelLeftOpen,
   RefreshCw,
   Search,
-  Sun,
   Trophy,
 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -34,6 +31,7 @@ import { ActivityDrawer } from "./ActivityDrawer";
 import { AssistantDrawer } from "./AssistantDrawer";
 import { InfoTip } from "./ui";
 import { CommandPalette } from "./CommandPalette";
+import { AppearanceMenu } from "./AppearanceMenu";
 
 interface MenuItem {
   key: string;
@@ -62,31 +60,6 @@ const MENU: { group: string; items: MenuItem[] }[] = [
     { key: "nav.menu.libraries", route: { page: "libraries" }, pages: ["libraries"], icon: <Package size={ICON} /> },
   ] },
 ];
-
-type Theme = "system" | "light" | "dark";
-const THEME_KEY = "d2s.theme";
-
-function useTheme(): [Theme, () => void] {
-  const [theme, setTheme] = useState<Theme>(() => {
-    try {
-      const saved = localStorage.getItem(THEME_KEY);
-      return saved === "dark" || saved === "light" || saved === "system" ? saved : "system";
-    } catch {
-      return "system";
-    }
-  });
-  useEffect(() => {
-    if (theme === "system") delete document.documentElement.dataset.theme;
-    else document.documentElement.dataset.theme = theme;
-    try {
-      localStorage.setItem(THEME_KEY, theme);
-    } catch {
-      // trình duyệt chặn lưu: vẫn đổi trong phiên này
-    }
-  }, [theme]);
-  const next = () => setTheme((t) => (t === "system" ? "dark" : t === "dark" ? "light" : "system"));
-  return [theme, next];
-}
 
 function Crumbs({ route }: { route: Route }) {
   const { t } = useI18n();
@@ -134,7 +107,6 @@ function writeFlag(key: string, value: boolean): void {
 export function Layout({ route, children }: { route: Route; children: ReactNode }) {
   const { t, locale, setLocale } = useI18n();
   const live = useLive();
-  const [theme, nextTheme] = useTheme();
   const [palette, setPalette] = useState(false);
   // Thu gọn thanh điều hướng còn icon, để trang (bảng so sánh, Xem 3D) rộng hơn.
   const [collapsed, setCollapsed] = useState<boolean>(() => readFlag(NAV_KEY));
@@ -201,7 +173,6 @@ export function Layout({ route, children }: { route: Route; children: ReactNode 
     document.title = `${t(`nav.menu.${route.page === "new" ? "new_run" : route.page === "scene" ? "scenes" : route.page === "run" ? "runs" : route.page}`)} · drive2sim Studio`;
   }, [route, locale]);
 
-  const ThemeIcon = theme === "dark" ? Moon : theme === "light" ? Sun : Monitor;
   return (
     <div className={`shell${collapsed ? " nav-collapsed" : ""}`}>
       <a className="skip-link" href="#main-content" onClick={(event) => { event.preventDefault(); document.getElementById("main-content")?.focus(); }}>{t("workspace.skip")}</a>
@@ -276,9 +247,7 @@ export function Layout({ route, children }: { route: Route; children: ReactNode 
             <Bot size={19} />
             <span className="label">{t("assistant.button")}</span>
           </button>
-          <button className="btn ghost icon" onClick={nextTheme} title={t(`nav.theme.${theme}`)} aria-label={t(`nav.theme.${theme}`)}>
-            <ThemeIcon size={20} />
-          </button>
+          <AppearanceMenu />
           <button
             onClick={() => setLocale(locale === "vi" ? "en" : "vi")}
             className="btn ghost sm locale-toggle"

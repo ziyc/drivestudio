@@ -1478,5 +1478,15 @@
   "workspace.advanced": "Advanced options",
   "workspace.run.context": "Context & configuration",
   "workspace.progress.details": "Stage progress details",
-  "workspace.demo.short": "Demo"
+  "workspace.demo.short": "Demo",
+  "appearance.title": "Appearance",
+  "appearance.design": "Design",
+  "appearance.mode": "Color mode",
+  "appearance.classic": "Classic",
+  "appearance.classic.hint": "Teal accents, bordered panels",
+  "appearance.workspace": "Workspace",
+  "appearance.workspace.hint": "Indigo accents, compact layout",
+  "appearance.light": "Light",
+  "appearance.dark": "Dark",
+  "appearance.system": "System"
 }
