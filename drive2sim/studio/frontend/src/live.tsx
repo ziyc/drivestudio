@@ -19,6 +19,8 @@ export interface RunProgress {
 interface Live {
   /** Tăng mỗi khi một run đổi trạng thái hoặc một việc nền xong. */
   tick: number;
+  /** Tăng chỉ khi người dùng chủ động bấm Làm mới trên topbar (tách khỏi SSE tự động). */
+  manualRefresh: number;
   /** Trạng thái mới nhất của run theo run_id (chỉ các run có sự kiện từ lúc mở Studio). */
   statuses: Record<string, string>;
   progress: Record<string, RunProgress>;
@@ -30,7 +32,7 @@ interface Live {
   lastUpdated: number | null;
 }
 
-const LiveContext = createContext<Live>({ tick: 0, statuses: {}, progress: {}, jobs: [], refreshJobs: () => undefined, refreshAll: () => undefined, connection: "connecting", jobsError: false, lastUpdated: null });
+const LiveContext = createContext<Live>({ tick: 0, manualRefresh: 0, statuses: {}, progress: {}, jobs: [], refreshJobs: () => undefined, refreshAll: () => undefined, connection: "connecting", jobsError: false, lastUpdated: null });
 
 export function LiveProvider({ children }: { children: ReactNode }) {
   const { t } = useI18n();
@@ -39,6 +41,7 @@ export function LiveProvider({ children }: { children: ReactNode }) {
   const [jobsError, setJobsError] = useState(false);
   const [lastUpdated, setLastUpdated] = useState<number | null>(null);
   const [tick, setTick] = useState(0);
+  const [manualRefresh, setManualRefresh] = useState(0);
   const [statuses, setStatuses] = useState<Record<string, string>>({});
   const [progress, setProgress] = useState<Record<string, RunProgress>>({});
   const [jobs, setJobs] = useState<Job[]>([]);
@@ -121,6 +124,7 @@ export function LiveProvider({ children }: { children: ReactNode }) {
         }
         setJobsError(false);
         setJobs(data.items);
+        setLastUpdated((prev) => prev ?? Date.now());
         schedule(data.items.some((job) => job.status === "queued" || job.status === "running"));
       })
       .catch(() => {
@@ -136,10 +140,11 @@ export function LiveProvider({ children }: { children: ReactNode }) {
   const refreshJobs = () => setJobPoll((n) => n + 1);
   const refreshAll = () => {
     setLastUpdated(Date.now());
+    setManualRefresh((n) => n + 1);
     setTick((n) => n + 1);
     setJobPoll((n) => n + 1);
   };
-  return <LiveContext.Provider value={{ tick, statuses, progress, jobs, refreshJobs, refreshAll, connection, jobsError, lastUpdated }}>{children}</LiveContext.Provider>;
+  return <LiveContext.Provider value={{ tick, manualRefresh, statuses, progress, jobs, refreshJobs, refreshAll, connection, jobsError, lastUpdated }}>{children}</LiveContext.Provider>;
 }
 
 export function useLive(): Live {

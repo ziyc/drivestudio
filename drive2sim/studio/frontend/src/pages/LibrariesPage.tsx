@@ -8,6 +8,7 @@ import { ApiError, api, asApiError, post, seg } from "../api/client";
 import { clock } from "../components/JobProgress";
 import { Confirm, ErrorBox, Loading, PageHead, Panel } from "../components/ui";
 import { useI18n } from "../i18n";
+import { useLive } from "../live";
 
 interface QueueItem {
   id: string;
@@ -58,6 +59,7 @@ function StatusIcon({ status }: { status: Item["status"] }) {
 
 export function LibrariesPage() {
   const { t } = useI18n();
+  const live = useLive();
   const [pendingInstall, setPendingInstall] = useState<Item | "all" | null>(null);
   const [groupFilter, setGroupFilter] = useState<string | null>(null);
   const [catalog, setCatalog] = useState<Catalog | null>(null);
@@ -82,7 +84,7 @@ export function LibrariesPage() {
 
   useEffect(() => {
     void load();
-  }, []);
+  }, [live.manualRefresh]);
   useEffect(() => {
     if (!running) return;
     const timer = window.setInterval(() => {
@@ -137,9 +139,9 @@ export function LibrariesPage() {
         info={t("libraries.page.lede")}
         actions={
           <>
-            <button className="btn ghost" type="button" onClick={() => void load()} disabled={refreshing} title={t("common.action.refresh")}>
+            <button className="btn ghost" type="button" onClick={() => void load()} disabled={refreshing} title={t("libraries.action.rescan")}>
               <RefreshCw size={17} className={refreshing ? "spin" : undefined} />
-              {t("common.action.refresh")}
+              {t("libraries.action.rescan")}
             </button>
             <button className="btn primary" type="button" onClick={() => setPendingInstall("all")} disabled={running || !catalog.items.some((item) => item.bulk && item.status !== "ok")} title={t("libraries.all.help")}>
               <PackageCheck size={17} />

@@ -119,10 +119,14 @@ export function RunPage({ runId }: { runId: string }) {
     setNovelRefresh((n) => n + 1);
   };
   const live = useRunEvents(runId, refresh);
-  // Run khác xong hoặc đổi trạng thái (ví dụ việc Kaggle tải về xong) cũng làm mới trang này.
+  // Run khác xong hoặc đổi trạng thái (ví dụ việc Kaggle tải về xong) làm mới tóm tắt run;
+  // bấm Làm mới trên topbar làm mới toàn bộ chi tiết run (stage, log, video, artifact, report).
   useEffect(() => {
     if (liveAll.tick) run.reload();
   }, [liveAll.tick]);
+  useEffect(() => {
+    if (liveAll.manualRefresh) refresh();
+  }, [liveAll.manualRefresh]);
 
   // Thời gian stage train gồm cả khởi động, lưu checkpoint, đánh giá cuối và render video, không chỉ
   // các bước train: chia ra để người đọc biết phần nào tốn bao lâu (summary.json: train_time_s,
@@ -237,16 +241,6 @@ export function RunPage({ runId }: { runId: string }) {
         }
         actions={
           <>
-            <button
-              className="btn ghost icon"
-              type="button"
-              onClick={refresh}
-              disabled={run.loading}
-              title={t("common.action.refresh")}
-              aria-label={t("common.action.refresh")}
-            >
-              <RefreshCw size={18} className={run.loading ? "spin" : undefined} />
-            </button>
             {canDelete && (
               <button className="btn ghost icon" onClick={() => setDeleting(true)} title={t("common.action.delete")} aria-label={t("common.action.delete")}>
                 <Trash2 size={20} />
@@ -927,7 +921,9 @@ function KagglePanel({ runId }: { runId: string }) {
   const { t, locale } = useI18n();
   const toast = useToast();
   const live = useLive();
-  const state = useApi<KaggleStatus>(`/api/kaggle/${seg(runId)}?_=${live.tick}`);
+  // Gọi Kaggle CLI tốn vài giây: chỉ hỏi khi mở tab, khi bấm Làm mới trên topbar, khi bấm nút
+  // Kiểm tra Kaggle, hoặc ngay khi việc đẩy/tải của run này xong (không chạy lại theo mọi SSE).
+  const state = useApi<KaggleStatus>(`/api/kaggle/${seg(runId)}?_=${live.manualRefresh}`);
   const job = async (kind: "push" | "pull") => {
     try {
       await post(`/api/kaggle/${seg(runId)}/${kind}`);
@@ -943,6 +939,14 @@ function KagglePanel({ runId }: { runId: string }) {
       (j.status === "queued" || j.status === "running") &&
       j.label.includes(runId),
   );
+  const hadActiveJob = useRef(false);
+  useEffect(() => {
+    if (activeJob) hadActiveJob.current = true;
+    else if (hadActiveJob.current) {
+      hadActiveJob.current = false;
+      state.reload();
+    }
+  }, [Boolean(activeJob)]);
   return (
     <div className="stack" style={{ gap: 15 }}>
       {activeJob && (
@@ -1008,7 +1012,7 @@ function KagglePanel({ runId }: { runId: string }) {
         </button>
         <button className="btn" onClick={() => state.reload()} disabled={state.loading}>
           <RefreshCw size={19} className={state.loading ? "spin" : undefined} />
-          {t("common.action.refresh")}
+          {t("run.kaggle.check")}
         </button>
         <InfoTip>{t("run.kaggle.hint")}</InfoTip>
       </div>
@@ -1020,9 +1024,23 @@ function ColabPanel({ runId }: { runId: string }) {
   const { t, locale } = useI18n();
   const toast = useToast();
   const live = useLive();
-  // Mỗi lần hỏi là một lệnh colab exec vài giây trên máy chạy Studio, nên chỉ hỏi khi mở tab, khi
-  // một run đổi trạng thái, hoặc khi bấm Làm mới.
-  const state = useApi<ColabStatus>(`/api/colab/${seg(runId)}?_=${live.tick}`);
+  // Mỗi lần hỏi là một lệnh colab exec vài giây trên máy chạy Studio, nên chỉ hỏi khi mở tab,
+  // khi bấm Làm mới trên topbar, khi việc đẩy/tải xong, hoặc khi bấm Kiểm tra Colab.
+  const state = useApi<ColabStatus>(`/api/colab/${seg(runId)}?_=${live.manualRefresh}`);
+  const activeJob = live.jobs.find(
+    (j) =>
+      (j.kind === "colab_pull" || j.kind === "colab_push") &&
+      (j.status === "queued" || j.status === "running") &&
+      j.label.includes(runId),
+  );
+  const hadActiveJob = useRef(false);
+  useEffect(() => {
+    if (activeJob) hadActiveJob.current = true;
+    else if (hadActiveJob.current) {
+      hadActiveJob.current = false;
+      state.reload();
+    }
+  }, [Boolean(activeJob)]);
   const job = async (kind: "push" | "pull") => {
     try {
       await post(`/api/colab/${seg(runId)}/${kind}`);
@@ -1088,7 +1106,7 @@ function ColabPanel({ runId }: { runId: string }) {
         </button>
         <button className="btn" onClick={() => state.reload()} disabled={state.loading}>
           <RefreshCw size={19} className={state.loading ? "spin" : undefined} />
-          {t("run.colab.refresh")}
+          {t("run.colab.check")}
         </button>
         <button className="btn" onClick={() => void stop()} disabled={!data || data.status === "lost"}>
           <Power size={19} />

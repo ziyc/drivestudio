@@ -257,8 +257,12 @@ export function Layout({ route, children }: { route: Route; children: ReactNode 
           <button
             className="btn ghost icon"
             onClick={triggerRefresh}
-            title={t("common.action.refresh")}
-            aria-label={t("common.action.refresh")}
+            title={
+              live.lastUpdated
+                ? t("nav.refresh.title_at", { time: new Date(live.lastUpdated).toLocaleTimeString() })
+                : t("nav.refresh.title")
+            }
+            aria-label={t("nav.refresh.title")}
           >
             <RefreshCw size={18} className={refreshing ? "spin" : undefined} />
           </button>

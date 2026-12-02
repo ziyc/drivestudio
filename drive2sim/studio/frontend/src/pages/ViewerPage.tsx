@@ -15,6 +15,7 @@ import { ErrorBox, InfoTip, Note, PageHead, Panel, Segmented } from "../componen
 import { RoadScene } from "../components/Illustration";
 import { RunInfo } from "../components/RunInfo";
 import { useI18n } from "../i18n";
+import { useLive } from "../live";
 import { go, href } from "../router";
 import type { RunItem } from "../runStatus";
 import type { Trajectory } from "../api/generated/trajectory";
@@ -89,14 +90,15 @@ interface RenderCheck {
 
 export function ViewerPage({ runId }: { runId?: string }) {
   const { t } = useI18n();
+  const live = useLive();
   const approaches = useApproaches();
   const host = useRef<HTMLDivElement>(null);
   const viewer = useRef<SplatViewer | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
-  const runs = useApi<List<RunItem>>("/api/runs?status=succeeded&include_assets=1");
-  const splats = useApi<Splats>(runId ? `/api/runs/${seg(runId)}/splats` : null);
-  const videos = useApi<List<Video>>(runId ? `/api/runs/${seg(runId)}/videos` : null);
-  const renders = useApi<List<NovelRenderItem>>(runId ? `/api/runs/${seg(runId)}/renders` : null);
+  const runs = useApi<List<RunItem>>(`/api/runs?status=succeeded&include_assets=1&_=${live.tick}`);
+  const splats = useApi<Splats>(runId ? `/api/runs/${seg(runId)}/splats?_=${live.manualRefresh}` : null);
+  const videos = useApi<List<Video>>(runId ? `/api/runs/${seg(runId)}/videos?_=${live.manualRefresh}` : null);
+  const renders = useApi<List<NovelRenderItem>>(runId ? `/api/runs/${seg(runId)}/renders?_=${live.manualRefresh}` : null);
   const [renderId, setRenderId] = useState("");
   const [rendered, setRendered] = useState<RenderedTrajectory | null>(null);
   const [trajectoryLoading, setTrajectoryLoading] = useState(false);

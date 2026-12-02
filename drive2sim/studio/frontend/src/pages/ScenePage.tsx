@@ -24,7 +24,7 @@ export function ScenePage({ sceneId }: { sceneId: string }) {
   const toast = useToast();
   const live = useLive();
   const approaches = useApproaches();
-  const scene = useApi<SceneDetail>(`/api/scenes/${seg(sceneId)}`);
+  const scene = useApi<SceneDetail>(`/api/scenes/${seg(sceneId)}?_=${live.manualRefresh}`);
   const runs = useApi<List<RunItem>>(`/api/runs?scene_id=${seg(sceneId)}&_=${live.tick}`);
   const [tab, setTab] = usePageTab<Tab>(["frames", "splits", "cameras", "checks", "runs"], "frames");
   const [deleting, setDeleting] = useState(false);

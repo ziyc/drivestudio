@@ -8,7 +8,7 @@
 // - Mỗi nhóm có link mở trang So sánh với đúng cảnh, split và các run của nhóm (biểu đồ, video).
 // - Study (scalability, sensitivity): bảng metric theo biến và ba đường PSNR, VRAM, thời gian
 //   train; giá trị đọc từ run có dấu *; cảnh báo khi các điểm khác nhau ở thứ khác ngoài biến.
-import { BarChart3, RefreshCw, Trophy } from "lucide-react";
+import { BarChart3, Trophy } from "lucide-react";
 import type { ReactNode } from "react";
 import { useApi } from "../api/client";
 import type { BenchmarkGroup, BenchmarkResult, BenchmarkRunRow, StudyResult } from "../api/generated/benchresult";
@@ -18,6 +18,7 @@ import { LineChart, type Point } from "../components/charts";
 import type { List } from "../api/types";
 import { duration, Empty, ErrorBox, fixed, InfoTip, Loading, Note, PageHead, Panel } from "../components/ui";
 import { useI18n } from "../i18n";
+import { useLive } from "../live";
 import { go, href } from "../router";
 
 interface Definition {
@@ -319,35 +320,18 @@ function StudyPanel({ study, approachName }: { study: StudyResult; approachName:
 
 export function BenchmarkPage({ name }: { name?: string }) {
   const { t } = useI18n();
+  const live = useLive();
   const approaches = useApproaches();
   const approachName = (id: string) => approaches?.[id]?.name ?? id;
-  const list = useApi<List<Definition>>("/api/benchmarks");
+  const list = useApi<List<Definition>>(`/api/benchmarks?_=${live.manualRefresh}`);
   const names = (list.data?.items ?? []).map((item) => item.name);
   // Chưa chọn thì mở file đầu tiên; URL ghi tên đã chọn để tải lại vẫn giữ.
   const current = name ?? names[0];
-  const result = useApi<BenchmarkResult>(current ? `/api/benchmarks/${encodeURIComponent(current)}` : null);
+  const result = useApi<BenchmarkResult>(current ? `/api/benchmarks/${encodeURIComponent(current)}?_=${live.manualRefresh}` : null);
 
   return (
     <div className="page">
-      <PageHead
-        title={t("benchmark.page.title")}
-        info={t("benchmark.page.lede")}
-        actions={
-          <button
-            className="btn ghost"
-            type="button"
-            onClick={() => {
-              list.reload();
-              result.reload();
-            }}
-            disabled={list.loading || result.loading}
-            title={t("common.action.refresh")}
-          >
-            <RefreshCw size={17} className={list.loading || result.loading ? "spin" : undefined} />
-            {t("common.action.refresh")}
-          </button>
-        }
-      />
+      <PageHead title={t("benchmark.page.title")} info={t("benchmark.page.lede")} />
       <ErrorBox error={list.error} />
       {!list.data && !list.error && <Loading rows={3} />}
       {list.data && names.length === 0 && (

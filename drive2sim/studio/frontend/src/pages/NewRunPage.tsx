@@ -10,6 +10,7 @@ import { KaggleSetup, type KaggleSetupStatus } from "../components/KaggleSetup";
 import { StageRoad } from "../components/StageRoad";
 import { ErrorBox, InfoTip, Note, PageHead, Panel, Segmented, Skeleton } from "../components/ui";
 import { useI18n } from "../i18n";
+import { useLive } from "../live";
 import { lensGroup, lensOf, lensSummary } from "../lens";
 import { go, href } from "../router";
 import { EnvInstall } from "../components/EnvInstall";
@@ -648,8 +649,12 @@ interface EnvironmentCheck {
  * bước SMPL; chưa có thì server coi SMPL là có thể cần (chỉ cảnh báo). */
 function LocalEnvironment({ approachId, stages }: { approachId: string; stages: string[] | null }) {
   const { t } = useI18n();
+  const live = useLive();
   const query = stages ? `?stages=${encodeURIComponent(stages.join(","))}` : "";
   const env = useApi<EnvironmentCheck>(`/api/approaches/${seg(approachId)}/environment${query}`);
+  useEffect(() => {
+    if (live.manualRefresh) env.reload();
+  }, [live.manualRefresh]);
   if (env.error) return <ErrorBox error={env.error} onRetry={env.reload} />;
   if (!env.data) return <p className="small muted">{t("workspace.checking")}</p>;
   if (!env.data.env) return null;
@@ -662,7 +667,7 @@ function LocalEnvironment({ approachId, stages }: { approachId: string; stages: 
       <div className="row small muted" style={{ gap: 6 }}>
         <CheckCircle2 size={16} className="ok-ink" />
         <span className="grow">{t("new.env.ok", { env: data.env ?? "" })}</span>
-        <button type="button" className="btn ghost icon sm" onClick={env.reload} title={t("common.action.refresh")} aria-label={t("common.action.refresh")}>
+        <button type="button" className="btn ghost icon sm" onClick={env.reload} title={t("libraries.action.rescan")} aria-label={t("libraries.action.rescan")}>
           <RefreshCw size={14} className={env.loading ? "spin" : undefined} />
         </button>
       </div>
@@ -679,7 +684,7 @@ function LocalEnvironment({ approachId, stages }: { approachId: string; stages: 
       actions={
         <button type="button" className="btn ghost sm" onClick={env.reload} disabled={env.loading}>
           <RefreshCw size={14} className={env.loading ? "spin" : undefined} />
-          {t("common.action.refresh")}
+          {t("libraries.action.rescan")}
         </button>
       }
     >

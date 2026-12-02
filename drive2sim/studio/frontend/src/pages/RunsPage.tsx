@@ -1,6 +1,6 @@
 // Mọi run, mới nhất trước: lọc theo trạng thái, cảnh và chữ; dòng đang chạy có thanh tiến độ trực
 // tiếp; bấm vào dòng để xem nhanh ở cột phải, nhấp đúp để mở trang chi tiết.
-import { BarChart3, Box, Cloud, PanelRightOpen, Play, RefreshCw, RotateCcw, Search, Square, Trash2, X, Zap } from "lucide-react";
+import { BarChart3, Box, Cloud, PanelRightOpen, Play, RotateCcw, Search, Square, Trash2, X, Zap } from "lucide-react";
 import { useMemo, useState } from "react";
 import { asApiError, del, post, seg, useApi } from "../api/client";
 import type { List, Manifest } from "../api/types";
@@ -24,7 +24,7 @@ export function RunsPage({ sceneId = "", status = "all" }: { sceneId?: string; s
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const toast = useToast();
   const runs = useApi<List<RunItem>>(`/api/runs?_=${live.tick}`);
-  const scenes = useApi<List<Manifest>>("/api/scenes");
+  const scenes = useApi<List<Manifest>>(`/api/scenes?_=${live.manualRefresh}`);
   const [query, setQuery] = useState("");
   const [deleting, setDeleting] = useState<RunItem | null>(null);
   const filter = (STATUSES as readonly string[]).includes(status) ? (status as Filter) : "all";
@@ -86,26 +86,10 @@ export function RunsPage({ sceneId = "", status = "all" }: { sceneId?: string; s
         title={t("runs.page.title")}
         info={t("runs.page.lede")}
         actions={
-          <>
-            <button
-              className="btn ghost"
-              type="button"
-              onClick={() => {
-                runs.reload();
-                scenes.reload();
-                live.refreshJobs();
-              }}
-              disabled={runs.loading}
-              title={t("common.action.refresh")}
-            >
-              <RefreshCw size={17} className={runs.loading ? "spin" : undefined} />
-              {t("common.action.refresh")}
-            </button>
-            <a className="btn primary" href={href({ page: "new" })}>
-              <Play size={19} />
-              {t("nav.menu.new_run")}
-            </a>
-          </>
+          <a className="btn primary" href={href({ page: "new" })}>
+            <Play size={19} />
+            {t("nav.menu.new_run")}
+          </a>
         }
       />
       <div className="runs-filters">

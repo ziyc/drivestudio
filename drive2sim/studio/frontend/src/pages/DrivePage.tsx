@@ -12,6 +12,7 @@ import type { List } from "../api/types";
 import { useApproaches } from "../components/ConfigText";
 import { Empty, ErrorBox, Loading, Note, PageHead, Panel, useToast } from "../components/ui";
 import { useI18n } from "../i18n";
+import { useLive } from "../live";
 import { go, href } from "../router";
 import type { RunItem } from "../runStatus";
 
@@ -85,9 +86,10 @@ function useLiveFrame(kind: "gaussian" | "carla", active: boolean): string | nul
 
 export function DrivePage({ runId }: { runId?: string }) {
   const { t } = useI18n();
+  const live = useLive();
   const toast = useToast();
   const approaches = useApproaches();
-  const runs = useApi<List<RunItem>>(!runId ? "/api/runs?status=succeeded&include_assets=1" : null);
+  const runs = useApi<List<RunItem>>(!runId ? `/api/runs?status=succeeded&include_assets=1&_=${live.tick}` : null);
   const [pickRun, setPickRun] = useState("");
   const [status, setStatus] = useState<DriveStatus | null>(null);
   const [camera, setCamera] = useState("");

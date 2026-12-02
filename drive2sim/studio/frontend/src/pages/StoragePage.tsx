@@ -1,7 +1,7 @@
 // Lưu trữ: dữ liệu gốc đã tải lên uploads/ (UploadManager: thêm, dừng, tải tiếp, xoá) và kết quả
 // trong cache/ (mask, SMPL... dùng chung giữa các approach) kèm dung lượng và run nào còn dùng; nút
 // dọn cache xem trước những gì sẽ xoá rồi mới xoá.
-import { Eraser, RefreshCw } from "lucide-react";
+import { Eraser } from "lucide-react";
 import { useEffect, useState } from "react";
 import { asApiError, post, useApi } from "../api/client";
 import type { CacheEntry, CacheList } from "../api/types";
@@ -43,16 +43,10 @@ export function StoragePage({ focus }: { focus?: string }) {
         info={t("storage.page.lede")}
         actions={
           section === "cache" ? (
-            <>
-              <button className="btn ghost" onClick={cache.reload} disabled={cache.loading} title={t("common.action.refresh")}>
-                <RefreshCw size={17} className={cache.loading ? "spin" : undefined} />
-                {t("common.action.refresh")}
-              </button>
-              <button className="btn" onClick={preview} disabled={!cache.data?.total}>
-                <Eraser size={19} />
-                {t("storage.gc.action")}
-              </button>
-            </>
+            <button className="btn" onClick={preview} disabled={!cache.data?.total}>
+              <Eraser size={19} />
+              {t("storage.gc.action")}
+            </button>
           ) : undefined
         }
       />

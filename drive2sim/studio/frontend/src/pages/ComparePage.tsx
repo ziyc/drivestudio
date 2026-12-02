@@ -10,7 +10,7 @@
 // - Video của hai run đặt cạnh nhau, phát đồng bộ.
 // - "Lưu thành benchmark": ghi các run đang xem thành một nhóm của benchmarks/<tên>.yaml. Trang
 //   Benchmark mở lại trang này với đúng các run của một nhóm (tham số runs), có nút bỏ lọc.
-import { ArrowDownWideNarrow, ArrowUpNarrowWide, ChevronDown, ChevronsUpDown, ChevronUp, Download, Film, Pause, Play, RefreshCw, Trophy } from "lucide-react";
+import { ArrowDownWideNarrow, ArrowUpNarrowWide, ChevronDown, ChevronsUpDown, ChevronUp, Download, Film, Pause, Play, Trophy } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ApiError, api, asApiError, playableUrl, post, preferredVideo, seg, useApi } from "../api/client";
 import type { List, Manifest, ReportRow, SceneDetail, Video } from "../api/types";
@@ -20,6 +20,7 @@ import { count, duration, Empty, ErrorBox, fixed, InfoTip, Loading, Note, PageHe
 import { ConfigText } from "../components/ConfigText";
 import { SaveBenchmarkDialog } from "../components/SaveBenchmark";
 import { useI18n } from "../i18n";
+import { useLive } from "../live";
 import { BetterArrow, isComparable, size, SUMMARY_GROUP, visibleGroups, type MetricDef, type MetricKey } from "../metrics";
 import { go, href } from "../router";
 
@@ -70,17 +71,18 @@ const ALL_SCENES = "*";
 
 export function ComparePage({ sceneId = "", splitId = "", runIds }: { sceneId?: string; splitId?: string; runIds?: string[] }) {
   const { t } = useI18n();
-  const scenes = useApi<List<Manifest>>("/api/scenes");
+  const live = useLive();
+  const scenes = useApi<List<Manifest>>(`/api/scenes?_=${live.manualRefresh}`);
   // Luôn so trên một cảnh: chưa chọn thì mở cảnh của run so được mới nhất (run_id bắt đầu bằng
   // thời điểm tạo), không có run nào thì lấy cảnh đầu tiên. Split: một split, hoặc mọi split
   // (mặc định).
-  const report = useApi<List<ReportRow>>("/api/report");
+  const report = useApi<List<ReportRow>>(`/api/report?_=${live.manualRefresh}`);
   const latest = (report.data?.items ?? []).filter(isComparable).reduce<ReportRow | undefined>((a, r) => (!a || r.run_id > a.run_id ? r : a), undefined);
   // "Tất cả cảnh" (ALL_SCENES): mọi cảnh trên một trang; metric hai cảnh khác nhau không so được
   // (khác dữ liệu, khác ảnh test), nên bảng chia khối theo cảnh và biểu đồ tách màu, Pareto theo cảnh.
   const allScenes = sceneId === ALL_SCENES;
   const currentScene = allScenes ? "" : sceneId || latest?.scene_id || scenes.data?.items[0]?.scene_id || "";
-  const scene = useApi<SceneDetail>(currentScene ? `/api/scenes/${seg(currentScene)}` : null);
+  const scene = useApi<SceneDetail>(currentScene ? `/api/scenes/${seg(currentScene)}?_=${live.manualRefresh}` : null);
   const currentSplit = allScenes ? "" : splitId;
   const query = new URLSearchParams();
   if (currentScene) query.set("scene_id", currentScene);
@@ -188,20 +190,6 @@ export function ComparePage({ sceneId = "", splitId = "", runIds }: { sceneId?: 
         info={t("compare.page.lede")}
         actions={
           <>
-            <button
-              className="btn ghost"
-              type="button"
-              onClick={() => {
-                report.reload();
-                scenes.reload();
-                if (!allScenes) scene.reload();
-              }}
-              disabled={report.loading}
-              title={t("common.action.refresh")}
-            >
-              <RefreshCw size={17} className={report.loading ? "spin" : undefined} />
-              {t("common.action.refresh")}
-            </button>
             <button className="btn" disabled={allScenes || comparable.length === 0} title={allScenes ? t("compare.save.one_scene") : t("compare.save.help")} onClick={() => setSaving(true)}>
               <Trophy size={17} />
               {t("compare.save.button")}
