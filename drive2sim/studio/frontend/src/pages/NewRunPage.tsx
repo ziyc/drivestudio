@@ -1,9 +1,9 @@
 // Chạy mới (SPEC mục 5 bước 4–5): chọn cảnh, split, approach, preset và các mục cấu hình; chọn chạy trên
 // máy, trên Kaggle hay trên Colab, train đầy đủ hay thử nhanh. Mỗi lần đổi lựa chọn, gọi /check để biết lựa chọn nào bị khoá (gạch và ghi
 // lý do) và vẽ trước làn stage sẽ chạy, stage nào dùng lại cache. Bấm chạy thì mở màn hình run.
-import { AlertTriangle, CheckCircle2, Cloud, Cpu, Database, Play, RefreshCw, XCircle, Zap } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Cloud, Cpu, Database, Play, RefreshCw, Upload, XCircle, Zap } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { asApiError, post, seg, useApi, type ApiError } from "../api/client";
+import { api, asApiError, post, seg, useApi, type ApiError } from "../api/client";
 import type { Approach, CheckResult, List, Manifest, OptionValue, RunRecord, SceneDetail } from "../api/types";
 import { ColabSetup, type ColabSetupStatus } from "../components/ColabSetup";
 import { KaggleSetup, type KaggleSetupStatus } from "../components/KaggleSetup";
@@ -652,6 +652,21 @@ function LocalEnvironment({ approachId, stages }: { approachId: string; stages: 
   const live = useLive();
   const query = stages ? `?stages=${encodeURIComponent(stages.join(","))}` : "";
   const env = useApi<EnvironmentCheck>(`/api/approaches/${seg(approachId)}/environment${query}`);
+  const smplFile = useRef<HTMLInputElement>(null);
+  const [smplUploading, setSmplUploading] = useState(false);
+  const [smplError, setSmplError] = useState<ApiError | null>(null);
+  const uploadSmpl = async (file: File) => {
+    setSmplUploading(true);
+    setSmplError(null);
+    try {
+      await api("/api/environment/smpl", { method: "PUT", body: file });
+      env.reload();
+    } catch (error) {
+      setSmplError(asApiError(error));
+    } finally {
+      setSmplUploading(false);
+    }
+  };
   useEffect(() => {
     if (live.manualRefresh) env.reload();
   }, [live.manualRefresh]);
@@ -702,6 +717,20 @@ function LocalEnvironment({ approachId, stages }: { approachId: string; stages: 
               </li>
             ))}
         </ul>
+        {notOk.some((c) => c.id === "smpl_model") && (
+          <div>
+            <input ref={smplFile} type="file" accept=".pkl" hidden onChange={(event) => {
+              const file = event.currentTarget.files?.[0];
+              event.currentTarget.value = "";
+              if (file) void uploadSmpl(file);
+            }} />
+            <button type="button" className="btn sm" disabled={smplUploading} onClick={() => smplFile.current?.click()}>
+              <Upload size={15} />
+              {t(smplUploading ? "new.env.smpl_uploading" : "new.env.smpl_upload")}
+            </button>
+            <ErrorBox error={smplError} />
+          </div>
+        )}
         {smplOnly ? (
           <span className="small">{t("new.env.smpl_fix")}</span>
         ) : (

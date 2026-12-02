@@ -11,16 +11,54 @@ File này chứa:
   (``drive2sim/external/nurec/tools/nurec_notebook.py``, như Fisheye Fusion Lab).
 """
 
+import hashlib
+import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Literal
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from drive2sim.engine.env_install import InstallFlow
+from drive2sim.paths import SMPL_MODEL_NAME, find_smpl_model
 from drive2sim.studio.api.state import state_of
 
 router = APIRouter(prefix="/api/environment", tags=["environment"])
+
+
+@router.put("/smpl")
+async def upload_smpl(request: Request) -> dict:
+    """Lưu model đã được duyệt bằng SHA-256, không ghi đè model đang dùng."""
+    approved = os.environ.get("D2S_SMPL_SHA256", "").strip().lower()
+    if not approved:
+        raise HTTPException(403, "SMPL upload requires an administrator-approved SHA-256.")
+    root = state_of(request).workdir.root
+    if find_smpl_model(root):
+        raise HTTPException(409, "SMPL model already installed.")
+    folder = root / "smpl_models"
+    folder.mkdir(parents=True, exist_ok=True)
+    digest = hashlib.sha256()
+    size = 0
+    with TemporaryDirectory(dir=folder) as scratch:
+        temp = Path(scratch) / SMPL_MODEL_NAME
+        with temp.open("wb") as output:
+            async for chunk in request.stream():
+                size += len(chunk)
+                if size > 300 * 1024 * 1024:
+                    raise HTTPException(413, "SMPL model exceeds 300 MiB.")
+                digest.update(chunk)
+                output.write(chunk)
+        # Pickle can run code on load, so accept only the approved artifact.
+        if digest.hexdigest() != approved:
+            raise HTTPException(422, "SMPL SHA-256 does not match the approved model.")
+        try:
+            temp.chmod(0o600)
+            os.link(temp, folder / SMPL_MODEL_NAME)
+        except FileExistsError:
+            raise HTTPException(409, "SMPL model already installed.") from None
+    return {"found": True}
 
 
 class InstallBody(BaseModel):

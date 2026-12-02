@@ -7,6 +7,7 @@ import {
   Box,
   Boxes,
   Gamepad2,
+  Gauge,
   HardDrive,
   Package,
   Languages,
@@ -207,7 +208,12 @@ export function Layout({ route, children }: { route: Route; children: ReactNode 
       <nav className="nav" aria-label="drive2sim">
         <div className="brand-row">
           <a className="brand" href="#/">
-            <span className="brand-name">drive2sim<small>STUDIO</small></span>
+            <span className="brand-mark" aria-hidden="true">
+              <Gauge size={20} />
+            </span>
+            <span className="brand-name">
+              drive<b>2</b>sim
+            </span>
           </a>
           <button
             className="btn ghost icon nav-toggle"
