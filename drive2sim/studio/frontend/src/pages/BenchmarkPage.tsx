@@ -8,7 +8,7 @@
 // - Mỗi nhóm có link mở trang So sánh với đúng cảnh, split và các run của nhóm (biểu đồ, video).
 // - Study (scalability, sensitivity): bảng metric theo biến và ba đường PSNR, VRAM, thời gian
 //   train; giá trị đọc từ run có dấu *; cảnh báo khi các điểm khác nhau ở thứ khác ngoài biến.
-import { BarChart3, Trophy } from "lucide-react";
+import { BarChart3, RefreshCw, Trophy } from "lucide-react";
 import type { ReactNode } from "react";
 import { useApi } from "../api/client";
 import type { BenchmarkGroup, BenchmarkResult, BenchmarkRunRow, StudyResult } from "../api/generated/benchresult";
@@ -329,7 +329,25 @@ export function BenchmarkPage({ name }: { name?: string }) {
 
   return (
     <div className="page">
-      <PageHead title={t("benchmark.page.title")} info={t("benchmark.page.lede")} />
+      <PageHead
+        title={t("benchmark.page.title")}
+        info={t("benchmark.page.lede")}
+        actions={
+          <button
+            className="btn ghost"
+            type="button"
+            onClick={() => {
+              list.reload();
+              result.reload();
+            }}
+            disabled={list.loading || result.loading}
+            title={t("common.action.refresh")}
+          >
+            <RefreshCw size={17} className={list.loading || result.loading ? "spin" : undefined} />
+            {t("common.action.refresh")}
+          </button>
+        }
+      />
       <ErrorBox error={list.error} />
       {!list.data && !list.error && <Loading rows={3} />}
       {list.data && names.length === 0 && (

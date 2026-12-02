@@ -10,6 +10,7 @@ import { ArrowLeft, Box, CheckCircle2, Crosshair, FileUp, Info, LoaderCircle, Ma
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, asApiError, del, post, playableUrl, preferredVideo, seg, useApi, type ApiError } from "../api/client";
 import type { ActorPoses, List, NovelRenderItem, Splats, Video } from "../api/types";
+import { useApproaches } from "../components/ConfigText";
 import { ErrorBox, InfoTip, Note, PageHead, Panel, Segmented } from "../components/ui";
 import { RoadScene } from "../components/Illustration";
 import { RunInfo } from "../components/RunInfo";
@@ -88,6 +89,7 @@ interface RenderCheck {
 
 export function ViewerPage({ runId }: { runId?: string }) {
   const { t } = useI18n();
+  const approaches = useApproaches();
   const host = useRef<HTMLDivElement>(null);
   const viewer = useRef<SplatViewer | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -539,7 +541,7 @@ export function ViewerPage({ runId }: { runId?: string }) {
                       >
                         <b className="id ellipsis">{run.run_id}</b>
                         <span className="small muted ellipsis">
-                          {run.scene_id} · {run.approach.approach_id}
+                          {run.scene_id} · {approaches?.[run.approach.approach_id]?.name ?? run.approach.approach_id}
                           {run.approach.preset ? ` / ${run.approach.preset}` : ""}
                         </span>
                         {a && (

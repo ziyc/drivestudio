@@ -10,7 +10,7 @@
 // - Video của hai run đặt cạnh nhau, phát đồng bộ.
 // - "Lưu thành benchmark": ghi các run đang xem thành một nhóm của benchmarks/<tên>.yaml. Trang
 //   Benchmark mở lại trang này với đúng các run của một nhóm (tham số runs), có nút bỏ lọc.
-import { ArrowDownWideNarrow, ArrowUpNarrowWide, ChevronDown, ChevronsUpDown, ChevronUp, Download, Film, Pause, Play, Trophy } from "lucide-react";
+import { ArrowDownWideNarrow, ArrowUpNarrowWide, ChevronDown, ChevronsUpDown, ChevronUp, Download, Film, Pause, Play, RefreshCw, Trophy } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ApiError, api, asApiError, playableUrl, post, preferredVideo, seg, useApi } from "../api/client";
 import type { List, Manifest, ReportRow, SceneDetail, Video } from "../api/types";
@@ -188,6 +188,20 @@ export function ComparePage({ sceneId = "", splitId = "", runIds }: { sceneId?: 
         info={t("compare.page.lede")}
         actions={
           <>
+            <button
+              className="btn ghost"
+              type="button"
+              onClick={() => {
+                report.reload();
+                scenes.reload();
+                if (!allScenes) scene.reload();
+              }}
+              disabled={report.loading}
+              title={t("common.action.refresh")}
+            >
+              <RefreshCw size={17} className={report.loading ? "spin" : undefined} />
+              {t("common.action.refresh")}
+            </button>
             <button className="btn" disabled={allScenes || comparable.length === 0} title={allScenes ? t("compare.save.one_scene") : t("compare.save.help")} onClick={() => setSaving(true)}>
               <Trophy size={17} />
               {t("compare.save.button")}

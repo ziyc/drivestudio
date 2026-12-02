@@ -9,6 +9,7 @@ import { ArrowLeft, Car, Gauge, Keyboard, Play, RotateCcw, Square } from "lucide
 import { useEffect, useRef, useState } from "react";
 import { api, asApiError, del, post, seg, useApi } from "../api/client";
 import type { List } from "../api/types";
+import { useApproaches } from "../components/ConfigText";
 import { Empty, ErrorBox, Loading, Note, PageHead, Panel, useToast } from "../components/ui";
 import { useI18n } from "../i18n";
 import { go, href } from "../router";
@@ -85,6 +86,7 @@ function useLiveFrame(kind: "gaussian" | "carla", active: boolean): string | nul
 export function DrivePage({ runId }: { runId?: string }) {
   const { t } = useI18n();
   const toast = useToast();
+  const approaches = useApproaches();
   const runs = useApi<List<RunItem>>(!runId ? "/api/runs?status=succeeded&include_assets=1" : null);
   const [pickRun, setPickRun] = useState("");
   const [status, setStatus] = useState<DriveStatus | null>(null);
@@ -280,7 +282,7 @@ export function DrivePage({ runId }: { runId?: string }) {
                     >
                       <b className="id ellipsis">{run.run_id}</b>
                       <span className="small muted ellipsis">
-                        {run.scene_id} · {run.split_id} · {run.approach.approach_id} ({run.level})
+                        {run.scene_id} · {run.split_id} · {approaches?.[run.approach.approach_id]?.name ?? run.approach.approach_id} ({run.level})
                       </span>
                     </button>
                   ))}

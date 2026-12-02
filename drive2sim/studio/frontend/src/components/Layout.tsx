@@ -17,11 +17,12 @@ import {
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
+  RefreshCw,
   Search,
   Sun,
   Trophy,
 } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useApi } from "../api/client";
 import type { List } from "../api/types";
 import { useI18n } from "../i18n";
@@ -153,6 +154,12 @@ export function Layout({ route, children }: { route: Route; children: ReactNode 
   }, []);
   const [activity, setActivity] = useState(false);
   const [assistant, setAssistant] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const triggerRefresh = () => {
+    live.refreshAll();
+    setRefreshing(true);
+    window.setTimeout(() => setRefreshing(false), 600);
+  };
   // "Đang chạy" = đang chạy + đang chờ, cùng cách đếm với trang Tổng quan và ngăn Hoạt động.
   const running = useApi<List<RunItem>>(`/api/runs?status=running&_=${live.tick}`);
   const pending = useApi<List<RunItem>>(`/api/runs?status=pending&_=${live.tick}`);
@@ -175,6 +182,19 @@ export function Layout({ route, children }: { route: Route; children: ReactNode 
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
   }, []);
+
+  const mainRef = useRef<HTMLElement>(null);
+  const pageKey =
+    route.page === "scene"
+      ? `scene:${route.sceneId}`
+      : route.page === "run"
+        ? `run:${route.runId}`
+        : route.page === "benchmark"
+          ? `benchmark:${route.name ?? ""}`
+          : route.page;
+  useEffect(() => {
+    if (mainRef.current) mainRef.current.scrollTop = 0;
+  }, [pageKey]);
 
   useEffect(() => {
     document.title = `${t(`nav.menu.${route.page === "new" ? "new_run" : route.page === "scene" ? "scenes" : route.page === "run" ? "runs" : route.page}`)} · drive2sim Studio`;
@@ -234,6 +254,14 @@ export function Layout({ route, children }: { route: Route; children: ReactNode 
             <span className="pulse" />
             {busy ? t("nav.activity.busy", { count: busy }) : t("nav.activity.idle")}
           </button>
+          <button
+            className="btn ghost icon"
+            onClick={triggerRefresh}
+            title={t("common.action.refresh")}
+            aria-label={t("common.action.refresh")}
+          >
+            <RefreshCw size={18} className={refreshing ? "spin" : undefined} />
+          </button>
           <button className="btn ghost sm" onClick={() => setAssistant(true)} title={t("assistant.title")}>
             <Bot size={19} />
             <span className="label">{t("assistant.button")}</span>
@@ -257,7 +285,7 @@ export function Layout({ route, children }: { route: Route; children: ReactNode 
             <button className="btn ghost sm" onClick={live.refreshJobs}>{t("workspace.retry")}</button>
           </div>
         )}
-        <main className={`content page-${route.page}`} id="main-content" tabIndex={-1}>{children}</main>
+        <main ref={mainRef} className={`content page-${route.page}`} id="main-content" tabIndex={-1}>{children}</main>
       </div>
       {palette && <CommandPalette onClose={() => setPalette(false)} />}
       {activity && <ActivityDrawer onClose={() => setActivity(false)} />}

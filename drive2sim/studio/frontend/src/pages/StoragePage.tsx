@@ -1,13 +1,14 @@
 // Lưu trữ: dữ liệu gốc đã tải lên uploads/ (UploadManager: thêm, dừng, tải tiếp, xoá) và kết quả
 // trong cache/ (mask, SMPL... dùng chung giữa các approach) kèm dung lượng và run nào còn dùng; nút
 // dọn cache xem trước những gì sẽ xoá rồi mới xoá.
-import { Eraser } from "lucide-react";
+import { Eraser, RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
 import { asApiError, post, useApi } from "../api/client";
 import type { CacheEntry, CacheList } from "../api/types";
 import { bytes, Confirm, Empty, ErrorBox, Loading, PageHead, Segmented, useToast } from "../components/ui";
 import { UploadManager } from "../components/UploadManager";
 import { useI18n } from "../i18n";
+import { useLive } from "../live";
 import { href } from "../router";
 
 interface GcResult {
@@ -17,8 +18,9 @@ interface GcResult {
 
 export function StoragePage({ focus }: { focus?: string }) {
   const { t } = useI18n();
+  const live = useLive();
   const toast = useToast();
-  const cache = useApi<CacheList>("/api/cache");
+  const cache = useApi<CacheList>(`/api/cache?_=${live.tick}`);
   const [section, setSection] = useState<"uploads" | "cache">(focus ? "uploads" : "cache");
   useEffect(() => { if (focus) setSection("uploads"); }, [focus]);
   const [plan, setPlan] = useState<GcResult | null>(null);
@@ -41,10 +43,16 @@ export function StoragePage({ focus }: { focus?: string }) {
         info={t("storage.page.lede")}
         actions={
           section === "cache" ? (
-            <button className="btn" onClick={preview} disabled={!cache.data?.total}>
-              <Eraser size={19} />
-              {t("storage.gc.action")}
-            </button>
+            <>
+              <button className="btn ghost" onClick={cache.reload} disabled={cache.loading} title={t("common.action.refresh")}>
+                <RefreshCw size={17} className={cache.loading ? "spin" : undefined} />
+                {t("common.action.refresh")}
+              </button>
+              <button className="btn" onClick={preview} disabled={!cache.data?.total}>
+                <Eraser size={19} />
+                {t("storage.gc.action")}
+              </button>
+            </>
           ) : undefined
         }
       />

@@ -22,7 +22,7 @@ export function OverviewPage() {
   const runs = useApi<List<RunItem>>(`/api/runs?_=${live.tick}`);
   const scenes = useApi<List<Manifest>>(`/api/scenes?_=${live.tick}`);
   const report = useApi<List<ReportRow>>(`/api/report?_=${live.tick}`);
-  const cache = useApi<CacheList>("/api/cache");
+  const cache = useApi<CacheList>(`/api/cache?_=${live.tick}`);
   const [adding, setAdding] = useState(false);
   const all = runs.data?.items ?? [];
   const statusOf = (run: RunItem) => runStatus(run, live.statuses[run.run_id]);

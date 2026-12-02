@@ -3,14 +3,14 @@
 // Kaggle). Run Kaggle/Colab giữ trạng thái "pending" trên máy tới khi tải về, dù notebook đang chạy
 // hay đã xong; nên tách riêng, không có nút huỷ (huỷ ở đây không dừng được notebook), trạng thái thật
 // xem ở tab Kaggle/Colab của trang run.
-import { Square } from "lucide-react";
+import { RefreshCw, Square } from "lucide-react";
 import { asApiError, post, seg, useApi } from "../api/client";
 import type { Job, List } from "../api/types";
 import { useI18n } from "../i18n";
 import { useLive } from "../live";
 import { href } from "../router";
 import { runStatus, type RunItem } from "../runStatus";
-import { ago, Drawer, Empty, Status, useToast } from "./ui";
+import { ago, Drawer, Empty, Note, Status, useToast } from "./ui";
 import { clock, JobActions, JobProgress } from "./JobProgress";
 
 // việc có kết quả là cảnh hoặc run để mở; drive_pull trả thư mục, colab_session không trả gì
@@ -39,8 +39,11 @@ export function ActivityDrawer({ onClose }: { onClose: () => void }) {
   const running = useApi<List<RunItem>>(`/api/runs?status=running&_=${live.tick}`);
   const pending = useApi<List<RunItem>>(`/api/runs?status=pending&_=${live.tick}`);
   const all = [...(running.data?.items ?? []), ...(pending.data?.items ?? [])];
-  const runs = all.filter((run) => run.executor === "local");
-  const remote = all.filter((run) => run.executor !== "local");
+  // Đồng bộ cùng quy tắc đếm với thanh trên (Layout.tsx): chỉ hiện run đang chạy hoặc đang chờ
+  // thật sự ở mục đang chạy/remote; các run Kaggle chưa đẩy lên hoặc đã xong chờ tải về báo riêng.
+  const runs = all.filter((run) => run.executor === "local" && ["running", "pending"].includes(runStatus(run, live.statuses[run.run_id])));
+  const remoteActive = all.filter((run) => run.executor !== "local" && ["running", "pending"].includes(runStatus(run, live.statuses[run.run_id])));
+  const remoteAttention = all.filter((run) => run.executor !== "local" && !["running", "pending"].includes(runStatus(run, live.statuses[run.run_id])));
 
   const cancel = async (runId: string) => {
     try {
@@ -53,6 +56,21 @@ export function ActivityDrawer({ onClose }: { onClose: () => void }) {
 
   return (
     <Drawer title={t("nav.activity.title")} onClose={onClose}>
+      <div className="row" style={{ justifyContent: "flex-end" }}>
+        <button
+          className="btn sm ghost"
+          type="button"
+          onClick={() => {
+            running.reload();
+            pending.reload();
+            live.refreshJobs();
+          }}
+          disabled={running.loading || pending.loading}
+        >
+          <RefreshCw size={14} className={running.loading || pending.loading ? "spin" : undefined} />
+          {t("common.action.refresh")}
+        </button>
+      </div>
       <section className="stack" style={{ gap: 10 }}>
         <h3>{t("activity.runs.title")}</h3>
         {runs.length === 0 && <p className="muted">{t("activity.runs.none")}</p>}
@@ -85,11 +103,11 @@ export function ActivityDrawer({ onClose }: { onClose: () => void }) {
           );
         })}
       </section>
-      {remote.length > 0 && (
+      {(remoteActive.length > 0 || remoteAttention.length > 0) && (
         <section className="stack" style={{ gap: 10 }}>
           <h3>{t("activity.remote.title")}</h3>
-          <p className="small muted">{t("activity.remote.hint")}</p>
-          {remote.map((run) => (
+          {remoteActive.length > 0 && <p className="small muted">{t("activity.remote.hint")}</p>}
+          {remoteActive.map((run) => (
             <div key={run.run_id} className="panel row" style={{ padding: "12px 15px" }}>
               <a href={href({ page: "run", runId: run.run_id })} onClick={onClose} className="id grow ellipsis">
                 {run.run_id}
@@ -98,6 +116,18 @@ export function ActivityDrawer({ onClose }: { onClose: () => void }) {
               <Status value={runStatus(run, live.statuses[run.run_id])} />
             </div>
           ))}
+          {remoteAttention.length > 0 && (
+            <Note
+              kind="warn"
+              actions={
+                <a className="btn sm" href={href({ page: "runs" })} onClick={onClose}>
+                  {t("activity.remote.view_runs")}
+                </a>
+              }
+            >
+              {t("activity.remote.attention", { count: remoteAttention.length })}
+            </Note>
+          )}
         </section>
       )}
       <section className="stack" style={{ gap: 10 }}>

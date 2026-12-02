@@ -10,6 +10,7 @@ import { useI18n } from "../i18n";
 import { lensGroup, lensOf, lensSummary, type Lens } from "../lens";
 import { ReadinessList } from "../components/ReadinessList";
 import { SceneRig } from "../components/SceneRig";
+import { useApproaches } from "../components/ConfigText";
 import { EgoMaskEditor } from "../components/EgoMaskEditor";
 import { LidarOverlay } from "../components/LidarOverlay";
 import { useLive } from "../live";
@@ -22,6 +23,7 @@ export function ScenePage({ sceneId }: { sceneId: string }) {
   const { t, locale } = useI18n();
   const toast = useToast();
   const live = useLive();
+  const approaches = useApproaches();
   const scene = useApi<SceneDetail>(`/api/scenes/${seg(sceneId)}`);
   const runs = useApi<List<RunItem>>(`/api/runs?scene_id=${seg(sceneId)}&_=${live.tick}`);
   const [tab, setTab] = usePageTab<Tab>(["frames", "splits", "cameras", "checks", "runs"], "frames");
@@ -204,7 +206,7 @@ export function ScenePage({ sceneId }: { sceneId: string }) {
                       <tr key={run.run_id} className="link-row" onClick={() => go({ page: "run", runId: run.run_id })}>
                         <td className="id">{run.run_id}</td>
                         <td>{run.split_id}</td>
-                        <td>{run.approach.approach_id}</td>
+                        <td>{approaches?.[run.approach.approach_id]?.name ?? run.approach.approach_id}</td>
                         <td><Status value={runStatus(run, live.statuses[run.run_id])} /></td>
                         <td className="num muted">{ago(run.created_utc ?? null, locale)}</td>
                       </tr>

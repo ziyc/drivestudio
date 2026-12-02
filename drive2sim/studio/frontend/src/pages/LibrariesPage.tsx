@@ -2,7 +2,7 @@
 // dataset, công cụ), trạng thái từng mục và nút cài (GET /api/libraries, CONTRACTS mục 11.1), như
 // bảng thư viện của Fisheye Fusion Lab. Mỗi lúc một việc cài; tiến độ, log, nút dừng ở đầu trang.
 // "Cài tất cả" (POST /api/libraries/install-all) cài lần lượt mọi mục còn thiếu, trừ mục bulk=false.
-import { CheckCircle2, CircleDashed, Download, ExternalLink, PackageCheck, Square, XCircle } from "lucide-react";
+import { CheckCircle2, CircleDashed, Download, ExternalLink, PackageCheck, RefreshCw, Square, XCircle } from "lucide-react";
 import { useEffect, useState } from "react";
 import { ApiError, api, asApiError, post, seg } from "../api/client";
 import { clock } from "../components/JobProgress";
@@ -66,14 +66,19 @@ export function LibrariesPage() {
   const [now, setNow] = useState(() => Date.now() / 1000);
   const running = install?.state === "running" || install?.all?.state === "running";
 
-  const load = () =>
-    api<Catalog>("/api/libraries")
+  const [refreshing, setRefreshing] = useState(false);
+
+  const load = () => {
+    setRefreshing(true);
+    return api<Catalog>("/api/libraries")
       .then((result) => {
         setError(null);
         setCatalog(result);
         setInstall(result.install);
       })
-      .catch((err) => setError(asApiError(err)));
+      .catch((err) => setError(asApiError(err)))
+      .finally(() => setRefreshing(false));
+  };
 
   useEffect(() => {
     void load();
@@ -116,7 +121,14 @@ export function LibrariesPage() {
     }
   };
 
-  if (!catalog) return error ? <ErrorBox error={error} /> : <Loading />;
+  if (!catalog) {
+    return (
+      <div className="page">
+        <PageHead title={t("libraries.page.title")} info={t("libraries.page.lede")} />
+        {error ? <ErrorBox error={error} onRetry={load} /> : <Loading />}
+      </div>
+    );
+  }
   const names = Object.fromEntries(catalog.items.map((item) => [item.id, item]));
   return (
     <div className="page">
@@ -124,10 +136,16 @@ export function LibrariesPage() {
         title={t("libraries.page.title")}
         info={t("libraries.page.lede")}
         actions={
-          <button className="btn primary" type="button" onClick={() => setPendingInstall("all")} disabled={running || !catalog.items.some((item) => item.bulk && item.status !== "ok")} title={t("libraries.all.help")}>
-            <PackageCheck size={17} />
-            {t("libraries.all.button")}
-          </button>
+          <>
+            <button className="btn ghost" type="button" onClick={() => void load()} disabled={refreshing} title={t("common.action.refresh")}>
+              <RefreshCw size={17} className={refreshing ? "spin" : undefined} />
+              {t("common.action.refresh")}
+            </button>
+            <button className="btn primary" type="button" onClick={() => setPendingInstall("all")} disabled={running || !catalog.items.some((item) => item.bulk && item.status !== "ok")} title={t("libraries.all.help")}>
+              <PackageCheck size={17} />
+              {t("libraries.all.button")}
+            </button>
+          </>
         }
       />
       {install && install.state !== "idle" && (

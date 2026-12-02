@@ -146,7 +146,8 @@ export function RunPage({ runId }: { runId: string }) {
   useEffect(() => {
     const query = new URLSearchParams(window.location.hash.split("?")[1] ?? "");
     if (run.data?.status === "failed" && !query.has("tab")) {
-      setTab("logs");
+      // Dùng replaceState để không đẩy thêm mục lịch sử, tránh kẹt nút Back của trình duyệt.
+      setTab("logs", { replace: true });
       const firstFailed = (run.data.stages ?? []).find((s) => s.status === "failed" || s.error);
       if (firstFailed) setLogStage(firstFailed.stage_id);
     }
@@ -236,6 +237,16 @@ export function RunPage({ runId }: { runId: string }) {
         }
         actions={
           <>
+            <button
+              className="btn ghost icon"
+              type="button"
+              onClick={refresh}
+              disabled={run.loading}
+              title={t("common.action.refresh")}
+              aria-label={t("common.action.refresh")}
+            >
+              <RefreshCw size={18} className={run.loading ? "spin" : undefined} />
+            </button>
             {canDelete && (
               <button className="btn ghost icon" onClick={() => setDeleting(true)} title={t("common.action.delete")} aria-label={t("common.action.delete")}>
                 <Trash2 size={20} />
@@ -994,6 +1005,10 @@ function KagglePanel({ runId }: { runId: string }) {
         >
           <CloudDownload size={19} />
           {t("run.kaggle.pull")}
+        </button>
+        <button className="btn" onClick={() => state.reload()} disabled={state.loading}>
+          <RefreshCw size={19} className={state.loading ? "spin" : undefined} />
+          {t("common.action.refresh")}
         </button>
         <InfoTip>{t("run.kaggle.hint")}</InfoTip>
       </div>

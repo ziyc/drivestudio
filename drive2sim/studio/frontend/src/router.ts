@@ -28,11 +28,19 @@ export type Route =
 
 export type Page = Route["page"];
 
+function safeDecode(part: string): string {
+  try {
+    return decodeURIComponent(part);
+  } catch {
+    return part;
+  }
+}
+
 export function parseRoute(hash: string): Route {
   const [path, query = ""] = hash.replace(/^#/, "").split("?");
   const params = new URLSearchParams(query);
   const get = (name: string) => params.get(name) ?? undefined;
-  const parts = path.split("/").filter(Boolean).map(decodeURIComponent);
+  const parts = path.split("/").filter(Boolean).map(safeDecode);
   switch (parts[0]) {
     case "scenes":
       return parts[1] ? { page: "scene", sceneId: parts[1] } : { page: "scenes" };
@@ -124,17 +132,27 @@ export function go(route: Route): void {
 }
 
 /** Giữ tab của trang chi tiết trong URL để reload, Back và link chia sẻ không mất ngữ cảnh. */
-export function usePageTab<T extends string>(values: readonly T[], fallback: T): [T, (value: T) => void] {
+export function usePageTab<T extends string>(
+  values: readonly T[],
+  fallback: T,
+): [T, (value: T, opts?: { replace?: boolean }) => void] {
   useRoute();
   const [path, query = ""] = window.location.hash.split("?");
   const params = new URLSearchParams(query);
   const candidate = params.get("tab");
   const value = values.find((item) => item === candidate) ?? fallback;
-  const choose = (next: T) => {
-    if (next === fallback) params.delete("tab");
-    else params.set("tab", next);
-    const query = params.toString();
-    window.location.hash = path + (query ? `?${query}` : "");
+  const choose = (next: T, opts?: { replace?: boolean }) => {
+    const nextParams = new URLSearchParams(window.location.hash.split("?")[1] ?? "");
+    if (next === fallback) nextParams.delete("tab");
+    else nextParams.set("tab", next);
+    const nextQuery = nextParams.toString();
+    const nextHash = path + (nextQuery ? `?${nextQuery}` : "");
+    if (opts?.replace) {
+      window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}${nextHash}`);
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+    } else {
+      window.location.hash = nextHash;
+    }
   };
   return [value, choose];
 }

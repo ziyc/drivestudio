@@ -24,12 +24,13 @@ interface Live {
   progress: Record<string, RunProgress>;
   jobs: Job[];
   refreshJobs: () => void;
+  refreshAll: () => void;
   connection: "connecting" | "connected" | "reconnecting";
   jobsError: boolean;
   lastUpdated: number | null;
 }
 
-const LiveContext = createContext<Live>({ tick: 0, statuses: {}, progress: {}, jobs: [], refreshJobs: () => undefined, connection: "connecting", jobsError: false, lastUpdated: null });
+const LiveContext = createContext<Live>({ tick: 0, statuses: {}, progress: {}, jobs: [], refreshJobs: () => undefined, refreshAll: () => undefined, connection: "connecting", jobsError: false, lastUpdated: null });
 
 export function LiveProvider({ children }: { children: ReactNode }) {
   const { t } = useI18n();
@@ -133,7 +134,12 @@ export function LiveProvider({ children }: { children: ReactNode }) {
   }, [jobPoll]);
 
   const refreshJobs = () => setJobPoll((n) => n + 1);
-  return <LiveContext.Provider value={{ tick, statuses, progress, jobs, refreshJobs, connection, jobsError, lastUpdated }}>{children}</LiveContext.Provider>;
+  const refreshAll = () => {
+    setLastUpdated(Date.now());
+    setTick((n) => n + 1);
+    setJobPoll((n) => n + 1);
+  };
+  return <LiveContext.Provider value={{ tick, statuses, progress, jobs, refreshJobs, refreshAll, connection, jobsError, lastUpdated }}>{children}</LiveContext.Provider>;
 }
 
 export function useLive(): Live {

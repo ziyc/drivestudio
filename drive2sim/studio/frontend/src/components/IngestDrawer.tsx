@@ -151,8 +151,26 @@ export function IngestDrawer({ onClose }: { onClose: () => void }) {
   const hasOptions = report?.dataset === "phenikaa" || report?.dataset === "kitti360";
   // Lỗi inspect làm ingest hỏng (thiếu calib, thiếu LiDAR...): khoá nút cho tới khi sửa và xem lại.
   // nuScenes thiếu sweeps/ vẫn nạp được khi tắt nội suy (interpolate = 0).
+  const pathChanged = Boolean(report && source === "server" && path.trim() !== inspected.trim());
+  const missingSweeps = interpolate > 0 && Boolean(report?.missing_sweeps?.length);
   const blocked = (Boolean(report?.errors?.length) && !(report?.dataset === "nuscenes" && interpolate === 0))
     || (report?.dataset === "phenikaa" && calib.trim() !== inspectedCalib);
+  const ingestDisabled = !report?.ingest_supported || !sequence || busy || blocked || pathChanged || Boolean(nameWarning) || missingSweeps;
+  const ingestDisabledReason = !report
+    ? t("ingest.disabled.no_report")
+    : pathChanged
+      ? t("ingest.path_changed")
+      : !report.ingest_supported
+        ? t("ingest.disabled.unsupported")
+        : !sequence
+          ? t("ingest.disabled.no_sequence")
+          : nameWarning
+            ? nameWarning
+            : missingSweeps
+              ? t("ingest.disabled.sweeps")
+              : blocked
+                ? t("ingest.disabled.blocked")
+                : undefined;
 
   return (
     <Drawer
@@ -164,7 +182,7 @@ export function IngestDrawer({ onClose }: { onClose: () => void }) {
           <button className="btn" onClick={onClose}>
             {t("common.action.cancel")}
           </button>
-          <button className="btn primary" onClick={ingest} disabled={!report?.ingest_supported || !sequence || busy || blocked || Boolean(nameWarning) || (interpolate > 0 && Boolean(report?.missing_sweeps?.length))}>
+          <button className="btn primary" onClick={ingest} disabled={ingestDisabled} title={ingestDisabledReason}>
             {t("ingest.action.start")}
           </button>
         </>
@@ -216,6 +234,7 @@ export function IngestDrawer({ onClose }: { onClose: () => void }) {
         }}
       />}
       <Note kind="info">{t("ingest.custom_note")}</Note>
+      {pathChanged && <Note kind="warn">{t("ingest.path_changed")}</Note>}
       <ErrorBox error={error} />
 
       {report && (
