@@ -23,6 +23,10 @@ export interface NovelSettings {
   frame_start: string;
   frame_end: string;
   fps: number;
+  preset: "" | "chase";
+  fixer: boolean;
+  fixer_mode: "full" | "holes";
+  fixer_dtype: "auto" | "bf16" | "fp16" | "fp32";
 }
 
 const NOVEL_DEFAULTS: NovelSettings = {
@@ -39,6 +43,10 @@ const NOVEL_DEFAULTS: NovelSettings = {
   frame_start: "",
   frame_end: "",
   fps: 10,
+  preset: "",
+  fixer: false,
+  fixer_mode: "full",
+  fixer_dtype: "auto",
 };
 
 function loadNovelSettings(): NovelSettings {
@@ -69,6 +77,7 @@ function summarizeParams(item: NovelRenderItem, t: (key: string, vars?: Record<s
   const parts: string[] = [];
   if (item.camera) parts.push(item.camera);
   const p = item.params ?? {};
+  if (p.preset === "chase") parts.push(t("run.novel.summary.chase"));
   const shiftR = Number(p.shift_right_m ?? 0);
   const shiftU = Number(p.shift_up_m ?? 0);
   const yaw = Number(p.yaw_deg ?? 0);
@@ -81,6 +90,16 @@ function summarizeParams(item: NovelRenderItem, t: (key: string, vars?: Record<s
   parts.push(`${item.width}×${item.height}`);
   parts.push(t("run.novel.summary.frames", { count: item.num_frames }));
   if (item.render_ms_mean > 0) parts.push(`${item.render_ms_mean.toFixed(1)} ms`);
+  const groundHole = item.coverage?.ground_hole_frac;
+  if (groundHole !== null && groundHole !== undefined) {
+    parts.push(
+      t("run.novel.summary.ground_hole", {
+        hole: (groundHole * 100).toFixed(1),
+        thin: ((item.coverage?.ground_thin_frac ?? 0) * 100).toFixed(1),
+      }),
+    );
+  }
+  if (item.fixer) parts.push(t("run.novel.summary.fixer", { mode: item.fixer.mode, dtype: item.fixer.dtype }));
   return parts.join(" · ");
 }
 
@@ -119,16 +138,28 @@ export function NovelRenderDialog({
     form.camera && splitCameras.includes(form.camera) ? form.camera : (splitCameras[0] ?? "");
   const is3dgs = renderer === "3dgs" || renderer === "default" || !renderer;
 
+  const isChase = form.preset === "chase";
+
   const buildPayload = () => {
     const params: Record<string, unknown> = {
-      shift_right_m: Number(form.shift_right_m) || 0,
-      shift_up_m: Number(form.shift_up_m) || 0,
-      yaw_deg: Number(form.yaw_deg) || 0,
-      pitch_deg: Number(form.pitch_deg) || 0,
       fps: Math.max(1, Math.min(60, Number(form.fps) || 10)),
     };
+    if (isChase) {
+      // Pose chase do server dựng từ camera nguồn; offset dời, xoay phải bằng 0.
+      params.preset = "chase";
+    } else {
+      params.shift_right_m = Number(form.shift_right_m) || 0;
+      params.shift_up_m = Number(form.shift_up_m) || 0;
+      params.yaw_deg = Number(form.yaw_deg) || 0;
+      params.pitch_deg = Number(form.pitch_deg) || 0;
+    }
+    if (form.fixer) {
+      params.fixer = true;
+      params.fixer_mode = form.fixer_mode;
+      params.fixer_dtype = form.fixer_dtype;
+    }
     if (selectedCamera) params.camera = selectedCamera;
-    if (form.model) {
+    if (form.model && !isChase) {
       params.model = form.model;
       const fov = parseOptionalNumber(form.fov_deg);
       if (fov !== null) params.fov_deg = fov;
@@ -175,6 +206,18 @@ export function NovelRenderDialog({
               </select>
             </label>
           </div>
+          <label className="field">
+            <span>{t("run.novel.preset")}</span>
+            <select
+              value={form.preset}
+              onChange={(e) => setForm({ preset: e.target.value as NovelSettings["preset"] })}
+            >
+              <option value="">{t("run.novel.preset.offset")}</option>
+              <option value="chase">{t("run.novel.preset.chase")}</option>
+            </select>
+          </label>
+          {isChase && <p className="small muted">{t("run.novel.preset.chase_hint")}</p>}
+          {!isChase && (
           <div className="grid-2" style={{ gap: 10 }}>
             <label className="field">
               <span>{t("run.novel.shift_right")}</span>
@@ -221,6 +264,8 @@ export function NovelRenderDialog({
               />
             </label>
           </div>
+          )}
+          {!isChase && (
           <div className="grid-2" style={{ gap: 10 }}>
             <label className="field">
               <span>{t("run.novel.model")}</span>
@@ -255,6 +300,7 @@ export function NovelRenderDialog({
               </label>
             )}
           </div>
+          )}
           <div className="grid-2" style={{ gap: 10 }}>
             <label className="field">
               <span>{t("run.novel.width")}</span>
@@ -314,6 +360,47 @@ export function NovelRenderDialog({
               onChange={(e) => setForm({ fps: Number(e.target.value) || 10 })}
             />
           </label>
+          <label className="row" style={{ gap: 8, alignItems: "center" }}>
+            <input
+              type="checkbox"
+              checked={form.fixer}
+              onChange={(e) => setForm({ fixer: e.target.checked })}
+            />
+            <span>{t("run.novel.fixer")}</span>
+          </label>
+          {form.fixer && (
+            <div className="stack" style={{ gap: 8 }}>
+              <p className="small muted">{t("run.novel.fixer_hint")}</p>
+              <div className="grid-2" style={{ gap: 10 }}>
+                <label className="field">
+                  <span>{t("run.novel.fixer_mode")}</span>
+                  <select
+                    value={form.fixer_mode}
+                    onChange={(e) =>
+                      setForm({ fixer_mode: e.target.value as NovelSettings["fixer_mode"] })
+                    }
+                  >
+                    <option value="full">{t("run.novel.fixer_mode.full")}</option>
+                    <option value="holes">{t("run.novel.fixer_mode.holes")}</option>
+                  </select>
+                </label>
+                <label className="field">
+                  <span>{t("run.novel.fixer_dtype")}</span>
+                  <select
+                    value={form.fixer_dtype}
+                    onChange={(e) =>
+                      setForm({ fixer_dtype: e.target.value as NovelSettings["fixer_dtype"] })
+                    }
+                  >
+                    <option value="auto">{t("run.novel.fixer_dtype.auto")}</option>
+                    <option value="bf16">bf16</option>
+                    <option value="fp16">fp16</option>
+                    <option value="fp32">fp32</option>
+                  </select>
+                </label>
+              </div>
+            </div>
+          )}
         </div>
       }
       confirmLabel={t("run.novel.start")}
@@ -354,6 +441,7 @@ export function NovelRenders({
   const toast = useToast();
   const renders = useApi<List<NovelRenderItem>>(`/api/runs/${seg(runId)}/renders`);
   const [playingId, setPlayingId] = useState<string | null>(null);
+  const [showFixer, setShowFixer] = useState<Record<string, boolean>>({});
   const [confirmDelete, setConfirmDelete] = useState<NovelRenderItem | null>(null);
 
   useEffect(() => {
@@ -433,6 +521,12 @@ export function NovelRenders({
                     <Download size={15} />
                     {t("artifacts.download")}
                   </a>
+                  {item.fixer_video_url && (
+                    <a className="btn sm ghost" href={`${item.fixer_video_url}?download=1`} download>
+                      <Download size={15} />
+                      {t("run.novel.download_fixer")}
+                    </a>
+                  )}
                   <button
                     className="btn sm ghost"
                     disabled={active}
@@ -455,8 +549,29 @@ export function NovelRenders({
 
                 {isOpen && (
                   <div style={{ marginTop: 10 }}>
+                    {item.fixer_video_url && (
+                      <div className="row" style={{ gap: 8, marginBottom: 8 }}>
+                        <button
+                          className={showFixer[item.render_id] ? "btn sm ghost" : "btn sm"}
+                          onClick={() => setShowFixer({ ...showFixer, [item.render_id]: false })}
+                        >
+                          {t("run.novel.video_render")}
+                        </button>
+                        <button
+                          className={showFixer[item.render_id] ? "btn sm" : "btn sm ghost"}
+                          onClick={() => setShowFixer({ ...showFixer, [item.render_id]: true })}
+                        >
+                          {t("run.novel.video_fixer")}
+                        </button>
+                      </div>
+                    )}
                     <video
-                      src={item.video_url}
+                      key={showFixer[item.render_id] ? "fixer" : "render"}
+                      src={
+                        showFixer[item.render_id] && item.fixer_video_url
+                          ? item.fixer_video_url
+                          : item.video_url
+                      }
                       controls
                       preload="metadata"
                       style={{ width: "100%", maxHeight: 480, borderRadius: 6 }}

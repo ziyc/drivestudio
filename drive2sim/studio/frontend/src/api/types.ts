@@ -134,8 +134,32 @@ export interface NovelRenderItem {
   peak_vram_mb: number;
   synthetic_timeline: boolean;
   warnings: string[];
+  /** Phần ảnh splat không phủ (alpha < 0,5 là trống, < 0,9 là mỏng); render cũ không có. */
+  coverage?: {
+    frames: number;
+    image_hole_frac: number;
+    image_hole_frac_p90: number;
+    ground_hole_frac?: number | null;
+    ground_hole_frac_p90?: number | null;
+    ground_thin_frac?: number | null;
+    ground_thin_frac_p90?: number | null;
+    ground_range_m?: number | null;
+    assumed_road_height: boolean;
+  } | null;
+  /** Kết quả vòng Fixer khi render với `fixer: true`. */
+  fixer?: {
+    video: string;
+    mode: "full" | "holes";
+    dtype: "bf16" | "fp16" | "fp32";
+    timestep: number;
+    frames: number;
+    seconds_per_image: number;
+    mean_delta_hole?: number | null;
+    mean_delta_covered?: number | null;
+  } | null;
   video_url: string;
   trajectory_url: string;
+  fixer_video_url?: string;
 }
 
 /** Khung của một camera trong khung ghép của video đánh giá (pixel của khung ghép). */
