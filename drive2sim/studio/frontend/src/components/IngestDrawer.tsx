@@ -3,9 +3,9 @@
 // hiện trong ngăn "Hoạt động" và thông báo nổi khi xong. Dữ liệu nằm trên máy người dùng (Studio
 // chạy trên máy khác) thì tải lên trước bằng UploadSource; nằm trên Google Drive thì lấy về bằng
 // DriveSource. Xong thì xem thư mục đã tải.
-import { FolderOpen, FolderSearch } from "lucide-react";
-import { useMemo, useState } from "react";
-import { asApiError, post, useApi, type ApiError } from "../api/client";
+import { ArrowUp, Check, Folder, FolderOpen, FolderSearch, X } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { api, asApiError, post, useApi, type ApiError } from "../api/client";
 import type { Job, List, Manifest, SourceReport } from "../api/types";
 import { useI18n } from "../i18n";
 import { useLive } from "../live";
@@ -44,6 +44,8 @@ export function IngestDrawer({ onClose }: { onClose: () => void }) {
   const [customChoices, setCustomChoices] = useState<Record<string, string>>({});
 
   const [picking, setPicking] = useState(false);
+  const [browseFor, setBrowseFor] = useState<"path" | "calib" | null>(null);
+  const [headlessPicker, setHeadlessPicker] = useState(false);
   const [inspected, setInspected] = useState("");
   const [inspectedCalib, setInspectedCalib] = useState("");
 
@@ -78,23 +80,38 @@ export function IngestDrawer({ onClose }: { onClose: () => void }) {
   };
 
   // Hộp thoại chọn thư mục của hệ điều hành, mở trên máy chạy Studio (trình duyệt không cho biết
-  // đường dẫn thật). Chọn xong thì điền vào ô và xem thư mục luôn.
+  // đường dẫn thật). Trên server không có giao diện đồ hoạ (/api/pick-folder trả 409), tự động mở
+  // trình duyệt thư mục ngay trong trang web để chọn mà không phải gõ tay.
+  const applyPicked = async (chosen: string, forCalib: boolean) => {
+    setBrowseFor(null);
+    if (forCalib) {
+      setCalib(chosen);
+      await inspect(inspected || path, chosen);
+    } else {
+      setPath(chosen);
+      await inspect(chosen);
+    }
+  };
+
   const pick = async (forCalib = false) => {
+    const target: "path" | "calib" = forCalib ? "calib" : "path";
+    if (headlessPicker) {
+      setBrowseFor((cur) => (cur === target ? null : target));
+      return;
+    }
     setPicking(true);
     setError(null);
     try {
       const result = await post<{ path: string | null }>("/api/pick-folder", { start: (forCalib ? calib : path) || null });
-      if (result.path) {
-        if (forCalib) {
-          setCalib(result.path);
-          await inspect(inspected || path, result.path);
-        } else {
-          setPath(result.path);
-          await inspect(result.path);
-        }
-      }
+      if (result.path) await applyPicked(result.path, forCalib);
     } catch (err) {
-      setError(asApiError(err));
+      const apiErr = asApiError(err);
+      if (apiErr.status === 409) {
+        setHeadlessPicker(true);
+        setBrowseFor(target);
+      } else {
+        setError(apiErr);
+      }
     } finally {
       setPicking(false);
     }
@@ -221,6 +238,13 @@ export function IngestDrawer({ onClose }: { onClose: () => void }) {
           {t("ingest.action.inspect")}
         </button>
       </form>}
+      {source === "server" && browseFor === "path" && (
+        <ServerFolderBrowser
+          initialPath={path}
+          onChoose={(chosen) => void applyPicked(chosen, false)}
+          onClose={() => setBrowseFor(null)}
+        />
+      )}
       {source === "upload" && <UploadSource
         onUploaded={(uploaded) => {
           setPath(uploaded);
@@ -509,9 +533,148 @@ export function IngestDrawer({ onClose }: { onClose: () => void }) {
               </button>
             </form>
           )}
+          {report.dataset === "phenikaa" && browseFor === "calib" && (
+            <ServerFolderBrowser
+              initialPath={calib || inspected || path}
+              onChoose={(chosen) => void applyPicked(chosen, true)}
+              onClose={() => setBrowseFor(null)}
+            />
+          )}
           {blocked && report.ingest_supported && <Note kind="warn">{t("ingest.blocked")}</Note>}
         </>
       )}
     </Drawer>
+  );
+}
+
+interface BrowseResult {
+  path: string;
+  parent: string | null;
+  dirs: { name: string; path: string }[];
+  truncated: boolean;
+  shortcuts: { label: string; path: string }[];
+}
+
+/** Trình duyệt thư mục trên máy chủ Studio: tự động hiện khi server không có giao diện đồ hoạ. */
+function ServerFolderBrowser({
+  initialPath,
+  onChoose,
+  onClose,
+}: {
+  initialPath: string;
+  onChoose: (path: string) => void;
+  onClose: () => void;
+}) {
+  const { t } = useI18n();
+  const [current, setCurrent] = useState(initialPath.trim());
+  const [data, setData] = useState<BrowseResult | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<ApiError | null>(null);
+  const [query, setQuery] = useState("");
+
+  const loadDir = async (target: string, fallback = false) => {
+    setLoading(true);
+    setError(null);
+    try {
+      const qs = target ? `?path=${encodeURIComponent(target)}` : "";
+      const res = await api<BrowseResult>(`/api/sources/browse${qs}`);
+      setData(res);
+      setCurrent(res.path);
+      setQuery("");
+    } catch (err) {
+      if (fallback && target) {
+        // Đường dẫn cũ trong ô không tồn tại: tự lùi về workdir của server để người dùng chọn lại.
+        await loadDir("", false);
+        return;
+      }
+      setError(asApiError(err));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void loadDir(initialPath.trim(), true);
+  }, []);
+
+  const dirs = useMemo(() => {
+    const items = data?.dirs ?? [];
+    const q = query.trim().toLowerCase();
+    return q ? items.filter((d) => d.name.toLowerCase().includes(q)) : items;
+  }, [data, query]);
+
+  return (
+    <div className="folder-browser stack" style={{ gap: 10 }}>
+      <div className="row" style={{ justifyContent: "space-between", gap: 8 }}>
+        <span className="small"><strong>{t("ingest.browse.title")}</strong></span>
+        <button type="button" className="btn ghost icon sm" onClick={onClose} aria-label={t("common.action.close")} title={t("common.action.close")}>
+          <X size={15} />
+        </button>
+      </div>
+      {data && data.shortcuts.length > 0 && (
+        <div className="row wrap" style={{ gap: 6 }}>
+          {data.shortcuts.map((s) => (
+            <button
+              key={s.path}
+              type="button"
+              className={`btn ghost sm${data.path === s.path ? " active" : ""}`}
+              onClick={() => void loadDir(s.path)}
+              disabled={loading}
+            >
+              {s.label}
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="row" style={{ gap: 6 }}>
+        <button
+          type="button"
+          className="btn ghost sm"
+          onClick={() => data?.parent && void loadDir(data.parent)}
+          disabled={loading || !data?.parent}
+          title={t("ingest.browse.up")}
+        >
+          <ArrowUp size={15} />
+          {t("ingest.browse.up")}
+        </button>
+        <code className="folder-browser-path grow" title={current}>{current || "…"}</code>
+      </div>
+      <input
+        type="text"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        placeholder={t("ingest.browse.filter")}
+        spellCheck={false}
+      />
+      <ErrorBox error={error} />
+      <div className="folder-browser-list">
+        {loading && !data && <p className="small muted" style={{ padding: 10 }}>{t("workspace.checking")}</p>}
+        {!loading && data && dirs.length === 0 && (
+          <p className="small muted" style={{ padding: 10 }}>{t("ingest.browse.empty")}</p>
+        )}
+        {dirs.map((dir) => (
+          <button
+            key={dir.path}
+            type="button"
+            className="folder-browser-item"
+            onClick={() => void loadDir(dir.path)}
+            disabled={loading}
+          >
+            <Folder size={15} />
+            <span className="ellipsis">{dir.name}</span>
+          </button>
+        ))}
+      </div>
+      {data?.truncated && <p className="small muted">{t("ingest.browse.truncated")}</p>}
+      <div className="row" style={{ justifyContent: "flex-end", gap: 8 }}>
+        <button type="button" className="btn ghost sm" onClick={onClose}>
+          {t("common.action.cancel")}
+        </button>
+        <button type="button" className="btn primary sm" onClick={() => current && onChoose(current)} disabled={!current || loading}>
+          <Check size={15} />
+          {t("ingest.browse.select")}
+        </button>
+      </div>
+    </div>
   );
 }

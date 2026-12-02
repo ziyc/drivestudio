@@ -929,3 +929,9 @@ pre.log.live-log { max-height: 330px; min-height: 120px; overflow: auto; margin:
 .drive-view img { display: block; width: 100%; height: auto; background: #000; }
 .drive-empty { aspect-ratio: 16 / 9; display: grid; place-items: center; color: var(--muted); }
 .drive-log { max-height: 220px; overflow: auto; font-size: 12px; white-space: pre-wrap; margin: 8px 0 0; }
+.folder-browser { border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; background: var(--surface-2, var(--bg)); }
+.folder-browser-path { font-size: 12px; padding: 4px 8px; border-radius: 6px; background: var(--surface); border: 1px solid var(--line); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.folder-browser-list { max-height: 210px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); display: flex; flex-direction: column; }
+.folder-browser-item { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border: 0; border-bottom: 1px solid var(--line); background: transparent; color: inherit; text-align: left; cursor: pointer; font: inherit; font-size: 13px; }
+.folder-browser-item:last-child { border-bottom: 0; }
+.folder-browser-item:hover { background: var(--hover); }

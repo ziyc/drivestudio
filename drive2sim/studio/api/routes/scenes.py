@@ -329,7 +329,12 @@ def delete_scene(scene_id: str, request: Request) -> dict:
     Returns:
         ``{"removed": [đường dẫn đã xoá]}``.
     """
-    return {"removed": housekeeping.delete_scene(state_of(request).workdir, scene_id)}
+    workdir = state_of(request).workdir
+    removed = housekeeping.delete_scene(workdir, scene_id)
+    from drive2sim.studio.api.routes.cache import invalidate_cache_listing
+
+    invalidate_cache_listing(workdir.root)
+    return {"removed": removed}
 
 
 @router.delete("/{scene_id}/splits/{split_id}")

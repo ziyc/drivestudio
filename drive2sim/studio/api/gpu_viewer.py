@@ -28,7 +28,7 @@ import urllib.request
 from pathlib import Path
 from typing import IO, Any, Optional
 
-from drive2sim.engine import gpu_process
+from drive2sim.engine import gpu_process, machine
 from drive2sim.engine.render_check import render_readiness
 from drive2sim.engine.workdir import Workdir
 from drive2sim.paths import SMPL_MODEL_ENV, find_smpl_model
@@ -50,16 +50,21 @@ MODULES = {
 RENDER_TIMEOUT_S = 30
 
 
-def _free_port() -> int:
+def _probe_host(host: str) -> str:
+    """Địa chỉ dùng để kiểm tra cổng lắng nghe (``0.0.0.0`` hoặc ``::`` chuyển sang loopback)."""
+    return HOST if host in ("0.0.0.0", "::", "") else host
+
+
+def _free_port(host: str = HOST) -> int:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
-        probe.bind((HOST, 0))
+        probe.bind((_probe_host(host), 0))
         return int(probe.getsockname()[1])
 
 
-def _listening(port: int) -> bool:
+def _listening(port: int, host: str = HOST) -> bool:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
         probe.settimeout(0.3)
-        return probe.connect_ex((HOST, port)) == 0
+        return probe.connect_ex((_probe_host(host), port)) == 0
 
 
 def _tail(path: Path) -> str:
@@ -78,9 +83,17 @@ class GpuViewers:
             trường đã kiểm bằng ``render_readiness``).
     """
 
-    def __init__(self, workdir: Workdir, python: str = sys.executable) -> None:
+    def __init__(
+        self,
+        workdir: Workdir,
+        python: str = sys.executable,
+        host: str = HOST,
+        viewer_port: Optional[int] = None,
+    ) -> None:
         self.workdir = workdir
         self.python = python
+        self.host = host
+        self.viewer_port = viewer_port if viewer_port and viewer_port > 0 else None
         self._lock = threading.Lock()
         # Cả lượt bật (dựng lại cảnh ảo bằng rmtree rồi mkdir, rồi chạy tiến trình) đi một lần một:
         # bấm "Bật viewer GPU" hai lần nhanh từng làm hai luồng cùng dựng thư mục đó và một bên
@@ -90,6 +103,7 @@ class GpuViewers:
         self._log_file: Optional[IO[str]] = None
         self._run_id: Optional[str] = None
         self._port: Optional[int] = None
+        self._host: Optional[str] = None
         self._log: Optional[Path] = None
         self._kind: Optional[str] = None
 
@@ -126,7 +140,15 @@ class GpuViewers:
         checkpoint, config, out = prepare(self.workdir, run_dir)
         with self._lock:
             self._stop_locked()
-            port = _free_port()
+            # Frame server chỉ phục vụ nội bộ cho backend Studio nên luôn nghe trên 127.0.0.1;
+            # viewer GPU (viser) nghe trên cùng địa chỉ với Studio (ví dụ IP mạng riêng) để máy
+            # khác trong mạng riêng nhúng được iframe.
+            bind_host = self.host if kind == "viewer" else HOST
+            port = (
+                self.viewer_port
+                if kind == "viewer" and self.viewer_port is not None
+                else _free_port(bind_host)
+            )
             log = out / LOG
             self._log_file = log.open("w", encoding="utf-8")
             command = [
@@ -140,7 +162,7 @@ class GpuViewers:
                 "--port",
                 str(port),
                 "--host",
-                HOST,
+                bind_host,
                 "--output_dir",
                 str(out),
             ]
@@ -151,6 +173,10 @@ class GpuViewers:
             smpl_model = find_smpl_model(self.workdir.root)
             if smpl_model is not None:
                 env[SMPL_MODEL_ENV] = str(smpl_model)
+            if "CUDA_VISIBLE_DEVICES" not in env:
+                gpu = machine.freest_gpu()
+                if gpu is not None:
+                    env["CUDA_VISIBLE_DEVICES"] = str(gpu)
             self._process = subprocess.Popen(  # noqa: S603  (danh sách tham số, không qua shell)
                 command,
                 env=env,
@@ -159,7 +185,13 @@ class GpuViewers:
                 start_new_session=True,
                 cwd=str(out),
             )
-            self._run_id, self._port, self._log, self._kind = run_id, port, log, kind
+            self._run_id, self._port, self._host, self._log, self._kind = (
+                run_id,
+                port,
+                bind_host,
+                log,
+                kind,
+            )
             # Ghi lại để train trên máy (kể cả lệnh d2s ở tiến trình khác) tắt nó trước khi chạy.
             gpu_process.record(self.workdir, self._process.pid, MODULES[kind], run_id)
         return self.status()
@@ -211,22 +243,28 @@ class GpuViewers:
                     "state": "stopped",
                     "kind": None,
                     "run_id": None,
+                    "host": None,
+                    "port": None,
                     "url": None,
                     "exit_code": None,
                     "log": "",
                 }
+            bind_host = self._host or HOST
             code = self._process.poll()
             if code is not None:
                 state = "exited"
-            elif self._port is not None and _listening(self._port):
+            elif self._port is not None and _listening(self._port, bind_host):
                 state = "running"
             else:
                 state = "starting"
+            url_host = _probe_host(bind_host)
             return {
                 "state": state,
                 "kind": self._kind,
                 "run_id": self._run_id,
-                "url": f"http://{HOST}:{self._port}/" if state == "running" else None,
+                "host": bind_host,
+                "port": self._port,
+                "url": f"http://{url_host}:{self._port}/" if state == "running" else None,
                 "exit_code": code,
                 "log": _tail(self._log) if self._log else "",
             }
@@ -252,4 +290,4 @@ class GpuViewers:
         if self._log_file is not None:
             self._log_file.close()
         self._process = self._log_file = None
-        self._run_id = self._port = None
+        self._run_id = self._port = self._host = None

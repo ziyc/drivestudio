@@ -20,7 +20,14 @@ export function StoragePage({ focus }: { focus?: string }) {
   const { t } = useI18n();
   const live = useLive();
   const toast = useToast();
-  const cache = useApi<CacheList>(`/api/cache?_=${live.tick}`);
+  const [cacheUrl, setCacheUrl] = useState("/api/cache");
+  useEffect(() => {
+    if (live.tick) setCacheUrl(`/api/cache?_=${live.tick}`);
+  }, [live.tick]);
+  useEffect(() => {
+    if (live.manualRefresh) setCacheUrl(`/api/cache?refresh=1&_=${live.manualRefresh}`);
+  }, [live.manualRefresh]);
+  const cache = useApi<CacheList>(cacheUrl);
   const [section, setSection] = useState<"uploads" | "cache">(focus ? "uploads" : "cache");
   useEffect(() => { if (focus) setSection("uploads"); }, [focus]);
   const [plan, setPlan] = useState<GcResult | null>(null);

@@ -125,6 +125,9 @@ class RunQueue:
             self.broker.publish({"event": "done", "run_id": run_dir.name, "status": "failed"})
         finally:
             self.release(run_dir)
+            from drive2sim.studio.api.routes.cache import invalidate_cache_listing
+
+            invalidate_cache_listing(self.workdir.root)
 
     def wait_idle(self, timeout: float = 60.0) -> None:
         """Chờ mọi run đã xếp hàng chạy xong.

@@ -1,7 +1,7 @@
 // Không gian làm việc: ưu tiên run cần chú ý, công việc đang chạy và kết quả gần đây.
 // Inspector chỉ dùng thông tin workspace, cache và việc nền thật từ API.
 import { Cloud, Play, Plus, Zap } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useApi } from "../api/client";
 import type { CacheList, List, Manifest, ReportRow } from "../api/types";
 import { useApproaches } from "../components/ConfigText";
@@ -22,7 +22,14 @@ export function OverviewPage() {
   const runs = useApi<List<RunItem>>(`/api/runs?_=${live.tick}`);
   const scenes = useApi<List<Manifest>>(`/api/scenes?_=${live.tick}`);
   const report = useApi<List<ReportRow>>(`/api/report?_=${live.tick}`);
-  const cache = useApi<CacheList>(`/api/cache?_=${live.tick}`);
+  const [cacheUrl, setCacheUrl] = useState("/api/cache");
+  useEffect(() => {
+    if (live.tick) setCacheUrl(`/api/cache?_=${live.tick}`);
+  }, [live.tick]);
+  useEffect(() => {
+    if (live.manualRefresh) setCacheUrl(`/api/cache?refresh=1&_=${live.manualRefresh}`);
+  }, [live.manualRefresh]);
+  const cache = useApi<CacheList>(cacheUrl);
   const [adding, setAdding] = useState(false);
   const all = runs.data?.items ?? [];
   const statusOf = (run: RunItem) => runStatus(run, live.statuses[run.run_id]);

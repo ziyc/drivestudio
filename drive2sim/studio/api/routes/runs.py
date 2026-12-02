@@ -383,7 +383,11 @@ def delete_run(run_id: str, request: Request) -> dict:
     run_dir = state.workdir.find_run(run_id)
     _claim(request, run_dir, run_id)
     try:
-        return {"removed": housekeeping.delete_run(state.workdir, run_id)}
+        removed = housekeeping.delete_run(state.workdir, run_id)
+        from drive2sim.studio.api.routes.cache import invalidate_cache_listing
+
+        invalidate_cache_listing(state.workdir.root)
+        return {"removed": removed}
     finally:
         state.queue.release(run_dir)
 

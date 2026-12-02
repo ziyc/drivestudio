@@ -56,6 +56,13 @@ def register(
         "tailscaled chạy userspace-networking và chuyển kết nối về 127.0.0.1",
     )
     parser.add_argument(
+        "--viewer-port",
+        type=int,
+        default=None,
+        help="cổng cố định cho viewer GPU (viser) khi cần chuyển tiếp cổng qua SSH; "
+        "mặc định chọn cổng trống",
+    )
+    parser.add_argument(
         "--kaggle-watch-minutes",
         type=float,
         default=5,
@@ -125,6 +132,8 @@ def run_studio(args: argparse.Namespace) -> int:
         kaggle_watch_s=watch,
         colab_watch_s=colab_watch,
         extra_hosts=extra_hosts,
+        viewer_host=args.host,
+        viewer_port=args.viewer_port,
     )
     # Luồng sự kiện (SSE) của giao diện đang mở không tự đóng; không có hạn chót thì Ctrl+C chờ
     # mãi ở "Waiting for connections to close" và không tới bước dọn dẹp (tắt viewer GPU, hàng

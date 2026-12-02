@@ -76,9 +76,25 @@ function formatBytes(bytes: number): string {
 interface GpuViewerStatus {
   state: "stopped" | "starting" | "running" | "exited";
   run_id: string | null;
+  host?: string | null;
+  port?: number | null;
   url: string | null;
   exit_code: number | null;
   log: string;
+}
+
+/** Dựng URL viewer GPU phù hợp với địa chỉ mà trình duyệt đang mở Studio.
+ *  Trên mạng riêng (--host <IP>), trình duyệt mở Studio bằng IP server nên iframe cũng cần gọi
+ *  cổng viewer tại đúng hostname đó thay vì 127.0.0.1. */
+function resolveViewerUrl(viewer: GpuViewerStatus): string | null {
+  if (!viewer.url) return null;
+  if (!viewer.port) return viewer.url;
+  const pageHost = window.location.hostname;
+  const isLoopbackPage = pageHost === "127.0.0.1" || pageHost === "localhost" || pageHost === "::1";
+  if (!isLoopbackPage && viewer.host && viewer.host !== "127.0.0.1") {
+    return `${window.location.protocol}//${pageHost}:${viewer.port}/`;
+  }
+  return viewer.url;
 }
 
 interface RenderCheck {
@@ -966,14 +982,22 @@ function RenderCheckPanel({ runId, hasVideo }: { runId: string; hasVideo: boolea
     }
   };
 
-  if (mine?.state === "running" && mine.url) {
+  const viewerUrl = mine?.state === "running" ? resolveViewerUrl(mine) : null;
+  if (mine?.state === "running" && viewerUrl) {
     return (
       <div className="gpu-frame">
-        <iframe src={mine.url} title={t("viewer.mode.gpu")} />
-        <button className="btn sm gpu-stop" onClick={() => void stop()}>
-          <Power size={16} />
-          {t("viewer.gpu.stop")}
-        </button>
+        <iframe src={viewerUrl} title={t("viewer.mode.gpu")} />
+        <div className="row gpu-stop" style={{ gap: 6 }}>
+          {mine.port && (
+            <InfoTip>
+              {t("viewer.gpu.remote_hint", { port: mine.port })}
+            </InfoTip>
+          )}
+          <button className="btn sm" onClick={() => void stop()}>
+            <Power size={16} />
+            {t("viewer.gpu.stop")}
+          </button>
+        </div>
       </div>
     );
   }
