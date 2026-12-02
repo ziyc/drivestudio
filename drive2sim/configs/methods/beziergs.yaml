@@ -51,12 +51,13 @@ trainer:
     downscale_times: 2 # at the beginning, resolution is 1/2^d, where d is this number
   gaussian_optim_general_cfg:
     xyz:
-      # LR theo mét của BezierGS gốc trên cảnh Waymo 017: 1.6e-3 × extent 0.908 × 18.44 m mỗi đơn
-      # vị chuẩn hoá ≈ 0.0268 m, chia scene_radius 38.4 m của DriveStudio ra 7.0e-4 (docs/methods/
-      # beziergs.md). Hệ số này phụ thuộc cảnh; cảnh khác cần tính lại.
-      lr: 7.0e-04
-      lr_final: 7.0e-06
-      scale_factor: scene_radius # str or float, if "scene_scale", scale the learning rate by the scene scale
+      # LR theo mét, không nhân scene_radius: BezierGS gốc trên cảnh Waymo 017 ra 1.6e-3 × extent
+      # 0.908 × 18.44 m mỗi đơn vị chuẩn hoá ≈ 0.0268 m (docs/methods/beziergs.md). Bản trước ghi
+      # 7.0e-4 × scene_radius, chỉ đúng với cảnh bán kính 38.4 m: KITTI-360 0002 cả 584 khung có
+      # scene_radius 390 m nên LR thành 0.27 m mỗi bước, model không học và ra NaN ở bước 2005.
+      lr: 0.0268
+      lr_final: 2.68e-04
+      scale_factor: 1.0
     sh_dc:
       lr: 0.0025
     sh_rest:
@@ -123,9 +124,9 @@ model:
         max_gauss_ratio: 10.
     optim:
       traj: # tâm vật; giữ tỉ lệ 0.01 so với xyz như BezierGS
-        lr: 7.0e-6
-        lr_final: 7.0e-8
-        scale_factor: scene_radius
+        lr: 2.68e-4 # mét, như xyz (0.0268 × 0.01)
+        lr_final: 2.68e-6
+        scale_factor: 1.0
       bezier_param: # đa thức đổi thời gian sang tham số Bézier
         lr: 1.0e-5
   Sky:

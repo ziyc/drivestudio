@@ -34,6 +34,15 @@ def set_seeds(seed=31):
     np.random.seed(seed)
     random.seed(seed)
 
+def _merge_dataset_config(cfg, dataset_cfg):
+    # Dataset model settings override existing nodes, not the method's node selection.
+    if "model" in dataset_cfg:
+        dataset_cfg.model = {
+            name: options for name, options in dataset_cfg.model.items()
+            if name in cfg.get("model", {})
+        }
+    return OmegaConf.merge(cfg, dataset_cfg)
+
 def setup(args):
     # get config
     # drive2sim: config may inherit another file with `extends` (docs/drive2sim/CONTRACTS.md 10.5)
@@ -53,7 +62,7 @@ def setup(args):
             os.path.join(CONFIGS_DIR, "datasets", f"{dataset_type}.yaml")
         ))
         # merge data
-        cfg = OmegaConf.merge(cfg, dataset_cfg)
+        cfg = _merge_dataset_config(cfg, dataset_cfg)
     
     # merge cli
     cfg = OmegaConf.merge(cfg, args_from_cli)

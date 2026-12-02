@@ -37,7 +37,7 @@ Method `beziergs` của stage `train.drivestudio`, approach `beziergs` trên Stu
 | Rasterizer | diff-gaussian-rasterization (bản sửa), `neg_fov` | gsplat | Theo khung |
 | Densify "contract" | Ngưỡng scale theo khoảng cách | Ngưỡng theo `scene_scale` của DriveStudio | Theo khung |
 | 4D SH (Fourier) | Có code nhưng render không dùng | Bỏ | Gốc không dùng |
-| LR vị trí | 1,6e-3 → 1,6e-5 (đơn vị chuẩn hoá) | 7,0e-4 → 7,0e-6 × `scene_radius`; đường đi 7,0e-6 → 7,0e-8 (giữ tỉ lệ 0,01 như gốc) | Quy theo mét cho cảnh 017: 0,0268 m (gốc) ≈ 7,0e-4 × 38,4 m. Hệ số phụ thuộc cảnh; bản đầu dùng 1,6e-4 (thấp hơn 4,4 lần) |
+| LR vị trí | 1,6e-3 → 1,6e-5 (đơn vị chuẩn hoá) | 0,0268 → 2,68e-4 m, không nhân `scene_radius`; đường đi 2,68e-4 → 2,68e-6 m (giữ tỉ lệ 0,01 như gốc) | Quy theo mét cho cảnh 017: 0,0268 m. Bản trước ghi 7,0e-4 × `scene_radius`, chỉ đúng với cảnh bán kính 38,4 m: KITTI-360 0002 cả 584 khung (bán kính 390 m) ra 0,27 m mỗi bước, model không học, NaN ở bước 2005 (02/12/2026). Bản đầu dùng 1,6e-4 (thấp hơn 4,4 lần) |
 
 Khác nhỏ ngoài bảng của spec:
 - Nền khởi tạo: `from_lidar.num_samples` 263.000 (cho ≈ 253 nghìn điểm LiDAR như gốc) cộng 200.000 điểm ngẫu nhiên gần và xa (gốc: 200.000 điểm cầu).

@@ -9,6 +9,8 @@ from torch import Tensor
 
 logger = logging.getLogger()
 
+_AABB_MAX_POINTS = 2**20
+
 
 class SceneLidarSource(abc.ABC):
     """
@@ -117,14 +119,14 @@ class SceneLidarSource(abc.ABC):
         ), "Lidar points not loaded, cannot compute aabb."
         logger.info("[Lidar] Computing auto AABB based on downsampled lidar points....")
 
-        lidar_pts = self.origins + self.directions * self.ranges
-
-        # downsample the lidar points by uniformly sampling a subset of them
-        lidar_pts = lidar_pts[
-            torch.randperm(len(lidar_pts))[
-                : int(len(lidar_pts) / self.data_cfg.lidar_downsample_factor)
-            ]
-        ]
+        count = len(self.origins)
+        sample_count = max(1, int(count / self.data_cfg.lidar_downsample_factor))
+        if sample_count > _AABB_MAX_POINTS:
+            # ponytail: bound the approximate AABB; use an out-of-core quantile if exact bounds are needed.
+            indices = torch.randint(count, (_AABB_MAX_POINTS,))
+        else:
+            indices = torch.randperm(count)[:sample_count]
+        lidar_pts = self.origins[indices] + self.directions[indices] * self.ranges[indices]
         # compute the aabb by taking the given percentiles of the lidar coordinates in each dimension
         aabb_min = torch.quantile(lidar_pts, self.data_cfg.lidar_percentile, dim=0)
         aabb_max = torch.quantile(lidar_pts, 1 - self.data_cfg.lidar_percentile, dim=0)
