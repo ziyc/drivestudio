@@ -279,10 +279,12 @@ class DriveStudioRenderer:
             T_camera_world_end: Ma trận 4×4 cuối phơi sáng (chỉ có tác dụng khi rolling shutter).
             timestamp_us: Mốc thời gian cần render, micro giây (đổi sang khung gần nhất).
             actors: Chưa hỗ trợ ở L2; khác ``None`` sẽ ném ``NotImplementedError``.
-            outputs: Các đầu ra cần lấy, gồm ``"rgb"`` và/hoặc ``"depth"``.
+            outputs: Các đầu ra cần lấy, gồm ``"rgb"``, ``"depth"`` và/hoặc ``"alpha"``.
 
         Returns:
-            Dict chứa ``rgb`` (``uint8[H, W, 3]``) và/hoặc ``depth`` (``float32[H, W]``, mét).
+            Dict chứa ``rgb`` (``uint8[H, W, 3]``), ``depth`` (``float32[H, W]``, mét) và/hoặc
+            ``alpha`` (``float32[H, W]`` trong ``[0, 1]``: độ phủ của Gaussian, trước khi cộng
+            trời; ``0`` ở tia không hợp lệ của ống kính).
 
         Raises:
             NotImplementedError: Nếu ``actors`` khác ``None``.
@@ -299,7 +301,7 @@ class DriveStudioRenderer:
                 f"renderer 3DGS (default) chỉ vẽ được opencv_pinhole, không vẽ được "
                 f"{camera.model} (cần 3DGUT hoặc 3DGEER; xem ARCHITECTURE mục 2.15)"
             )
-        unknown_outputs = [name for name in outputs if name not in ("rgb", "depth")]
+        unknown_outputs = [name for name in outputs if name not in ("rgb", "depth", "alpha")]
         if unknown_outputs:
             raise ValueError(f"đầu ra không hỗ trợ: {', '.join(unknown_outputs)}")
 
@@ -371,4 +373,16 @@ class DriveStudioRenderer:
                 if depth.ndim == 3 and depth.shape[-1] == 1:
                     depth = depth[..., 0]
                 result["depth"] = depth.astype(np.float32)
+            if "alpha" in outputs:
+                alpha_tensor = raw.get("opacity")
+                if alpha_tensor is None:
+                    raise ValueError(
+                        f"renderer {self.render_mode!r} của run này không trả độ phủ (alpha)"
+                    )
+                alpha = alpha_tensor.detach().cpu().numpy()
+                if alpha.ndim == 3 and alpha.shape[-1] == 1:
+                    alpha = alpha[..., 0]
+                if "egocar_masks" in image_infos:
+                    alpha = alpha * (1.0 - image_infos["egocar_masks"].detach().cpu().numpy())
+                result["alpha"] = np.clip(alpha, 0.0, 1.0).astype(np.float32)
             return result
