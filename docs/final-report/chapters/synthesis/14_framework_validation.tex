@@ -9,23 +9,48 @@
     \toprule
     \textbf{Module} & \textbf{Đã thiết kế} & \textbf{Đã triển khai} & \textbf{Đã kiểm chứng} \\
     \midrule
-     &  &  &  \\
+    Nạp cảnh và chia dữ liệu & Có & Có & Dataset thật, test \\
+    Engine và quản lý run & Có & Có & Local, Kaggle \\
+    Vùng che thân xe & Có & Có & API, test \\
+    Bộ đo chung & Có & Có & Chưa đủ ma trận \\
+    Renderer camera mới & Có & Có & GPU, cảnh thật \\
+    NuRec context chỉ train & Có & Có & Sampler CPU \\
+    XSIM & Có & Có & Chưa train xong \\
+    CARLA & Có & Một phần & NuRec; L2 mới test \\
     \bottomrule
   \end{tabularx}
 \end{table}
 
 \section{Tích hợp các approach vào tool}
 
-Hướng làm: đưa các approach vào tool qua adapter, so kết quả với số liệu ở Part II để phát hiện sai lệch.
+Mỗi phương pháp khai báo stage và điều kiện đầu vào, chạy qua cùng engine. Codebase
+ngoài được gọi trong môi trường riêng. Khả năng chạy được qua adapter được ghi riêng
+với chất lượng tái hiện: BezierGS trong tool đạt 27,76 dB nhưng còn thấp hơn bản gốc
+khoảng 2,2 dB trong phép so đã báo cáo.
 
 \section{Module swapping}
 
-Hướng làm: kiểm tra đổi được method và thứ tự module theo từng approach.
+Tool cho chọn renderer và các tùy chọn tăng tốc trong cấu hình hỗ trợ. Mỗi thay đổi
+vẫn phải thỏa điều kiện camera, dữ liệu và interface; không phải mọi module của các
+paper đều có thể ghép tùy ý. Cấu hình mới cần lần chạy và kết quả đánh giá riêng.
 
 \section{Experiment management}
 
-Hướng làm: kiểm tra việc cấu hình, ghi log và tổng hợp kết quả thí nghiệm.
+Mỗi lần chạy có định danh, cấu hình đã gộp, thông tin môi trường, log và artifact.
+Studio dùng các dữ liệu này để hiện tiến độ và so sánh kết quả. Các bảng phân tích
+độ dài cảnh và độ nhạy camera đã có, nhưng còn thiếu huấn luyện đối chứng.
+
+Từ ngày 30/11, đầu vào context NuRec được giới hạn theo ảnh train ngay trước bước lấy
+mẫu, còn clip đầy đủ giữ cho đánh giá. Đã kiểm logic ánh xạ timestamp và hai sampler
+của revision NuRec đã chốt bằng CPU; chưa chạy lại suy luận đầy đủ trên máy đủ bộ nhớ.
 
 \section{Reproducibility và determinism}
 
-Hướng làm: chạy lại cùng cấu hình và đo mức nhất quán.
+Nhóm dùng test hồi quy local cho schema, engine, API và kiểm checkpoint thật cho renderer.
+Ngày 30/11 tìm được lỗi viewer chặn màu trời quá sớm, trước ghép ảnh và chỉnh màu.
+Trên chín ảnh của một mô hình nuScenes, sau sửa, PSNR giữa frame server và render gốc
+tăng từ mức thấp nhất 40,24 lên trên 95,9 dB trước nén JPEG. Đây là đối chiếu hai đường
+render cùng mô hình, không phải điểm chất lượng so với ảnh thật.
+
+Chưa có đủ lần lặp seed để đo độ biến thiên train, và chưa đánh giá tính tất định của
+toàn bộ mô phỏng vòng kín. Lưu cấu hình và log hỗ trợ tái lập, chưa thay thế các phép đo này.

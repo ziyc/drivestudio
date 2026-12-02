@@ -7,6 +7,7 @@ còn ảnh và pose thật của cảnh nằm trong hệ ``world`` của cảnh.
 File này chứa:
 - ``camera_to_world``: pose camera → world của cảnh KITTI, KITTI-360 theo ``ego_pose`` và
   ``extrinsics``.
+- ``rig_cam_to_ego``: camera → ego theo trục OpenCV, dùng cho ``calib.yml`` của ``prep.mcgs``.
 - ``ScenePoses``: pose camera → world của mọi dataset pinhole của tool, qua loader DriveStudio của
   từng dataset (mỗi dataset lưu pose một kiểu).
 - ``fit_alignment``: căn quỹ đạo keyframe của SLAM vào pose thật (Umeyama), kèm ATE.
@@ -24,7 +25,14 @@ from typing import Optional
 import numpy as np
 
 from drive2sim.external.mcgs import PINHOLE_MODELS, POSE_SCALE
-from drive2sim.external.mcgs.align import ate_rmse, match_by_time, read_tum
+from drive2sim.external.mcgs.align import (
+    ate_rmse,
+    match_by_time,
+    pose_to_matrix,
+    read_tum,
+    rotation_from_orientations,
+    scale_translation,
+)
 
 FISHEYE_MODELS = ("opencv_fisheye",)
 # Dataset có ego_pose/<khung>.txt và extrinsics/<chỉ số>.txt (camera → ego, trục OpenCV): đọc trực
@@ -41,11 +49,51 @@ LOADER_CAMERA_CLASSES = {
     "nuplan": ("nuplan", "NuPlanCameraData"),
 }
 SUPPORTED_DATASETS = (*DIRECT_POSE_DATASETS, *LOADER_CAMERA_CLASSES)
+# Ma trận đổi trục của ``extrinsics/<chỉ số>.txt`` sang trục OpenCV (x phải, y xuống, z trước):
+# camera → ego theo OpenCV = ma trận trong file @ ma trận này. Bằng ``OPENCV2DATASET`` của loader
+# DriveStudio cùng tên (test kiểm hai bên khớp). Waymo lưu extrinsics theo trục camera Waymo
+# (x trước, y trái, z lên); dataset không có trong bảng lưu sẵn theo trục OpenCV (ma trận đơn vị).
+EXTRINSICS_TO_OPENCV = {
+    "waymo": np.array(
+        [[0, 0, 1, 0], [-1, 0, 0, 0], [0, -1, 0, 0], [0, 0, 0, 1]], dtype=np.float64
+    ),
+}
+# Dataset lưu extrinsics theo từng khung (``extrinsics/<khung>_<camera>.txt``), không có file
+# cố định.
+PER_FRAME_EXTRINSICS = ("nuscenes", "pandaset")
 
 
 def read_matrix(path: Path) -> np.ndarray:
     """Đọc ma trận 4×4 từ file text của cảnh (``ego_pose``, ``extrinsics``)."""
     return np.loadtxt(path, dtype=np.float64).reshape(4, 4)
+
+
+def rig_cam_to_ego(scene_root: Path, dataset: str, camera_index: int) -> np.ndarray:
+    """Phép biến đổi camera → ego cố định của một camera, theo trục camera OpenCV.
+
+    MCGS-SLAM đọc ``baseline`` và ``T_cami_cam0`` của ``calib.yml`` theo trục OpenCV. Không lấy từ
+    pose camera → world của loader: loader Waymo có thể dùng thời điểm chụp riêng của từng camera,
+    nên hiệu hai pose lẫn cả quãng xe đi giữa hai lần chụp (vài chục cm ở tốc độ cao tốc, trong khi
+    baseline Waymo chỉ khoảng 9 cm).
+
+    Args:
+        scene_root: Thư mục ``data/<scene_id>/``.
+        dataset: ``source.dataset`` trong manifest.
+        camera_index: Vị trí của camera trong ``manifest.cameras``.
+
+    Returns:
+        Ma trận ``(4, 4)``.
+
+    Raises:
+        ValueError: Nếu dataset lưu extrinsics theo từng khung (nuScenes, PandaSet).
+    """
+    if dataset in PER_FRAME_EXTRINSICS:
+        raise ValueError(
+            f"dataset {dataset} lưu extrinsics theo từng khung: prep.mcgs chưa hỗ trợ "
+            "(cần extrinsics/<chỉ số>.txt cố định)"
+        )
+    matrix = read_matrix(scene_root / "extrinsics" / f"{camera_index}.txt")
+    return matrix @ EXTRINSICS_TO_OPENCV.get(dataset, np.eye(4))
 
 
 def camera_to_world(scene_root: Path, frame: int, camera_index: int) -> np.ndarray:
@@ -119,12 +167,20 @@ def fit_alignment(
     reference_index: int,
     frames_per_stamp: float = 1.0,
     with_scale: bool = True,
+    rotation: str = "pose",
 ) -> dict:
-    """Căn quỹ đạo keyframe của SLAM vào vị trí camera tham chiếu thật của cảnh.
+    """Căn quỹ đạo keyframe của SLAM vào pose camera tham chiếu thật của cảnh.
 
     ``traj_mcgs.txt`` là pose camera 0 → hệ SLAM, chỉ ở keyframe, timestamp là số trong tên ảnh
     đưa vào SLAM (khung của cảnh nếu ``frames_per_stamp`` là 1). Tìm phép đồng dạng
-    ``world = scale · R · slam + t`` khớp tốt nhất vị trí camera.
+    ``world = scale · R · slam + t`` để vẽ ảnh test.
+
+    ``rotation="pose"`` (mặc định) lấy ``R`` từ hướng camera của keyframe
+    (``align.rotation_from_orientations``), rồi ``scale``, ``t`` bình phương tối thiểu trên vị trí.
+    ``"position"`` là cách cũ: Umeyama trên vị trí. Trên đoạn gần thẳng, Umeyama không ràng buộc
+    góc quay quanh hướng đi: W1 tuần 04 (Waymo cao tốc) lệch 40°, ảnh test vẽ nghiêng, PSNR 13,5 dB
+    thay vì 19,6 dB với ``"pose"`` (Kaggle 01/12/2026). ``ate_rmse_m`` luôn tính theo Umeyama trên
+    vị trí như evo (``evo_ape -as``), để so được với bài báo và số cũ.
 
     Args:
         traj_path: ``traj_mcgs.txt``.
@@ -132,13 +188,18 @@ def fit_alignment(
         reference_index: Chỉ số trong manifest của camera 0 của SLAM (thư mục ảnh đầu tiên).
         frames_per_stamp: Nhân timestamp để ra chỉ số khung của cảnh.
         with_scale: Ước lượng cả tỉ lệ; ``False`` giữ tỉ lệ 1 (khi tin vào tỉ lệ mét của stereo).
+        rotation: ``"pose"`` hoặc ``"position"`` (xem trên).
 
     Returns:
-        ``{"scale", "R", "t", "ate_rmse_m", "keyframes"}``.
+        ``{"scale", "R", "t", "rotation", "ate_rmse_m", "ate_rmse_m_render",
+        "orientation_error_deg", "keyframes"}``: ``ate_rmse_m_render`` là ATE dưới phép căn dùng
+        để vẽ, ``orientation_error_deg`` là sai lệch hướng camera trung bình sau căn.
 
     Raises:
-        ValueError: Nếu có dưới 3 keyframe khớp với một khung của cảnh.
+        ValueError: Nếu có dưới 3 keyframe khớp với một khung của cảnh, hoặc ``rotation`` lạ.
     """
+    if rotation not in ("pose", "position"):
+        raise ValueError(f"rotation phải là 'pose' hoặc 'position', nhận {rotation!r}")
     stamps, poses = read_tum(traj_path)
     frames = np.rint(stamps * frames_per_stamp).astype(int)
     available = np.arange(poses_source.num_frames, dtype=float)
@@ -148,14 +209,26 @@ def fit_alignment(
             f"chỉ {len(pairs)} keyframe của SLAM khớp với khung của cảnh; kiểm tra timestamp "
             "(frames_per_stamp) và số khung của cảnh"
         )
-    slam = np.array([poses[i, :3] for i, _ in pairs])
-    truth = np.array([poses_source.c2w(int(j), reference_index)[:3, 3] for _, j in pairs])
-    rmse, (scale, rotation, translation) = ate_rmse(slam, truth, with_scale)
+    slam_c2w = np.array([pose_to_matrix(poses[i]) for i, _ in pairs])
+    true_c2w = np.array([poses_source.c2w(int(j), reference_index) for _, j in pairs])
+    slam, truth = slam_c2w[:, :3, 3], true_c2w[:, :3, 3]
+    rmse, (scale, rot, translation) = ate_rmse(slam, truth, with_scale)
+    if rotation == "pose":
+        rot = rotation_from_orientations(true_c2w[:, :3, :3], slam_c2w[:, :3, :3])
+        scale, translation = scale_translation(slam, truth, rot, with_scale)
+    aligned = scale * slam @ rot.T + translation
+    render_rmse = float(np.sqrt((np.linalg.norm(aligned - truth, axis=1) ** 2).mean()))
+    # góc của R_thật^T · R · R_SLAM cho từng keyframe, trung bình (độ)
+    relative = np.einsum("nji,jk,nkl->nil", true_c2w[:, :3, :3], rot, slam_c2w[:, :3, :3])
+    cosines = np.clip((np.trace(relative, axis1=1, axis2=2) - 1) / 2, -1.0, 1.0)
     return {
         "scale": scale,
-        "R": rotation,
+        "R": rot,
         "t": translation,
+        "rotation": rotation,
         "ate_rmse_m": rmse,
+        "ate_rmse_m_render": render_rmse,
+        "orientation_error_deg": float(np.degrees(np.arccos(cosines)).mean()),
         "keyframes": len(pairs),
     }
 

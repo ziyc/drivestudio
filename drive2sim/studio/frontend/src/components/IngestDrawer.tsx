@@ -3,13 +3,13 @@
 // hiện trong ngăn "Hoạt động" và thông báo nổi khi xong. Dữ liệu nằm trên máy người dùng (Studio
 // chạy trên máy khác) thì tải lên trước bằng UploadSource; nằm trên Google Drive thì lấy về bằng
 // DriveSource. Xong thì xem thư mục đã tải.
-import { FolderOpen, FolderSearch } from "lucide-react";
-import { useMemo, useState } from "react";
+import { ArrowUp, Check, Folder, FolderOpen, FolderSearch, X } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 import { api, asApiError, post, useApi, type ApiError } from "../api/client";
 import type { Job, List, Manifest, SourceReport } from "../api/types";
 import { useI18n } from "../i18n";
 import { useLive } from "../live";
-import { Drawer, ErrorBox, InfoTip, Note, useToast, yesNo } from "./ui";
+import { Drawer, ErrorBox, InfoTip, Note, Segmented, useToast, yesNo } from "./ui";
 import { DriveSource } from "./DriveSource";
 import { UploadSource } from "./UploadSource";
 
@@ -20,6 +20,7 @@ export function IngestDrawer({ onClose }: { onClose: () => void }) {
   const toast = useToast();
   const live = useLive();
   const scenes = useApi<List<Manifest>>(`/api/scenes?_=${live.tick}`);
+  const [source, setSource] = useState<"server" | "upload" | "drive">("server");
   const [path, setPath] = useState(() => {
     try {
       return localStorage.getItem(PATH_KEY) ?? "";
@@ -40,16 +41,17 @@ export function IngestDrawer({ onClose }: { onClose: () => void }) {
   const [cameras, setCameras] = useState<string[]>([]); // rỗng: mặc định của converter
   const [startFrame, setStartFrame] = useState(0);
   const [numFrames, setNumFrames] = useState("");
+  const [customChoices, setCustomChoices] = useState<Record<string, string>>({});
 
   const [picking, setPicking] = useState(false);
-  const [folders, setFolders] = useState<string[]>([]);
+  const [browseFor, setBrowseFor] = useState<"path" | "calib" | null>(null);
+  const [headlessPicker, setHeadlessPicker] = useState(false);
   const [inspected, setInspected] = useState("");
   const [inspectedCalib, setInspectedCalib] = useState("");
 
   const inspect = async (target: string = path, calibDir: string = calib) => {
     setBusy(true);
     setError(null);
-    setFolders([]);
     setReport(null);
     try {
       localStorage.setItem(PATH_KEY, target);
@@ -62,6 +64,11 @@ export function IngestDrawer({ onClose }: { onClose: () => void }) {
       setInspected(target);
       setInspectedCalib(calibDir.trim());
       setCameras((chosen) => chosen.filter((c) => result.cameras.includes(c)));
+      const defaults: Record<string, string> = {};
+      for (const amb of result.probe?.ambiguities ?? []) {
+        defaults[amb.field] = amb.suggested;
+      }
+      setCustomChoices(defaults);
       const versions = Object.keys(result.versions);
       setVersion(versions[0] ?? "");
       setSequence(versions.length ? result.versions[versions[0]][0] ?? "" : "");
@@ -73,31 +80,38 @@ export function IngestDrawer({ onClose }: { onClose: () => void }) {
   };
 
   // Hộp thoại chọn thư mục của hệ điều hành, mở trên máy chạy Studio (trình duyệt không cho biết
-  // đường dẫn thật). Chọn xong thì điền vào ô và xem thư mục luôn.
+  // đường dẫn thật). Trên server không có giao diện đồ hoạ (/api/pick-folder trả 409), tự động mở
+  // trình duyệt thư mục ngay trong trang web để chọn mà không phải gõ tay.
+  const applyPicked = async (chosen: string, forCalib: boolean) => {
+    setBrowseFor(null);
+    if (forCalib) {
+      setCalib(chosen);
+      await inspect(inspected || path, chosen);
+    } else {
+      setPath(chosen);
+      await inspect(chosen);
+    }
+  };
+
   const pick = async (forCalib = false) => {
+    const target: "path" | "calib" = forCalib ? "calib" : "path";
+    if (headlessPicker) {
+      setBrowseFor((cur) => (cur === target ? null : target));
+      return;
+    }
     setPicking(true);
     setError(null);
     try {
       const result = await post<{ path: string | null }>("/api/pick-folder", { start: (forCalib ? calib : path) || null });
-      if (result.path) {
-        if (forCalib) {
-          setCalib(result.path);
-          await inspect(inspected || path, result.path);
-        } else {
-          setPath(result.path);
-          await inspect(result.path);
-        }
-      }
+      if (result.path) await applyPicked(result.path, forCalib);
     } catch (err) {
-      const failure = asApiError(err);
-      if (!forCalib && failure.status === 409) {
-        try {
-          const uploads = await api<{ items: { path_abs: string; partial: boolean }[] }>("/api/sources/uploads");
-          const paths = uploads.items.filter((item) => !item.partial).map((item) => item.path_abs);
-          setFolders(paths);
-          if (!paths.length) setError(failure);
-        } catch (fallbackError) { setError(asApiError(fallbackError)); }
-      } else setError(failure);
+      const apiErr = asApiError(err);
+      if (apiErr.status === 409) {
+        setHeadlessPicker(true);
+        setBrowseFor(target);
+      } else {
+        setError(apiErr);
+      }
     } finally {
       setPicking(false);
     }
@@ -125,6 +139,9 @@ export function IngestDrawer({ onClose }: { onClose: () => void }) {
         cameras: cameras.length ? cameras : null,
         start_frame: startFrame,
         num_frames: numFrames ? Number(numFrames) : null,
+        extrinsics_direction: customChoices.extrinsics_direction || null,
+        coordinate_convention: customChoices.coordinate_convention || null,
+        camera_model: customChoices.camera_model || null,
       });
       toast({ kind: "ok", title: t("ingest.toast.queued"), detail: job.label });
       live.refreshJobs();
@@ -136,7 +153,11 @@ export function IngestDrawer({ onClose }: { onClose: () => void }) {
     }
   };
 
-  const defaultId = report?.dataset && sequence ? `${report.dataset}_${sequence.toLowerCase().replace(/[^a-z0-9_-]/g, "-")}` : "";
+  const slugSeq = sequence.toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/-{2,}/g, "-").replace(/^-+|-+$/g, "");
+  const cleanSeq = report?.dataset && (slugSeq.startsWith(`${report.dataset}_`) || slugSeq.startsWith(`${report.dataset}-`)) && slugSeq.length > report.dataset.length + 1
+    ? slugSeq.slice(report.dataset.length + 1)
+    : slugSeq;
+  const defaultId = report?.dataset && sequence ? `${report.dataset}_${cleanSeq || "scene"}` : "";
   const customId = sceneId.trim().toLowerCase().replace(/[^a-z0-9_-]/g, "-");
   const prefix = report?.dataset ? `${report.dataset}_` : "";
   const effectiveId = customId ? (customId.startsWith(prefix) ? customId : `${prefix}${customId}`) : defaultId;
@@ -147,8 +168,26 @@ export function IngestDrawer({ onClose }: { onClose: () => void }) {
   const hasOptions = report?.dataset === "phenikaa" || report?.dataset === "kitti360";
   // Lỗi inspect làm ingest hỏng (thiếu calib, thiếu LiDAR...): khoá nút cho tới khi sửa và xem lại.
   // nuScenes thiếu sweeps/ vẫn nạp được khi tắt nội suy (interpolate = 0).
+  const pathChanged = Boolean(report && source === "server" && path.trim() !== inspected.trim());
+  const missingSweeps = interpolate > 0 && Boolean(report?.missing_sweeps?.length);
   const blocked = (Boolean(report?.errors?.length) && !(report?.dataset === "nuscenes" && interpolate === 0))
     || (report?.dataset === "phenikaa" && calib.trim() !== inspectedCalib);
+  const ingestDisabled = !report?.ingest_supported || !sequence || busy || blocked || pathChanged || Boolean(nameWarning) || missingSweeps;
+  const ingestDisabledReason = !report
+    ? t("ingest.disabled.no_report")
+    : pathChanged
+      ? t("ingest.path_changed")
+      : !report.ingest_supported
+        ? t("ingest.disabled.unsupported")
+        : !sequence
+          ? t("ingest.disabled.no_sequence")
+          : nameWarning
+            ? nameWarning
+            : missingSweeps
+              ? t("ingest.disabled.sweeps")
+              : blocked
+                ? t("ingest.disabled.blocked")
+                : undefined;
 
   return (
     <Drawer
@@ -160,13 +199,19 @@ export function IngestDrawer({ onClose }: { onClose: () => void }) {
           <button className="btn" onClick={onClose}>
             {t("common.action.cancel")}
           </button>
-          <button className="btn primary" onClick={ingest} disabled={!report?.ingest_supported || !sequence || busy || blocked || Boolean(nameWarning) || (interpolate > 0 && Boolean(report?.missing_sweeps?.length))}>
+          <button className="btn primary" onClick={ingest} disabled={ingestDisabled} title={ingestDisabledReason}>
             {t("ingest.action.start")}
           </button>
         </>
       }
     >
-      <form
+      <div className="source-options"><Segmented label={t("ingest.field.path")} value={source} onChange={setSource} options={[
+        { value: "server", label: t("workspace.source.server") },
+        { value: "upload", label: t("workspace.source.upload") },
+        { value: "drive", label: t("workspace.source.drive") },
+      ]} /></div>
+      {source === "server" && <p className="small muted">{t("workspace.source.hint")}</p>}
+      {source === "server" && <form
         className="row"
         onSubmit={(e) => {
           e.preventDefault();
@@ -175,7 +220,7 @@ export function IngestDrawer({ onClose }: { onClose: () => void }) {
       >
         <label className="field grow">
           <span>{t("ingest.field.path")}</span>
-          <input type="text" value={path} onChange={(e) => setPath(e.target.value)} placeholder="/data/nuscenes" autoFocus spellCheck={false} />
+          <input type="text" value={path} onChange={(e) => setPath(e.target.value)} placeholder="/data/nuscenes" data-initial-focus autoFocus spellCheck={false} />
         </label>
         <button
           className="btn icon"
@@ -192,24 +237,28 @@ export function IngestDrawer({ onClose }: { onClose: () => void }) {
           <FolderSearch size={19} />
           {t("ingest.action.inspect")}
         </button>
-      </form>
-      {folders.length > 0 && <div className="row wrap">{folders.map((folder) => (
-        <button type="button" className="btn sm" key={folder} onClick={() => { setPath(folder); void inspect(folder); }}>
-          <FolderOpen size={15} />{folder}
-        </button>
-      ))}</div>}
-      <UploadSource
+      </form>}
+      {source === "server" && browseFor === "path" && (
+        <ServerFolderBrowser
+          initialPath={path}
+          onChoose={(chosen) => void applyPicked(chosen, false)}
+          onClose={() => setBrowseFor(null)}
+        />
+      )}
+      {source === "upload" && <UploadSource
         onUploaded={(uploaded) => {
           setPath(uploaded);
           void inspect(uploaded);
         }}
-      />
-      <DriveSource
+      />}
+      {source === "drive" && <DriveSource
         onPulled={(pulled) => {
           setPath(pulled);
           void inspect(pulled);
         }}
-      />
+      />}
+      <Note kind="info">{t("ingest.custom_note")}</Note>
+      {pathChanged && <Note kind="warn">{t("ingest.path_changed")}</Note>}
       <ErrorBox error={error} />
 
       {report && (
@@ -246,7 +295,120 @@ export function IngestDrawer({ onClose }: { onClose: () => void }) {
           {(report.errors ?? []).map((message) => (
             <Note key={message} kind="warn">{message}</Note>
           ))}
-          {!report.ingest_supported && report.inventory.length > 0 && (
+          {report.probe && (
+            <div className="stack" style={{ gap: 10 }}>
+              {report.probe.tree.length > 0 && (
+                <details>
+                  <summary className="small">{t("ingest.probe.tree")}</summary>
+                  <pre className="small" style={{ maxHeight: 180, overflow: "auto", margin: "6px 0 0" }}>
+                    {report.probe.tree.join("\n")}
+                  </pre>
+                </details>
+              )}
+              {report.probe.groups.length > 0 && (
+                <div className="stack" style={{ gap: 4 }}>
+                  <span className="small muted">{t("ingest.probe.groups")}</span>
+                  <div className="table-wrap panel">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>{t("ingest.probe.role")}</th>
+                          <th>{t("ingest.probe.path")}</th>
+                          <th className="num">{t("ingest.probe.count")}</th>
+                          <th>{t("ingest.probe.status")}</th>
+                          <th>{t("ingest.probe.detail")}</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {report.probe.groups.map((g, idx) => (
+                          <tr key={idx}>
+                            <td className="mono small">{g.role}</td>
+                            <td className="small">{g.path}</td>
+                            <td className="num">{g.count}</td>
+                            <td>
+                              <span className={`status ${g.valid ? "check-info" : "check-error"}`}>
+                                {g.valid ? t("ingest.probe.valid") : t("ingest.probe.invalid")}
+                              </span>
+                            </td>
+                            <td className="small muted">{g.detail}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+              {report.probe.ambiguities.length > 0 && (
+                <div className="panel stack" style={{ gap: 10, padding: "10px 12px" }}>
+                  <strong className="small">{t("ingest.probe.confirm_title")}</strong>
+                  {report.probe.ambiguities.map((amb) => (
+                    <label key={amb.field} className="field">
+                      <span className="small">{amb.message}</span>
+                      <select
+                        value={customChoices[amb.field] ?? amb.suggested}
+                        onChange={(e) =>
+                          setCustomChoices((prev) => ({ ...prev, [amb.field]: e.target.value }))
+                        }
+                      >
+                        {amb.choices.map((choice) => (
+                          <option key={choice} value={choice}>
+                            {choice}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  ))}
+                </div>
+              )}
+              {report.probe.method_readiness.length > 0 && (
+                <div className="stack" style={{ gap: 4 }}>
+                  <span className="small muted">{t("ingest.probe.readiness")}</span>
+                  <div className="table-wrap panel">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>{t("scene.readiness.method")}</th>
+                          <th>{t("scene.readiness.status")}</th>
+                          <th>{t("scene.readiness.detail")}</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {report.probe.method_readiness.map((item) => {
+                          const opts = Object.entries(item.recommended_options ?? {})
+                            .map(([k, v]) => `${k}=${String(v)}`)
+                            .join(", ");
+                          const detail =
+                            item.status === "ready" || item.status === "ready_with_warnings"
+                              ? [opts, item.camera_subset ? `camera: ${item.camera_subset.join(", ")}` : ""]
+                                  .filter(Boolean)
+                                  .join("; ")
+                              : item.reasons[0] ?? "";
+                          const cls =
+                            item.status === "ready"
+                              ? "check-info"
+                              : item.status === "ready_with_warnings"
+                                ? "check-warning"
+                                : "check-error";
+                          return (
+                            <tr key={item.approach_id}>
+                              <td className="mono small">{item.name}</td>
+                              <td className="nowrap">
+                                <span className={`status ${cls}`}>
+                                  {t(`scene.readiness.status.${item.status}`)}
+                                </span>
+                              </td>
+                              <td className="small muted">{detail}</td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+          {!report.probe && !report.ingest_supported && report.inventory.length > 0 && (
             <div className="table-wrap panel">
               <table>
                 <tbody>
@@ -377,9 +539,148 @@ export function IngestDrawer({ onClose }: { onClose: () => void }) {
               </button>
             </form>
           )}
+          {report.dataset === "phenikaa" && browseFor === "calib" && (
+            <ServerFolderBrowser
+              initialPath={calib || inspected || path}
+              onChoose={(chosen) => void applyPicked(chosen, true)}
+              onClose={() => setBrowseFor(null)}
+            />
+          )}
           {blocked && report.ingest_supported && <Note kind="warn">{t("ingest.blocked")}</Note>}
         </>
       )}
     </Drawer>
+  );
+}
+
+interface BrowseResult {
+  path: string;
+  parent: string | null;
+  dirs: { name: string; path: string }[];
+  truncated: boolean;
+  shortcuts: { label: string; path: string }[];
+}
+
+/** Trình duyệt thư mục trên máy chủ Studio: tự động hiện khi server không có giao diện đồ hoạ. */
+function ServerFolderBrowser({
+  initialPath,
+  onChoose,
+  onClose,
+}: {
+  initialPath: string;
+  onChoose: (path: string) => void;
+  onClose: () => void;
+}) {
+  const { t } = useI18n();
+  const [current, setCurrent] = useState(initialPath.trim());
+  const [data, setData] = useState<BrowseResult | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<ApiError | null>(null);
+  const [query, setQuery] = useState("");
+
+  const loadDir = async (target: string, fallback = false) => {
+    setLoading(true);
+    setError(null);
+    try {
+      const qs = target ? `?path=${encodeURIComponent(target)}` : "";
+      const res = await api<BrowseResult>(`/api/sources/browse${qs}`);
+      setData(res);
+      setCurrent(res.path);
+      setQuery("");
+    } catch (err) {
+      if (fallback && target) {
+        // Đường dẫn cũ trong ô không tồn tại: tự lùi về workdir của server để người dùng chọn lại.
+        await loadDir("", false);
+        return;
+      }
+      setError(asApiError(err));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void loadDir(initialPath.trim(), true);
+  }, []);
+
+  const dirs = useMemo(() => {
+    const items = data?.dirs ?? [];
+    const q = query.trim().toLowerCase();
+    return q ? items.filter((d) => d.name.toLowerCase().includes(q)) : items;
+  }, [data, query]);
+
+  return (
+    <div className="folder-browser stack" style={{ gap: 10 }}>
+      <div className="row" style={{ justifyContent: "space-between", gap: 8 }}>
+        <span className="small"><strong>{t("ingest.browse.title")}</strong></span>
+        <button type="button" className="btn ghost icon sm" onClick={onClose} aria-label={t("common.action.close")} title={t("common.action.close")}>
+          <X size={15} />
+        </button>
+      </div>
+      {data && data.shortcuts.length > 0 && (
+        <div className="row wrap" style={{ gap: 6 }}>
+          {data.shortcuts.map((s) => (
+            <button
+              key={s.path}
+              type="button"
+              className={`btn ghost sm${data.path === s.path ? " active" : ""}`}
+              onClick={() => void loadDir(s.path)}
+              disabled={loading}
+            >
+              {s.label}
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="row" style={{ gap: 6 }}>
+        <button
+          type="button"
+          className="btn ghost sm"
+          onClick={() => data?.parent && void loadDir(data.parent)}
+          disabled={loading || !data?.parent}
+          title={t("ingest.browse.up")}
+        >
+          <ArrowUp size={15} />
+          {t("ingest.browse.up")}
+        </button>
+        <code className="folder-browser-path grow" title={current}>{current || "…"}</code>
+      </div>
+      <input
+        type="text"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        placeholder={t("ingest.browse.filter")}
+        spellCheck={false}
+      />
+      <ErrorBox error={error} />
+      <div className="folder-browser-list">
+        {loading && !data && <p className="small muted" style={{ padding: 10 }}>{t("workspace.checking")}</p>}
+        {!loading && data && dirs.length === 0 && (
+          <p className="small muted" style={{ padding: 10 }}>{t("ingest.browse.empty")}</p>
+        )}
+        {dirs.map((dir) => (
+          <button
+            key={dir.path}
+            type="button"
+            className="folder-browser-item"
+            onClick={() => void loadDir(dir.path)}
+            disabled={loading}
+          >
+            <Folder size={15} />
+            <span className="ellipsis">{dir.name}</span>
+          </button>
+        ))}
+      </div>
+      {data?.truncated && <p className="small muted">{t("ingest.browse.truncated")}</p>}
+      <div className="row" style={{ justifyContent: "flex-end", gap: 8 }}>
+        <button type="button" className="btn ghost sm" onClick={onClose}>
+          {t("common.action.cancel")}
+        </button>
+        <button type="button" className="btn primary sm" onClick={() => current && onChoose(current)} disabled={!current || loading}>
+          <Check size={15} />
+          {t("ingest.browse.select")}
+        </button>
+      </div>
+    </div>
   );
 }

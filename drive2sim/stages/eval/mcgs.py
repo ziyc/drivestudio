@@ -38,7 +38,7 @@ import json
 import math
 import sys
 from pathlib import Path
-from typing import ClassVar, Optional
+from typing import ClassVar, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -73,6 +73,9 @@ class EvalMcgsParams(BaseModel):
         frames_per_stamp: Nhân timestamp trong quỹ đạo để ra chỉ số khung của cảnh; 1 khi tên file
             ảnh đưa vào SLAM là chỉ số khung.
         with_scale: Căn cả tỉ lệ; ``False`` khi tin tỉ lệ mét của chế độ stereo.
+        alignment: Cách lấy phép quay khi căn quỹ đạo (``views.fit_alignment``): ``pose`` từ
+            hướng camera (mặc định từ 0.4.0), ``position`` là Umeyama trên vị trí như trước. Trên
+            đoạn gần thẳng ``position`` để lệch góc quay quanh hướng đi (W1 tuần 04: 40°).
         pose_scale: Hệ số co của bản đồ so với quỹ đạo (``mcgs.POSE_SCALE``).
         max_angle: Góc lệch trục tối đa (rad) của pixel fisheye khi chấm; mặc định như train.
         held_out: Khung test đã bị loại khỏi đầu vào của SLAM (ghi vào ghi chú kết quả); ``None``
@@ -87,6 +90,7 @@ class EvalMcgsParams(BaseModel):
     reference_camera: Optional[str] = None
     frames_per_stamp: float = Field(default=1.0, gt=0)
     with_scale: bool = True
+    alignment: Literal["pose", "position"] = "pose"
     pose_scale: float = Field(default=mcgs.POSE_SCALE, gt=0)
     max_angle: float = Field(default=RENDERER_MAX_ANGLE, gt=0, le=math.pi)
     held_out: Optional[bool] = None
@@ -212,7 +216,7 @@ def summarize(
 class EvalMcgsStage(Stage):
     """Chấm ``3dgs_final.ply`` của MCGS-SLAM trên khung test của split, ghi ``summary.json``."""
 
-    version: ClassVar[str] = "0.3.0"
+    version: ClassVar[str] = "0.4.0"
     cacheable: ClassVar[bool] = False
     uses_lidar: ClassVar[bool] = False
     inputs: ClassVar[dict[str, str]] = {"model": "model", "split": "split"}
@@ -265,6 +269,7 @@ class EvalMcgsStage(Stage):
             camera_ids.index(reference_camera),
             params.frames_per_stamp,
             params.with_scale,
+            params.alignment,
         )
         ctx.progress(0.15, f"xuất {len(pairs)} ảnh test")
         views_path = ctx.output_dir / VIEWS_FILE
@@ -310,6 +315,9 @@ class EvalMcgsStage(Stage):
                 {
                     "alignment_scale": scale,
                     "ate_rmse_m": alignment["ate_rmse_m"],
+                    "alignment": alignment["rotation"],
+                    "ate_rmse_m_render": alignment["ate_rmse_m_render"],
+                    "orientation_error_deg": alignment["orientation_error_deg"],
                     "keyframes": alignment["keyframes"],
                     "held_out": held_out,
                     "reference_camera": reference_camera,

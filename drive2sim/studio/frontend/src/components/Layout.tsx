@@ -2,10 +2,11 @@
 // Ctrl+B, nhớ trong trình duyệt), thanh trên có đường dẫn trang, nút hoạt động (run đang
 // chạy và việc nền), ô tìm nhanh (Ctrl+K), nút đổi giao diện sáng/tối và ngôn ngữ.
 import {
+  AlertTriangle,
   Bot,
   Box,
   Boxes,
-  Gauge,
+  Gamepad2,
   HardDrive,
   Package,
   Languages,
@@ -16,12 +17,12 @@ import {
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
-  Play,
+  RefreshCw,
   Search,
   Sun,
   Trophy,
 } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useApi } from "../api/client";
 import type { List } from "../api/types";
 import { useI18n } from "../i18n";
@@ -41,32 +42,24 @@ interface MenuItem {
 }
 
 const ICON = 17;
-const MENU: { group: string | null; items: MenuItem[] }[] = [
-  {
-    group: null,
-    items: [{ key: "nav.menu.overview", route: { page: "overview" }, pages: ["overview"], icon: <LayoutDashboard size={ICON} /> }],
-  },
-  {
-    group: "nav.group.data",
-    items: [{ key: "nav.menu.scenes", route: { page: "scenes" }, pages: ["scenes", "scene"], icon: <Boxes size={ICON} /> }],
-  },
-  {
-    group: "nav.group.experiments",
-    items: [
-      { key: "nav.menu.new_run", route: { page: "new" }, pages: ["new"], icon: <Play size={ICON} /> },
-      { key: "nav.menu.runs", route: { page: "runs" }, pages: ["runs", "run"], icon: <ListChecks size={ICON} /> },
-      { key: "nav.menu.compare", route: { page: "compare" }, pages: ["compare"], icon: <Trophy size={ICON} /> },
-      { key: "nav.menu.benchmark", route: { page: "benchmark" }, pages: ["benchmark"], icon: <ListOrdered size={ICON} /> },
-    ],
-  },
-  {
-    group: "nav.group.results",
-    items: [
-      { key: "nav.menu.viewer", route: { page: "viewer" }, pages: ["viewer"], icon: <Box size={ICON} /> },
-      { key: "nav.menu.storage", route: { page: "storage" }, pages: ["storage"], icon: <HardDrive size={ICON} /> },
-      { key: "nav.menu.libraries", route: { page: "libraries" }, pages: ["libraries"], icon: <Package size={ICON} /> },
-    ],
-  },
+const MENU: { group: string; items: MenuItem[] }[] = [
+  { group: "workspace.navigation", items: [
+    { key: "nav.menu.overview", route: { page: "overview" }, pages: ["overview"], icon: <LayoutDashboard size={ICON} /> },
+    { key: "nav.menu.scenes", route: { page: "scenes" }, pages: ["scenes", "scene"], icon: <Boxes size={ICON} /> },
+    { key: "nav.menu.runs", route: { page: "runs" }, pages: ["runs", "run", "new"], icon: <ListChecks size={ICON} /> },
+  ] },
+  { group: "workspace.analysis", items: [
+    { key: "nav.menu.compare", route: { page: "compare" }, pages: ["compare"], icon: <Trophy size={ICON} /> },
+    { key: "nav.menu.benchmark", route: { page: "benchmark" }, pages: ["benchmark"], icon: <ListOrdered size={ICON} /> },
+  ] },
+  { group: "workspace.spatial", items: [
+    { key: "nav.menu.viewer", route: { page: "viewer" }, pages: ["viewer"], icon: <Box size={ICON} /> },
+    { key: "nav.menu.drive", route: { page: "drive" }, pages: ["drive"], icon: <Gamepad2 size={ICON} /> },
+  ] },
+  { group: "workspace.system", items: [
+    { key: "nav.menu.storage", route: { page: "storage" }, pages: ["storage"], icon: <HardDrive size={ICON} /> },
+    { key: "nav.menu.libraries", route: { page: "libraries" }, pages: ["libraries"], icon: <Package size={ICON} /> },
+  ] },
 ];
 
 type Theme = "system" | "light" | "dark";
@@ -75,7 +68,8 @@ const THEME_KEY = "d2s.theme";
 function useTheme(): [Theme, () => void] {
   const [theme, setTheme] = useState<Theme>(() => {
     try {
-      return (localStorage.getItem(THEME_KEY) as Theme) || "system";
+      const saved = localStorage.getItem(THEME_KEY);
+      return saved === "dark" || saved === "light" || saved === "system" ? saved : "system";
     } catch {
       return "system";
     }
@@ -160,6 +154,12 @@ export function Layout({ route, children }: { route: Route; children: ReactNode 
   }, []);
   const [activity, setActivity] = useState(false);
   const [assistant, setAssistant] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const triggerRefresh = () => {
+    live.refreshAll();
+    setRefreshing(true);
+    window.setTimeout(() => setRefreshing(false), 600);
+  };
   // "Đang chạy" = đang chạy + đang chờ, cùng cách đếm với trang Tổng quan và ngăn Hoạt động.
   const running = useApi<List<RunItem>>(`/api/runs?status=running&_=${live.tick}`);
   const pending = useApi<List<RunItem>>(`/api/runs?status=pending&_=${live.tick}`);
@@ -183,6 +183,19 @@ export function Layout({ route, children }: { route: Route; children: ReactNode 
     return () => window.removeEventListener("keydown", handler);
   }, []);
 
+  const mainRef = useRef<HTMLElement>(null);
+  const pageKey =
+    route.page === "scene"
+      ? `scene:${route.sceneId}`
+      : route.page === "run"
+        ? `run:${route.runId}`
+        : route.page === "benchmark"
+          ? `benchmark:${route.name ?? ""}`
+          : route.page;
+  useEffect(() => {
+    if (mainRef.current) mainRef.current.scrollTop = 0;
+  }, [pageKey]);
+
   useEffect(() => {
     document.title = `${t(`nav.menu.${route.page === "new" ? "new_run" : route.page === "scene" ? "scenes" : route.page === "run" ? "runs" : route.page}`)} · drive2sim Studio`;
   }, [route, locale]);
@@ -190,15 +203,11 @@ export function Layout({ route, children }: { route: Route; children: ReactNode 
   const ThemeIcon = theme === "dark" ? Moon : theme === "light" ? Sun : Monitor;
   return (
     <div className={`shell${collapsed ? " nav-collapsed" : ""}`}>
+      <a className="skip-link" href="#main-content" onClick={(event) => { event.preventDefault(); document.getElementById("main-content")?.focus(); }}>{t("workspace.skip")}</a>
       <nav className="nav" aria-label="drive2sim">
         <div className="brand-row">
           <a className="brand" href="#/">
-            <span className="brand-mark" aria-hidden="true">
-              <Gauge size={20} />
-            </span>
-            <span className="brand-name">
-              drive<b>2</b>sim
-            </span>
+            <span className="brand-name">drive2sim<small>STUDIO</small></span>
           </a>
           <button
             className="btn ghost icon nav-toggle"
@@ -211,10 +220,10 @@ export function Layout({ route, children }: { route: Route; children: ReactNode 
           </button>
         </div>
         {MENU.map((section) => (
-          <div key={section.group ?? "top"} style={{ display: "contents" }}>
+          <div key={section.group} className={`nav-section${section.group === "workspace.system" ? " nav-system" : ""}`}>
             {section.group && <div className="nav-group">{t(section.group)}</div>}
             {section.items.map((item) => (
-              <a key={item.key} href={href(item.route)} aria-current={item.pages.includes(route.page) ? "page" : undefined} title={t(item.key)}>
+              <a key={item.key} href={href(item.route)} aria-current={item.pages.includes(route.page) ? "page" : undefined} title={t(item.key)} aria-label={t(item.key)}>
                 {item.icon}
                 <span className="label-long">{t(item.key)}</span>
                 {item.key === "nav.menu.runs" && runningCount > 0 && <span className="count">{runningCount}</span>}
@@ -222,13 +231,17 @@ export function Layout({ route, children }: { route: Route; children: ReactNode 
             ))}
           </div>
         ))}
+        <div className="workspace-connection" role="status">
+          <span className={`connection-dot ${live.connection}`} />
+          <span>{t(`workspace.connection.${live.connection}`)}</span>
+        </div>
       </nav>
       <div className="main">
         <header className="topbar">
           <Crumbs route={route} />
           {studio.data?.demo && (
-            <span className="demo-badge">
-              {t("nav.demo.label")}
+            <span className="demo-badge" aria-label={t("nav.demo.label")}>
+              <span className="demo-label">{t("nav.demo.label")}</span><span className="demo-short">{t("workspace.demo.short")}</span>
               <InfoTip>{t("nav.demo.info", { workdir: studio.data.workdir })}</InfoTip>
             </span>
           )}
@@ -241,6 +254,18 @@ export function Layout({ route, children }: { route: Route; children: ReactNode 
             <span className="pulse" />
             {busy ? t("nav.activity.busy", { count: busy }) : t("nav.activity.idle")}
           </button>
+          <button
+            className="btn ghost icon"
+            onClick={triggerRefresh}
+            title={
+              live.lastUpdated
+                ? t("nav.refresh.title_at", { time: new Date(live.lastUpdated).toLocaleTimeString() })
+                : t("nav.refresh.title")
+            }
+            aria-label={t("nav.refresh.title")}
+          >
+            <RefreshCw size={18} className={refreshing ? "spin" : undefined} />
+          </button>
           <button className="btn ghost sm" onClick={() => setAssistant(true)} title={t("assistant.title")}>
             <Bot size={19} />
             <span className="label">{t("assistant.button")}</span>
@@ -249,15 +274,22 @@ export function Layout({ route, children }: { route: Route; children: ReactNode 
             <ThemeIcon size={20} />
           </button>
           <button
-            className="btn ghost sm"
             onClick={() => setLocale(locale === "vi" ? "en" : "vi")}
+            className="btn ghost sm locale-toggle"
             title={t("nav.menu.language")}
           >
             <Languages size={19} />
             {locale === "vi" ? "VI" : "EN"}
           </button>
         </header>
-        <main className="content">{children}</main>
+        {(live.connection === "reconnecting" || live.jobsError) && (
+          <div className="connection-banner" role="status">
+            <AlertTriangle size={14} aria-hidden="true" />
+            <span>{t(live.connection === "reconnecting" ? "workspace.connection.warning" : "workspace.jobs.warning")}</span>
+            <button className="btn ghost sm" onClick={live.refreshJobs}>{t("workspace.retry")}</button>
+          </div>
+        )}
+        <main ref={mainRef} className={`content page-${route.page}`} id="main-content" tabIndex={-1}>{children}</main>
       </div>
       {palette && <CommandPalette onClose={() => setPalette(false)} />}
       {activity && <ActivityDrawer onClose={() => setActivity(false)} />}

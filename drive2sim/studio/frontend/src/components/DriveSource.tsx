@@ -66,7 +66,6 @@ export async function waitJob(job: Job, onUpdate: (job: Job) => void): Promise<J
 export function DriveSource({ onPulled }: { onPulled: (pathAbs: string) => void }) {
   const { t } = useI18n();
   const [session, setSession] = useState("d2s-drive");
-  const [open, setOpen] = useState(false);
   const [mount, setMount] = useState<Mount | null>(null);
   const [listing, setListing] = useState<Listing | null>(null);
   const [name, setName] = useState("");
@@ -175,12 +174,12 @@ export function DriveSource({ onPulled }: { onPulled: (pathAbs: string) => void 
   const crumbs = listing?.path ? listing.path.split("/") : [];
   const consent = mount?.state === "needs_consent" && mount.url?.startsWith("https://");
   return (
-    <details className="stack" style={{ gap: 8 }} onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <summary className="small" style={{ cursor: "pointer" }}>
-        {t("drive.import_title")}
-        <InfoTip>{t("drive.help")}</InfoTip>
-      </summary>
-      {open && <DrivePrerequisites>
+    <section className="stack" style={{ gap: 8 }}>
+      <h3>
+        {t("drive_source.title")}
+        <InfoTip>{t("drive_source.help")}</InfoTip>
+      </h3>
+      <DrivePrerequisites>
       <div className="row wrap" style={{ gap: 8, alignItems: "flex-end", marginTop: 8 }}>
         <label className="field grow">
           <span>{t("drive.session")}</span>
@@ -301,8 +300,8 @@ export function DriveSource({ onPulled }: { onPulled: (pathAbs: string) => void 
         </div>
       )}
       <ErrorBox error={error} />
-      </DrivePrerequisites>}
-    </details>
+      </DrivePrerequisites>
+    </section>
   );
 }
 

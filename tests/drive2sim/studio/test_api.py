@@ -647,6 +647,22 @@ def test_frame_lidar_falls_back_to_loader_overlays(client: TestClient, tmp_path:
     assert missing.status_code == 400 and "khung 3" in missing.text
 
 
+@pytest.mark.parametrize("module", ["cv2", "numpy", "PIL"])
+def test_ego_mask_reports_missing_image_dependencies(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, module: str
+) -> None:
+    from drive2sim.studio.api import ego_mask_tool
+
+    def missing(*args: object, **kwargs: object) -> dict:
+        raise ModuleNotFoundError(f"missing {module}", name=module)
+
+    monkeypatch.setattr(ego_mask_tool, "status", missing)
+    response = client.get(f"/api/scenes/{SCENE}/egomask")
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "env_missing"
+    assert "drive2sim[ingest]" in response.json()["error"]["message"]
+
+
 def test_ego_mask_erase_route_validates_stroke_and_returns_coverage(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -884,3 +900,111 @@ def test_disabled_approach_is_hidden_and_its_api_refuses(client: TestClient) -> 
     ):
         assert response.status_code == 400 and "tắt" in response.json()["error"]["message"]
     assert (run_dir / D2S_DIR / RUN_FILE).read_text() == before
+
+
+def test_remote_status_does_not_override_light_pulled_failed_run(client: TestClient) -> None:
+    """Run Kaggle tải bản nhẹ (--light) báo failed của lần đẩy mới nhất phải giữ nguyên failed."""
+    from drive2sim.kaggle.executor import STATE_FILE, KaggleState
+
+    split_id = create_split(client)
+    workdir = client.app.state.studio.workdir
+    # Trường hợp 1: stage started_utc >= pushed_utc → kết quả failed thuộc chính lần đẩy hiện tại.
+    light_id = "20261130-162330-toy-061c"
+    light_dir = workdir.run_dir(SCENE, "toy", light_id)
+    light_rec = RunRecord.model_validate(
+        {
+            "schema_version": "d2s-run/0.4",
+            "run_id": light_id,
+            "scene_id": SCENE,
+            "split_id": split_id,
+            "approach": {"approach_id": "toy", "version": "0.1.0", "options": {}},
+            "level": "L1",
+            "executor": "kaggle",
+            "status": "failed",
+            "stages": [
+                {
+                    "stage_id": "train.toy",
+                    "status": "failed",
+                    "started_utc": "2026-12-01T07:46:54.228740Z",
+                    "params": {},
+                }
+            ],
+        }
+    )
+    files.dump(light_rec, light_dir / D2S_DIR / RUN_FILE)
+    state_light = KaggleState(
+        username="u",
+        kernel="u/k-1",
+        attempt=1,
+        dataset="u/d",
+        commit="abc",
+        pushed_utc="2026-12-01T07:29:10+00:00",
+        pulled_utc=None,
+        remote_status="complete",
+        checked_utc="2026-12-01T16:00:00+00:00",
+    )
+    (light_dir / D2S_DIR / STATE_FILE).write_text(
+        json.dumps(state_light.to_dict()), encoding="utf-8"
+    )
+
+    # Trường hợp 2: failed của lần cũ, sau đó đẩy lại (pushed_utc > started_utc) và chưa tải về.
+    repushed_id = "20261130-162331-toy-061d"
+    repushed_dir = workdir.run_dir(SCENE, "toy", repushed_id)
+    repushed_rec = light_rec.model_copy(update={"run_id": repushed_id})
+    files.dump(repushed_rec, repushed_dir / D2S_DIR / RUN_FILE)
+    state_repushed = KaggleState(
+        username="u",
+        kernel="u/k-2",
+        attempt=2,
+        dataset="u/d",
+        commit="abc",
+        pushed_utc="2026-12-01T09:00:00+00:00",
+        pulled_utc=None,
+        remote_status="complete",
+        checked_utc="2026-12-01T16:00:00+00:00",
+    )
+    (repushed_dir / D2S_DIR / STATE_FILE).write_text(
+        json.dumps(state_repushed.to_dict()), encoding="utf-8"
+    )
+
+    by_id = {item["run_id"]: item for item in client.get("/api/runs").json()["items"]}
+    assert by_id[light_id]["remote"] is None
+    assert by_id[repushed_id]["remote"]["status"] == "complete"
+
+
+def test_runs_include_assets_reports_local_viewer_and_drive_files(client: TestClient) -> None:
+    """?include_assets=1 trả cờ nhẹ cho Xem 3D và Mô phỏng mà không làm đổi /api/runs mặc định."""
+    split_id = create_split(client)
+    workdir = client.app.state.studio.workdir
+    run_id = "20261130-170000-toy-aa11"
+    run_dir = workdir.run_dir(SCENE, "toy", run_id)
+    record = RunRecord.model_validate(
+        {
+            "schema_version": "d2s-run/0.4",
+            "run_id": run_id,
+            "scene_id": SCENE,
+            "split_id": split_id,
+            "approach": {"approach_id": "toy", "version": "0.1.0", "options": {}},
+            "level": "L2",
+            "executor": "local",
+            "status": "succeeded",
+            "stages": [{"stage_id": "train.drivestudio", "status": "succeeded", "params": {}}],
+        }
+    )
+    files.dump(record, run_dir / D2S_DIR / RUN_FILE)
+    stages = run_dir / D2S_DIR / "stages"
+    (stages / "export.ply_world").mkdir(parents=True)
+    (stages / "export.ply_world" / "scene.ply").write_bytes(b"ply\n")
+    (stages / "train.drivestudio").mkdir(parents=True)
+    (stages / "train.drivestudio" / "checkpoint_final.pth").write_bytes(b"ckpt")
+
+    default_item = client.get("/api/runs").json()["items"][0]
+    assert "assets" not in default_item
+    with_assets = client.get("/api/runs", params={"include_assets": "1"}).json()["items"][0]
+    assert with_assets["assets"] == {
+        "preview": False,
+        "ply": True,
+        "video": False,
+        "checkpoint": True,
+        "drivable": True,
+    }

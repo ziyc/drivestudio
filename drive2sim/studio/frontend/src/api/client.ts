@@ -58,12 +58,19 @@ export function useApi<T>(path: string | null, pollMs?: number) {
   const [loading, setLoading] = useState(false);
   const [version, setVersion] = useState(0);
 
-  // Đổi đường dẫn (hoặc thành null) thì bỏ dữ liệu cũ: không thì trang không mount lại (ví dụ Xem
+  const resourceKey = path === null ? null : (() => {
+    const url = new URL(path, window.location.origin);
+    url.searchParams.delete("_");
+    return url.pathname + url.search;
+  })();
+
+  // Đổi tài nguyên (bỏ qua bộ đếm SSE) thì bỏ dữ liệu cũ: không thì trang không mount lại (ví dụ Xem
   // 3D khi bỏ chọn run) vẫn hiện dữ liệu của đường dẫn trước tới khi có phản hồi mới.
   useEffect(() => {
     setData(null);
     setError(null);
-  }, [path]);
+    if (resourceKey === null) setLoading(false);
+  }, [resourceKey]);
 
   useEffect(() => {
     if (path === null) return;

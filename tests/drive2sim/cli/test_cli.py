@@ -439,6 +439,46 @@ def test_run_start_no_push_creates_kaggle_run_only(
     assert any((workdir / "runs").rglob(f"{data['run_id']}/d2s/run.json"))
 
 
+def test_cli_consistency_run_show_benchmark_list_and_report_filters(
+    workdir: Path, split_id: str, capsys: pytest.CaptureFixture
+) -> None:
+    """Kiểm tra run show, benchmark list/tên ngắn và report lọc run đã xong mặc định."""
+    base = ["--scene", SCENE, "--split", split_id]
+    code, done = run_json(capsys, "run", "start", "toy", *base)
+    assert code == 0
+    done_id = done["run_id"]
+    # Tạo thêm 1 run pending (--no-push) để kiểm tra d2s report mặc định ẩn run chưa xong.
+    code, pending = run_json(
+        capsys, "run", "start", "toy", *base, "--executor", "kaggle", "--no-push"
+    )
+    assert code == 0
+    pending_id = pending["run_id"]
+
+    code, shown = run_json(capsys, "run", "show", done_id)
+    assert code == 0 and shown["run_id"] == done_id
+
+    code, rows_default = run_json(capsys, "report")
+    assert code == 0 and [r["run_id"] for r in rows_default] == [done_id]
+    code, rows_all = run_json(capsys, "report", "--all")
+    assert code == 0 and {r["run_id"] for r in rows_all} == {done_id, pending_id}
+    assert main(["report"]) == 0
+    text = capsys.readouterr().out
+    assert "cảnh" in text and SCENE in text
+
+    bench_dir = workdir / "benchmarks"
+    bench_dir.mkdir(exist_ok=True)
+    (bench_dir / "week04.yaml").write_text(
+        "schema_version: d2s-benchmark/0.2\n"
+        f"entries:\n  - {{bench_track: C, scene_id: {SCENE}, split_id: {split_id}, "
+        f"runs: [{done_id}]}}\n",
+        encoding="utf-8",
+    )
+    code, listed = run_json(capsys, "benchmark", "list")
+    assert code == 0 and [item["name"] for item in listed] == ["week04"]
+    code, bench_by_name = run_json(capsys, "benchmark", "week04")
+    assert code == 0 and bench_by_name["groups"][0]["rows"][0]["run_id"] == done_id
+
+
 def test_scene_rig_uses_workdir_from_env(
     workdir: Path, capsys: pytest.CaptureFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:

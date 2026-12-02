@@ -2,12 +2,13 @@
 // trong cache/ (mask, SMPL... dùng chung giữa các approach) kèm dung lượng và run nào còn dùng; nút
 // dọn cache xem trước những gì sẽ xoá rồi mới xoá.
 import { Eraser } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { asApiError, post, useApi } from "../api/client";
 import type { CacheEntry, CacheList } from "../api/types";
-import { bytes, Confirm, Empty, ErrorBox, Loading, PageHead, useToast } from "../components/ui";
+import { bytes, Confirm, Empty, ErrorBox, Loading, PageHead, Segmented, useToast } from "../components/ui";
 import { UploadManager } from "../components/UploadManager";
 import { useI18n } from "../i18n";
+import { useLive } from "../live";
 import { href } from "../router";
 
 interface GcResult {
@@ -17,8 +18,18 @@ interface GcResult {
 
 export function StoragePage({ focus }: { focus?: string }) {
   const { t } = useI18n();
+  const live = useLive();
   const toast = useToast();
-  const cache = useApi<CacheList>("/api/cache");
+  const [cacheUrl, setCacheUrl] = useState("/api/cache");
+  useEffect(() => {
+    if (live.tick) setCacheUrl(`/api/cache?_=${live.tick}`);
+  }, [live.tick]);
+  useEffect(() => {
+    if (live.manualRefresh) setCacheUrl(`/api/cache?refresh=1&_=${live.manualRefresh}`);
+  }, [live.manualRefresh]);
+  const cache = useApi<CacheList>(cacheUrl);
+  const [section, setSection] = useState<"uploads" | "cache">(focus ? "uploads" : "cache");
+  useEffect(() => { if (focus) setSection("uploads"); }, [focus]);
   const [plan, setPlan] = useState<GcResult | null>(null);
 
   const preview = async () => {
@@ -38,17 +49,24 @@ export function StoragePage({ focus }: { focus?: string }) {
         title={t("storage.page.title")}
         info={t("storage.page.lede")}
         actions={
-          <button className="btn" onClick={preview} disabled={!cache.data?.total}>
-            <Eraser size={19} />
-            {t("storage.gc.action")}
-          </button>
+          section === "cache" ? (
+            <button className="btn" onClick={preview} disabled={!cache.data?.total}>
+              <Eraser size={19} />
+              {t("storage.gc.action")}
+            </button>
+          ) : undefined
         }
       />
-      <UploadManager focus={focus} />
-      <ErrorBox error={cache.error} />
+      <Segmented label={t("storage.page.title")} value={section} onChange={setSection} options={[
+        { value: "cache", label: t("overview.stat.cache") },
+        { value: "uploads", label: t("workspace.source.upload") },
+      ]} />
+      {section === "uploads" && <UploadManager focus={focus} />}
+      {section === "cache" && <>
+      <ErrorBox error={cache.error} onRetry={cache.reload} />
       {cache.data && (
         <section className="panel">
-          <div className="stat-row">
+          <div className="stat-row cols-3">
             <div className="stat">
               <div className="label">{t("storage.stat.entries")}</div>
               <div className="value">{cache.data.total}</div>
@@ -109,6 +127,7 @@ export function StoragePage({ focus }: { focus?: string }) {
           </div>
         )}
       </section>
+      </>}
       {plan && (
         <Confirm
           title={t("storage.gc.title")}

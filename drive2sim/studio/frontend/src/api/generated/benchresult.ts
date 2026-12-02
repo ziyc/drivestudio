@@ -61,6 +61,53 @@ export type ValueSource = "file" | "run";
 export type Points = StudyPointResult[];
 export type Warnings2 = string[];
 export type Studies = StudyResult[];
+export type BenchTrack1 = "A" | "B" | "C";
+export type Label = string;
+export type SceneId1 = string;
+export type ApproachIds = string[];
+export type SplitId1 = string;
+export type RunId1 = string;
+export type ApproachId1 = string;
+/**
+ * @minItems 2
+ * @maxItems 2
+ */
+export type FrameRange = [unknown, unknown];
+export type Psnr1 = number | null;
+export type Ssim1 = number | null;
+export type Lpips1 = number | null;
+export type TrainTimeS1 = number | null;
+export type PeakVramMb1 = number | null;
+export type PlySizeMb1 = number | null;
+export type Gpu1 = string | null;
+export type Chunks = ChunkRow[];
+export type Psnr2 = number | null;
+export type Ssim2 = number | null;
+export type Lpips2 = number | null;
+export type AvgError1 = number | null;
+export type ShiftPsnr1 = number | null;
+export type ShiftPsnrCc1 = number | null;
+export type DistanceM1 = number | null;
+export type TrainTimeS2 = number | null;
+export type PeakVramMb2 = number | null;
+export type PlySizeMb2 = number | null;
+export type Gpu2 = string | null;
+export type TrainSPer100M1 = number | null;
+export type PlyMbPer100M1 = number | null;
+export type FramesMeasured1 = number;
+export type Index = number;
+export type Overlap = [unknown, unknown] | null;
+export type AtM = number | null;
+export type WindowFrames = number;
+export type NumFrames1 = number;
+export type PsnrNear = number | null;
+export type DropDb = number | null;
+export type OverlapFrames = number;
+export type OverlapPsnrBefore = number | null;
+export type OverlapPsnrAfter = number | null;
+export type Seams = ChunkSeam[];
+export type Warnings3 = string[];
+export type Chunked = BenchmarkChunkedGroup[];
 
 /**
  * Schema của file kết quả benchmark, do ``d2s benchmark --out`` ghi.
@@ -72,6 +119,7 @@ export type Studies = StudyResult[];
  *     warnings: Cảnh báo chung của cả benchmark, ví dụ không hiệu chỉnh được ngưỡng.
  *     groups: Kết quả từng nhóm, theo thứ tự trong file định nghĩa.
  *     studies: Kết quả từng study, theo thứ tự trong file (thêm từ ``d2s-benchresult/0.5``).
+ *     chunked: Kết quả gộp của từng lần dựng chia chunk (thêm từ ``d2s-benchresult/0.5``).
  */
 export interface BenchmarkResult {
   schema_version: SchemaVersion;
@@ -80,6 +128,7 @@ export interface BenchmarkResult {
   warnings?: Warnings;
   groups: Groups;
   studies?: Studies;
+  chunked?: Chunked;
 }
 /**
  * Kết quả xếp hạng của một nhóm run.
@@ -259,4 +308,123 @@ export interface StudyPointResult {
   value: Value;
   value_source: ValueSource;
   row: BenchmarkRunRow;
+}
+/**
+ * Kết quả gộp của một lần dựng chia chunk (thêm từ ``d2s-benchresult/0.5``).
+ *
+ * Metric gộp lấy trung bình theo ảnh trên mọi ảnh test của camera đã train, mỗi ảnh một lần
+ * (luật chia đoạn chồng ở ``ChunkSeam``); cùng cách tính ``overall`` của ``summary.json``.
+ * Không xếp hạng cùng các nhóm ``groups``; so tay với run một khối cùng cảnh.
+ *
+ * Attributes:
+ *     bench_track: Track benchmark.
+ *     label: Tên hiển thị của file định nghĩa.
+ *     scene_id: Cảnh.
+ *     approach_ids: Approach của các chunk (thường chỉ một).
+ *     chunks: Các chunk theo khung đầu.
+ *     psnr: PSNR gộp, dB.
+ *     ssim: SSIM gộp.
+ *     lpips: LPIPS gộp; ``None`` nếu có ảnh thiếu LPIPS.
+ *     avg_error: Avg của Mip-NeRF từ ba số gộp.
+ *     shift_psnr: PSNR gộp trên camera chỉ test (R2).
+ *     shift_psnr_cc: PSNR sau chỉnh màu gộp trên camera chỉ test (R2).
+ *     distance_m: Quãng đường qua các khung test đã gộp, mét, theo ``ego_pose/`` của cảnh.
+ *     train_time_s: Tổng thời gian train các chunk, giây; ``None`` nếu thiếu một chunk.
+ *     peak_vram_mb: VRAM cao nhất trong các chunk.
+ *     ply_size_mb: Tổng dung lượng ``scene.ply`` các chunk; ``None`` nếu thiếu một chunk.
+ *     gpu: GPU nếu mọi chunk chạy cùng một loại; ``None`` nếu khác hoặc thiếu.
+ *     train_s_per_100m: ``train_time_s`` chia ``distance_m / 100`` (R6).
+ *     ply_mb_per_100m: ``ply_size_mb`` chia ``distance_m / 100`` (R6).
+ *     frames_measured: Số cặp (khung, camera đã train) có metric sau khi gộp.
+ *     bad_segments: Đoạn đường hỏng (R7) trên trục gộp, theo nhóm camera.
+ *     seams: PSNR quanh từng chỗ nối.
+ *     warnings: Cảnh báo khi gộp (khác approach, khác GPU, chunk hở, thiếu metric).
+ */
+export interface BenchmarkChunkedGroup {
+  bench_track: BenchTrack1;
+  label: Label;
+  scene_id: SceneId1;
+  approach_ids: ApproachIds;
+  chunks: Chunks;
+  psnr?: Psnr2;
+  ssim?: Ssim2;
+  lpips?: Lpips2;
+  avg_error?: AvgError1;
+  shift_psnr?: ShiftPsnr1;
+  shift_psnr_cc?: ShiftPsnrCc1;
+  distance_m?: DistanceM1;
+  train_time_s?: TrainTimeS2;
+  peak_vram_mb?: PeakVramMb2;
+  ply_size_mb?: PlySizeMb2;
+  gpu?: Gpu2;
+  train_s_per_100m?: TrainSPer100M1;
+  ply_mb_per_100m?: PlyMbPer100M1;
+  frames_measured?: FramesMeasured1;
+  bad_segments?: BadSegments1;
+  seams?: Seams;
+  warnings?: Warnings3;
+}
+/**
+ * Một chunk trong kết quả của một lần dựng chia chunk.
+ *
+ * Attributes:
+ *     split_id: Split của chunk.
+ *     run_id: Run của chunk.
+ *     approach_id: Approach của run.
+ *     frame_range: Đoạn khung của chunk trong cảnh, tính cả hai đầu.
+ *     psnr: PSNR của run trên tập test của chính chunk (``summary.json``), dB.
+ *     ssim: SSIM.
+ *     lpips: LPIPS.
+ *     train_time_s: Thời gian train, giây.
+ *     peak_vram_mb: VRAM cao nhất khi train, megabyte.
+ *     ply_size_mb: Dung lượng ``scene.ply``, megabyte.
+ *     gpu: GPU đã chạy run.
+ */
+export interface ChunkRow {
+  split_id: SplitId1;
+  run_id: RunId1;
+  approach_id: ApproachId1;
+  frame_range: FrameRange;
+  psnr?: Psnr1;
+  ssim?: Ssim1;
+  lpips?: Lpips1;
+  train_time_s?: TrainTimeS1;
+  peak_vram_mb?: PeakVramMb1;
+  ply_size_mb?: PlySizeMb1;
+  gpu?: Gpu1;
+}
+export interface BadSegments1 {
+  [k: string]: BadSegment[];
+}
+/**
+ * PSNR quanh chỗ nối giữa chunk ``index`` và chunk ``index + 1`` (R6).
+ *
+ * Khung test trong đoạn chồng thuộc chunk có khung đó xa mép hơn (nửa đầu đoạn chồng thuộc
+ * chunk trước, nửa sau thuộc chunk sau), nên metric gộp đếm mỗi ảnh một lần.
+ *
+ * Attributes:
+ *     index: Số thứ tự chunk trước chỗ nối, từ 1.
+ *     overlap: Đoạn khung chung của hai chunk, tính cả hai đầu; ``None`` nếu hai chunk không
+ *         chồng (khi đó chỗ nối là giữa khung cuối chunk trước và khung đầu chunk sau).
+ *     at_m: Quãng đường tới chỗ nối, mét (trên trục chung của các khung test đã gộp).
+ *     window_frames: Nửa độ rộng của vùng quanh chỗ nối, số khung của cảnh.
+ *     num_frames: Số khung test (đã gộp) trong vùng quanh chỗ nối.
+ *     psnr_near: PSNR trung bình theo khung trong vùng đó, dB.
+ *     drop_db: Trung vị PSNR theo khung của cả lần dựng trừ ``psnr_near``; dương là chỗ nối
+ *         kém hơn phần còn lại.
+ *     overlap_frames: Số khung test trong đoạn chồng mà cả hai chunk đều đo.
+ *     overlap_psnr_before: PSNR của chunk trước trên các khung đó, dB.
+ *     overlap_psnr_after: PSNR của chunk sau trên các khung đó, dB.
+ */
+export interface ChunkSeam {
+  index: Index;
+  overlap?: Overlap;
+  at_m?: AtM;
+  window_frames: WindowFrames;
+  num_frames: NumFrames1;
+  psnr_near?: PsnrNear;
+  drop_db?: DropDb;
+  overlap_frames?: OverlapFrames;
+  overlap_psnr_before?: OverlapPsnrBefore;
+  overlap_psnr_after?: OverlapPsnrAfter;
 }

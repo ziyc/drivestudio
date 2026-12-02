@@ -36,6 +36,7 @@ DRIVESTUDIO_DATASETS: dict[str, str] = {
     "phenikaa": "phenikaa",
     "nuplan": "nuplan",
     "physicalai": "physicalai",
+    "custom": "standard",
 }
 
 

@@ -29,9 +29,58 @@ export interface List<T> {
   total: number;
 }
 
+export interface MethodReadiness {
+  approach_id: string;
+  name: string;
+  kind: string;
+  level: string;
+  status: "ready" | "ready_with_warnings" | "blocked" | "disabled";
+  recommended_options: Record<string, OptionValue>;
+  camera_subset: string[] | null;
+  reasons: string[];
+  warnings: string[];
+}
+
+export interface ProbeGroup {
+  role: string;
+  path: string;
+  count: number;
+  valid: boolean;
+  detail: string;
+  camera_hint?: string | null;
+  resolution?: number[] | null;
+  errors?: string[];
+}
+
+export interface ProbeAmbiguity {
+  field: "extrinsics_direction" | "coordinate_convention" | "camera_model" | string;
+  message: string;
+  choices: string[];
+  suggested: string;
+}
+
+export interface ProbeReport {
+  kind: string;
+  status: "ready" | "needs_confirmation" | "insufficient";
+  confidence: "high" | "medium" | "low";
+  tree: string[];
+  groups: ProbeGroup[];
+  cameras: string[];
+  camera_models: string[];
+  num_frames: number;
+  has_lidar: boolean;
+  has_cuboids: boolean;
+  ambiguities: ProbeAmbiguity[];
+  missing: string[];
+  errors: string[];
+  notes: string[];
+  method_readiness: MethodReadiness[];
+}
+
 export interface SceneDetail {
   manifest: Manifest;
   validation: ValidationReport | null;
+  readiness?: MethodReadiness[];
   splits: string[];
   /** Camera của từng split (``{split_id: [camera_id]}``), để hiện loại ống kính và xét approach. */
   split_cameras?: Record<string, string[]>;
@@ -58,6 +107,14 @@ export interface CheckResult {
   blocked_choices: Record<string, { choice: OptionValue; message: string }[]>;
   /** Cảnh báo không khoá, ví dụ camera chưa xử lý mask thân xe. */
   data_warnings?: string[];
+}
+
+export interface RunAssets {
+  preview: boolean;
+  ply: boolean;
+  video: boolean;
+  checkpoint: boolean;
+  drivable: boolean;
 }
 
 export interface RunDetail extends RunRecord {
@@ -258,6 +315,7 @@ export interface SourceReport {
   missing_sweeps: string[];
   candidates: { path: string; dataset: string; relation: "child" | "parent" }[];
   suggested_args: string[];
+  probe?: ProbeReport | null;
 }
 
 export interface CacheEntry {

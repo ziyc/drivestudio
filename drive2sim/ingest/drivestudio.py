@@ -254,7 +254,8 @@ SOURCES: dict[str, DriveStudioSource] = {
 def default_scene_id(dataset: str, sequence: str) -> str:
     """Đặt ``scene_id`` mặc định ``<dataset>_<chuỗi>`` theo CONTRACTS mục 10.1.
 
-    Chữ hoa thành chữ thường; ký tự ngoài ``a-z 0-9 _ -`` thành ``-``.
+    Chữ hoa thành chữ thường; cụm ký tự ngoài ``a-z 0-9 _ -`` gom thành một dấu ``-``, bỏ ``-``
+    thừa ở đầu/cuối và không lặp tiền tố ``<dataset>_`` nếu tên chuỗi đã bắt đầu bằng nó.
 
     Args:
         dataset: Dataset, ví dụ ``waymo``.
@@ -263,7 +264,13 @@ def default_scene_id(dataset: str, sequence: str) -> str:
     Returns:
         Ví dụ ``waymo_segment-10017090168044687777_6380_000_6400_000_with_camera_labels``.
     """
-    return f"{dataset}_{re.sub(r'[^a-z0-9_-]', '-', sequence.lower())}"
+    slug = re.sub(r"[^a-z0-9_-]+", "-", sequence.lower())
+    slug = re.sub(r"-{2,}", "-", slug).strip("-")
+    for prefix in (f"{dataset}_", f"{dataset}-"):
+        if slug.startswith(prefix) and len(slug) > len(prefix):
+            slug = slug[len(prefix) :]
+            break
+    return f"{dataset}_{slug or 'scene'}"
 
 
 def build_command(

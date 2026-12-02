@@ -2,12 +2,13 @@
 // dataset, công cụ), trạng thái từng mục và nút cài (GET /api/libraries, CONTRACTS mục 11.1), như
 // bảng thư viện của Fisheye Fusion Lab. Mỗi lúc một việc cài; tiến độ, log, nút dừng ở đầu trang.
 // "Cài tất cả" (POST /api/libraries/install-all) cài lần lượt mọi mục còn thiếu, trừ mục bulk=false.
-import { CheckCircle2, CircleDashed, Download, ExternalLink, PackageCheck, Square, XCircle } from "lucide-react";
+import { CheckCircle2, CircleDashed, Download, ExternalLink, PackageCheck, RefreshCw, Square, XCircle } from "lucide-react";
 import { useEffect, useState } from "react";
 import { ApiError, api, asApiError, post, seg } from "../api/client";
 import { clock } from "../components/JobProgress";
-import { ErrorBox, Loading, PageHead } from "../components/ui";
+import { Confirm, ErrorBox, Loading, PageHead, Panel } from "../components/ui";
 import { useI18n } from "../i18n";
+import { useLive } from "../live";
 
 interface QueueItem {
   id: string;
@@ -58,23 +59,32 @@ function StatusIcon({ status }: { status: Item["status"] }) {
 
 export function LibrariesPage() {
   const { t } = useI18n();
+  const live = useLive();
+  const [pendingInstall, setPendingInstall] = useState<Item | "all" | null>(null);
+  const [groupFilter, setGroupFilter] = useState<string | null>(null);
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [install, setInstall] = useState<Install | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
   const [now, setNow] = useState(() => Date.now() / 1000);
   const running = install?.state === "running" || install?.all?.state === "running";
 
-  const load = () =>
-    api<Catalog>("/api/libraries")
+  const [refreshing, setRefreshing] = useState(false);
+
+  const load = () => {
+    setRefreshing(true);
+    return api<Catalog>("/api/libraries")
       .then((result) => {
+        setError(null);
         setCatalog(result);
         setInstall(result.install);
       })
-      .catch((err) => setError(asApiError(err)));
+      .catch((err) => setError(asApiError(err)))
+      .finally(() => setRefreshing(false));
+  };
 
   useEffect(() => {
     void load();
-  }, []);
+  }, [live.manualRefresh]);
   useEffect(() => {
     if (!running) return;
     const timer = window.setInterval(() => {
@@ -90,7 +100,6 @@ export function LibrariesPage() {
   }, [running]);
 
   const start = async (item: Item) => {
-    if (!window.confirm(t("libraries.confirm", { name: item.name, size: item.size, minutes: item.minutes }))) return;
     setError(null);
     try {
       setInstall(await post<Install>(`/api/libraries/${seg(item.id)}/install`));
@@ -99,8 +108,6 @@ export function LibrariesPage() {
     }
   };
   const startAll = async () => {
-    const todo = (catalog?.items ?? []).filter((item) => item.bulk && item.status !== "ok");
-    if (!window.confirm(t("libraries.all.confirm", { count: todo.length, names: todo.map((item) => item.name).join(", ") }))) return;
     setError(null);
     try {
       setInstall(await post<Install>("/api/libraries/install-all"));
@@ -116,7 +123,14 @@ export function LibrariesPage() {
     }
   };
 
-  if (!catalog) return error ? <ErrorBox error={error} /> : <Loading />;
+  if (!catalog) {
+    return (
+      <div className="page">
+        <PageHead title={t("libraries.page.title")} info={t("libraries.page.lede")} />
+        {error ? <ErrorBox error={error} onRetry={load} /> : <Loading />}
+      </div>
+    );
+  }
   const names = Object.fromEntries(catalog.items.map((item) => [item.id, item]));
   return (
     <div className="page">
@@ -124,14 +138,20 @@ export function LibrariesPage() {
         title={t("libraries.page.title")}
         info={t("libraries.page.lede")}
         actions={
-          <button className="btn primary" type="button" onClick={() => void startAll()} disabled={running || !catalog.items.some((item) => item.bulk && item.status !== "ok")} title={t("libraries.all.help")}>
-            <PackageCheck size={17} />
-            {t("libraries.all.button")}
-          </button>
+          <>
+            <button className="btn ghost" type="button" onClick={() => void load()} disabled={refreshing} title={t("libraries.action.rescan")}>
+              <RefreshCw size={17} className={refreshing ? "spin" : undefined} />
+              {t("libraries.action.rescan")}
+            </button>
+            <button className="btn primary" type="button" onClick={() => setPendingInstall("all")} disabled={running || !catalog.items.some((item) => item.bulk && item.status !== "ok")} title={t("libraries.all.help")}>
+              <PackageCheck size={17} />
+              {t("libraries.all.button")}
+            </button>
+          </>
         }
       />
       {install && install.state !== "idle" && (
-        <div className="panel stack" style={{ gap: 6, padding: "12px 15px" }}>
+        <div className="library-item stack" style={{ gap: 6, padding: "16px 0" }}>
           <div className="row" style={{ gap: 8, alignItems: "center" }}>
             <b className="grow">
               {t(`libraries.install.${install.state}`, { name: names[install.env ?? ""]?.name ?? install.env ?? "" })}
@@ -173,16 +193,21 @@ export function LibrariesPage() {
         </div>
       )}
       <ErrorBox error={error} />
-      {catalog.groups.map((group) => (
-        <section key={group} className="stack" style={{ gap: 10 }}>
-          <h3>{group}</h3>
-          <div className="grid" style={{ display: "grid", gap: 10, gridTemplateColumns: "repeat(auto-fill, minmax(320px, 1fr))" }}>
+      <div className="settings-layout">
+      <nav className="settings-nav" aria-label={t("libraries.page.title")}>
+        <button aria-pressed={groupFilter === null} onClick={() => setGroupFilter(null)}>{t("workspace.settings.all")}</button>
+        {catalog.groups.map((group) => <button key={group} aria-pressed={groupFilter === group} onClick={() => setGroupFilter(group)}>{group}</button>)}
+      </nav>
+      <div className="settings-content stack">
+      {catalog.groups.filter((group) => groupFilter === null || group === groupFilter).map((group) => (
+        <Panel key={group} title={group} flush>
+          <div className="library-list">
             {catalog.items
               .filter((item) => item.group === group)
               .map((item) => {
                 const blocked = item.requires.filter((id) => names[id]?.status !== "ok");
                 return (
-                  <div key={item.id} className="panel stack" style={{ gap: 6, padding: "12px 15px" }}>
+                  <div key={item.id} className="library-item stack" style={{ gap: 6, padding: "16px 0" }}>
                     <div className="row" style={{ gap: 8, alignItems: "center" }}>
                       <StatusIcon status={item.status} />
                       <b className="grow">{item.name}</b>
@@ -203,7 +228,7 @@ export function LibrariesPage() {
                         <button
                           className="btn sm primary"
                           type="button"
-                          onClick={() => void start(item)}
+                          onClick={() => setPendingInstall(item)}
                           disabled={running || blocked.length > 0}
                           title={blocked.length ? t("libraries.requires", { names: blocked.map((id) => names[id]?.name ?? id).join(", ") }) : undefined}
                         >
@@ -218,8 +243,18 @@ export function LibrariesPage() {
                 );
               })}
           </div>
-        </section>
+        </Panel>
       ))}
+      </div></div>
+      {pendingInstall && <Confirm
+        title={pendingInstall === "all" ? t("libraries.all.button") : pendingInstall.name}
+        body={pendingInstall === "all"
+          ? t("libraries.all.confirm", { count: catalog.items.filter((item) => item.bulk && item.status !== "ok").length, names: catalog.items.filter((item) => item.bulk && item.status !== "ok").map((item) => item.name).join(", ") })
+          : t("libraries.confirm", { name: pendingInstall.name, size: pendingInstall.size, minutes: pendingInstall.minutes })}
+        confirmLabel={t("libraries.install")}
+        onClose={() => setPendingInstall(null)}
+        onConfirm={() => pendingInstall === "all" ? startAll() : start(pendingInstall)}
+      />}
     </div>
   );
 }

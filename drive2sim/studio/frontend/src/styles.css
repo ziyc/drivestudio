@@ -1,15 +1,6 @@
-/* Studio: công cụ của một nhóm tái dựng cảnh lái xe. Phong cách "minh hoạ hiện đại":
-   - Giao diện sáng là mặc định: trắng thuần, panel phân biệt bằng viền; giao diện tối đen thuần,
-     cùng bộ màu nhấn.
-   - Hai màu nhấn, mỗi màu một việc: xanh ngọc đậm cho hành động và mục đang chọn; vàng vạch đường
-     cho thứ đang chuyển động (stage đang chạy, tiến độ), logo và minh hoạ. Không dùng vàng cho chữ.
-   - Màu trạng thái: xanh lá xong, xanh dương đang chạy, đỏ lỗi, cam cảnh báo.
-   - Dữ liệu số (metric) tô theo bảng màu Turbo, cùng bảng màu hay dùng để tô điểm LiDAR.
-   - Bộ chữ của P-087: Plus Jakarta Sans cho chữ giao diện; IBM Plex Mono cho lớp "kỹ thuật":
-     tiêu đề cột và nhãn trường (chữ hoa nhỏ, giãn chữ), giá trị, ID, mã, thời điểm, log (chữ số
-     đều cột).
-   - Bo góc theo cấp: khung ứng dụng 0, panel 16px, nút và ô nhập 10px, nhãn tròn hẳn.
-   - Minh hoạ phẳng (components/Illustration.tsx) ở Tổng quan, màn chọn nguồn 3D, trạng thái trống. */
+/* Widget Studio: camera, video, biểu đồ, trạng thái, mask và viewer.
+   Token và bố cục workspace theo gallery v2 nằm trong workspace.css (nạp sau file này).
+   Giữ các quy tắc widget kế thừa để không thay đổi phép chiếu và hành vi công cụ. */
 
 :root {
   --bg: #ffffff;
@@ -240,17 +231,17 @@ tr.flash > td { animation: flash-row 2.4s ease-out; }
   border: 1px solid var(--line-strong); background: var(--panel); color: var(--text);
   font-weight: 500; text-decoration: none; font-size: 15.5px;
 }
-.btn:hover:not(:disabled) { border-color: var(--muted); background: var(--raised); }
+.btn:hover:not(:disabled):not([aria-disabled="true"]) { border-color: var(--muted); background: var(--raised); }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
-.btn.primary:hover:not(:disabled) { filter: brightness(1.08); border-color: var(--accent); background: var(--accent); }
+.btn.primary:hover:not(:disabled):not([aria-disabled="true"]) { filter: brightness(1.08); border-color: var(--accent); background: var(--accent); }
 .btn.danger { color: var(--stop); }
 .btn.danger.solid { background: var(--stop); border-color: var(--stop); color: #fff; }
 .btn.ghost { background: transparent; border-color: transparent; color: var(--muted); }
-.btn.ghost:hover:not(:disabled) { background: var(--raised); color: var(--text); border-color: transparent; }
+.btn.ghost:hover:not(:disabled):not([aria-disabled="true"]) { background: var(--raised); color: var(--text); border-color: transparent; }
 .btn.sm { height: 33px; padding: 0 10px; font-size: 14.5px; border-radius: 8px; }
 .btn.icon { width: 41px; padding: 0; }
 .btn.icon.sm { width: 33px; }
-.btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.btn:disabled, .btn[aria-disabled="true"] { opacity: 0.45; cursor: not-allowed; }
 .btn svg { flex: none; }
 
 .field { display: flex; flex-direction: column; gap: 7px; min-width: 0; }
@@ -329,14 +320,33 @@ td .id, td.id { white-space: nowrap; }
 
 /* ------------------------------------------------------------------ thông báo, trạng thái trống */
 
-.alert { display: flex; gap: 12px; align-items: flex-start; border: 1px solid color-mix(in srgb, var(--stop) 45%, var(--line)); background: color-mix(in srgb, var(--stop) 8%, var(--panel)); border-radius: 10px; padding: 12px 15px; }
-.alert svg { color: var(--stop); flex: none; margin-top: 2px; }
-.alert.warn { border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); background: color-mix(in srgb, var(--warn) 8%, var(--panel)); }
-.alert.warn svg { color: var(--warn); }
-.alert.info { border-color: color-mix(in srgb, var(--info) 45%, var(--line)); background: color-mix(in srgb, var(--info) 7%, var(--panel)); }
-.alert.info svg { color: var(--info); }
-.alert .detail { color: var(--muted); font-size: 14.5px; }
-.alert ul { margin: 6px 0 0; padding-left: 23px; }
+.alert {
+  --tone: var(--stop);
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  border: 1px solid color-mix(in srgb, var(--tone) 26%, var(--line));
+  border-left: 3px solid var(--tone);
+  background: color-mix(in srgb, var(--tone) 6%, var(--panel));
+  border-radius: 8px;
+  padding: 11px 14px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text);
+}
+.alert.error { --tone: var(--stop); }
+.alert.warn { --tone: var(--warn); background: color-mix(in srgb, var(--tone) 7%, var(--panel)); }
+.alert.info { --tone: var(--info); }
+.alert.success { --tone: var(--go); }
+.alert-icon { color: var(--tone); flex: none; display: inline-flex; margin-top: 2px; }
+.alert-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.alert-title { font-weight: 600; font-size: 13px; line-height: 1.4; color: var(--text); overflow-wrap: anywhere; }
+.alert-content { color: var(--muted); font-size: 12.5px; line-height: 1.5; overflow-wrap: anywhere; }
+.alert-content:first-child { color: var(--text); font-size: 13px; }
+.alert-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: none; align-self: center; }
+.alert .detail { color: var(--muted); font-size: 12.5px; margin-top: 2px; }
+.alert ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 2px; }
+.alert-title + .alert-content ul { margin-top: 4px; }
 .empty { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 30px 25px; color: var(--muted); }
 .empty .illo { margin-bottom: 4px; }
 .empty h3 { color: var(--text); font-size: 16.5px; }
@@ -498,10 +508,30 @@ pre.log {
 .palette .none { padding: 23px; color: var(--muted); }
 
 .toasts { position: fixed; right: 20px; bottom: 20px; display: flex; flex-direction: column; gap: 10px; z-index: 60; }
-.toast { display: flex; gap: 12px; align-items: flex-start; min-width: 352px; max-width: 528px; background: var(--panel); border: 1px solid var(--line-strong); border-radius: 14px; padding: 12px 15px; box-shadow: var(--shadow); animation: drawer 0.16s ease-out; }
-.toast.ok svg { color: var(--go); }
-.toast.bad svg { color: var(--stop); }
-.toast .detail { color: var(--muted); font-size: 14.5px; overflow-wrap: anywhere; }
+.toast {
+  --tone: var(--info);
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  min-width: 300px;
+  max-width: 440px;
+  background: var(--panel);
+  border: 1px solid color-mix(in srgb, var(--tone) 28%, var(--line-strong));
+  border-left: 3px solid var(--tone);
+  border-radius: 10px;
+  padding: 11px 12px 11px 13px;
+  box-shadow: var(--shadow);
+  animation: drawer 0.16s ease-out;
+}
+.toast.ok { --tone: var(--go); }
+.toast.bad { --tone: var(--stop); }
+.toast.warn { --tone: var(--warn); }
+.toast.info { --tone: var(--info); }
+.toast-icon { color: var(--tone); flex: none; display: inline-flex; margin-top: 1px; }
+.toast-body { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.toast-title { font-size: 13px; font-weight: 600; color: var(--text); line-height: 1.4; }
+.toast .detail { color: var(--muted); font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
+.toast-close { flex: none; width: 24px; height: 24px; min-height: 24px; color: var(--muted); margin: -2px -4px 0 2px; }
 
 /* ------------------------------------------------------------------ viewer 3D */
 
@@ -758,7 +788,7 @@ th button.sorted .sort-icon { color: var(--accent-ink); opacity: 1; }
 
 /* ------------------------------------------------------------------ chữ kỹ thuật (theo P-087) */
 
-/* Tiêu đề cột và nhãn trường: mono, nhỏ, chữ hoa, giãn chữ. */
+/* Kiểu chữ kế thừa; workspace.css đặt lại nhãn theo font hệ thống. */
 th, .facts dt, .stat .label {
   font-family: var(--font-code); font-size: 12px; line-height: 1.35; font-weight: 600;
   letter-spacing: 0.05em; text-transform: uppercase;
@@ -899,3 +929,9 @@ pre.log.live-log { max-height: 330px; min-height: 120px; overflow: auto; margin:
 .drive-view img { display: block; width: 100%; height: auto; background: #000; }
 .drive-empty { aspect-ratio: 16 / 9; display: grid; place-items: center; color: var(--muted); }
 .drive-log { max-height: 220px; overflow: auto; font-size: 12px; white-space: pre-wrap; margin: 8px 0 0; }
+.folder-browser { border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; background: var(--surface-2, var(--bg)); }
+.folder-browser-path { font-size: 12px; padding: 4px 8px; border-radius: 6px; background: var(--surface); border: 1px solid var(--line); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.folder-browser-list { max-height: 210px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); display: flex; flex-direction: column; }
+.folder-browser-item { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border: 0; border-bottom: 1px solid var(--line); background: transparent; color: inherit; text-align: left; cursor: pointer; font: inherit; font-size: 13px; }
+.folder-browser-item:last-child { border-bottom: 0; }
+.folder-browser-item:hover { background: var(--hover); }

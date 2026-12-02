@@ -89,7 +89,8 @@ def relative_to_reference(
     ghi trong kế hoạch Task 7).
 
     Args:
-        cam_to_ego: ``camera_id`` → ma trận camera → ego ``(4, 4)`` (``extrinsics`` của cảnh).
+        cam_to_ego: ``camera_id`` → ma trận camera → ego ``(4, 4)`` theo trục camera OpenCV
+            (``views.rig_cam_to_ego``; với Waymo khác file ``extrinsics`` của cảnh).
         reference: Camera tham chiếu (camera 0 của SLAM).
         camera: Camera đích.
 

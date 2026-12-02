@@ -45,19 +45,24 @@ def list_benchmarks(request: Request) -> dict:
 
 
 @router.get("/{name}")
-def get_benchmark(name: str, request: Request) -> dict:
+def get_benchmark(name: str, request: Request, strict: bool = False) -> dict:
     """Dựng kết quả của một file định nghĩa benchmark.
+
+    Mặc định (``strict=false``) bỏ qua các run chưa có trên máy và ghi cảnh báo vào từng nhóm,
+    study, chunked để Studio vẫn hiển thị phần có dữ liệu thay vì báo lỗi 400. Đặt ``strict=true``
+    để từ chối bằng ``400`` khi thiếu run.
 
     Args:
         name: Tên file không có đuôi ``.yaml``.
         request: Request đang xử lý.
+        strict: ``True`` thì báo ``400`` khi có run tham chiếu không tồn tại trên máy.
 
     Returns:
         ``d2s-benchresult`` dạng JSON (CONTRACTS mục 6.5).
 
     Raises:
-        HTTPException: ``400`` nếu tên có ký tự lạ, file sai schema hoặc một run không hợp lệ;
-            ``404`` nếu không có file.
+        HTTPException: ``400`` nếu tên có ký tự lạ, file sai schema, hoặc ``strict=true`` mà có
+            run không hợp lệ; ``404`` nếu không có file.
     """
     if not NAME_RE.match(name):
         raise HTTPException(status_code=400, detail=f"tên benchmark không hợp lệ: {name!r}")
@@ -66,7 +71,7 @@ def get_benchmark(name: str, request: Request) -> dict:
     if not path.is_file():
         raise HTTPException(status_code=404, detail=f"không có benchmark {name!r}")
     try:
-        result = run_benchmark(workdir, path)
+        result = run_benchmark(workdir, path, allow_missing=not strict)
     except (OSError, ValueError) as error:
         raise HTTPException(status_code=400, detail=str(error)) from None
     return result.model_dump(mode="json")

@@ -101,6 +101,29 @@ def test_beziergs_fastgs_config_file() -> None:
     assert params.config_file.name == "beziergs_fastgs.yaml"
 
 
+@pytest.mark.parametrize(
+    ("renderer", "fastgs", "name", "render_mode"),
+    [
+        ("3dgut", False, "beziergs_ut.yaml", "ut"),
+        ("3dgeer", False, "beziergs_geer.yaml", "geer"),
+        ("3dgeer", True, "beziergs_geer_fastgs.yaml", "geer"),
+    ],
+)
+def test_beziergs_renderer_configs_keep_bezier_nodes(
+    renderer: str, fastgs: bool, name: str, render_mode: str
+) -> None:
+    params = drivestudio.TrainDrivestudioParams(
+        method="beziergs", renderer=renderer, fastgs=fastgs
+    )
+    assert params.config_file.name == name
+    config = load_config(params.config_file)
+    assert config["trainer"]["type"].endswith("BezierTrainer")
+    assert "BezierNodes" in config["model"] and "CamPose" not in config["model"]
+    assert config["trainer"]["render"]["render_mode"] == render_mode
+    assert config["trainer"]["losses"]["bezier_velocity"]["w"] == 1.0
+    assert config["trainer"].get("fastgs", {}).get("enabled", False) is fastgs
+
+
 def test_beziergs_fastgs_config_keeps_bezier_nodes_and_enables_fastgs() -> None:
     config = load_config(paths.CONFIGS_DIR / "methods" / "beziergs_fastgs.yaml")
     assert config["trainer"]["type"].endswith("BezierTrainer")
@@ -257,10 +280,89 @@ def test_build_command_sets_test_only_positions(tmp_path: Path) -> None:
 def test_dataset_config_for() -> None:
     assert dataset_config_for("nuscenes", 3) == "nuscenes/3cams"
     assert dataset_config_for("argoverse2", 7) == "argoverse/7cams"
-    with pytest.raises(ValueError, match="nuscenes/1cams"):
-        dataset_config_for("nuscenes", 2)
+    assert dataset_config_for("nuscenes", 2) == "nuscenes/6cams"
+    assert dataset_config_for("nuscenes", 4) == "nuscenes/6cams"
+    assert dataset_config_for("custom", 7) == "standard"
+    assert dataset_config_for("kitti360", 3) == "standard"
     with pytest.raises(ValueError, match="chưa có loader"):
         dataset_config_for("colmap", 1)
+
+
+def test_custom_and_fallback_camera_counts_set_downscale(tmp_path: Path) -> None:
+    cameras = [
+        {
+            "camera_id": f"cam_{i}",
+            "model": "opencv_pinhole",
+            "resolution": [1920, 1080],
+            "shutter": "GLOBAL",
+        }
+        for i in range(7)
+    ]
+    custom_manifest = Manifest.model_validate(
+        {
+            **MANIFEST,
+            "scene_id": "custom_vinfast_01",
+            "source": {**MANIFEST["source"], "dataset": "custom", "converter": "custom.script"},
+            "cameras": cameras,
+            "timeline": {"reference_sensor": "cam_0", "num_frames": 20},
+        }
+    )
+    custom_split = Split.model_validate(
+        {
+            **SPLIT,
+            "scene_id": "custom_vinfast_01",
+            "frame_range": [0, 19],
+            "cameras": [f"cam_{i}" for i in range(7)],
+            "train": [[0, "cam_0"]],
+            "test": [],
+        }
+    )
+    cmd = build_command(
+        TrainDrivestudioParams(method="omnire"), custom_split, custom_manifest, tmp_path, tmp_path
+    )
+    assert option(cmd, "dataset") == "standard"
+    assert option(cmd, "data.pixel_source.cameras") == "[0,1,2,3,4,5,6]"
+    assert option(cmd, "data.pixel_source.downscale_when_loading") == "[2,2,2,2,2,2,2]"
+
+    nusc_cams = ["CAM_FRONT", "CAM_FRONT_LEFT", "CAM_FRONT_RIGHT", "CAM_BACK"]
+    nusc_4_split = Split.model_validate(
+        {
+            **SPLIT,
+            "cameras": nusc_cams,
+            "train": [[0, "CAM_FRONT"]],
+            "test": [],
+        }
+    )
+    nusc_manifest = Manifest.model_validate(
+        {
+            **MANIFEST,
+            "cameras": [
+                {
+                    "camera_id": cam,
+                    "model": "opencv_pinhole",
+                    "resolution": [1600, 900],
+                    "shutter": "GLOBAL",
+                }
+                for cam in nusc_cams
+            ],
+        }
+    )
+    nusc_cmd = build_command(
+        TrainDrivestudioParams(method="omnire"), nusc_4_split, nusc_manifest, tmp_path, tmp_path
+    )
+    assert option(nusc_cmd, "dataset") == "nuscenes/6cams"
+    assert option(nusc_cmd, "data.pixel_source.downscale_when_loading") == "[3,3,3,3]"
+
+    exact_cmd = build_command(
+        TrainDrivestudioParams(method="omnire"),
+        Split.model_validate(SPLIT),
+        Manifest.model_validate(MANIFEST),
+        tmp_path,
+        tmp_path,
+    )
+    assert not any(
+        part.startswith("data.pixel_source.downscale_when_loading=") for part in exact_cmd
+    )
 
 
 def kitti360_manifest() -> Manifest:
@@ -323,8 +425,7 @@ def test_kitti360_config_resolves(
     assert len(pixel["cameras"]) == len(pixel["downscale_when_loading"]) == len(cameras)
     assert pixel["undistort"] is False
     assert data["lidar_source"]["type"] == "drive2sim.recon.data.loaders.kitti.KITTILiDARSource"
-    with pytest.raises(ValueError, match="kitti360/2cams"):
-        dataset_config_for("kitti360", 3)
+    assert dataset_config_for("kitti360", 3) == "standard"
 
 
 def test_build_command_resumes(tmp_path: Path) -> None:

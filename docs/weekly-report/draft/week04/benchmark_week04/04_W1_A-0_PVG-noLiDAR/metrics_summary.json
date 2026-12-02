@@ -1,0 +1,91 @@
+{
+  "number": "#4",
+  "cell": "A-0",
+  "scene": "Waymo W1 (segment 83, 198 khung, ~575 m)",
+  "method": "PVG, lidar=false",
+  "wave": 3,
+  "gpu_note": "vast.ai RTX 4090, một run mỗi lúc",
+  "run_id": "20261127-215609-pvg-5267",
+  "scene_id": "waymo_segment-11839652018869852123_2565_000_2585_000_with_camera_labels",
+  "split_id": "every8_5cams",
+  "approach": "pvg",
+  "options": {
+    "renderer": "3dgs",
+    "campose": true,
+    "fastergs": false
+  },
+  "lidar": false,
+  "overall": {
+    "psnr": 25.022802066802978,
+    "ssim": 0.7671681066354116,
+    "lpips": 0.40233467606206735,
+    "vehicle_psnr": 18.102518259092818,
+    "dynamic_psnr": 18.102518259092818,
+    "occupied_psnr": 24.713039747873943
+  },
+  "per_camera": {
+    "FRONT": {
+      "psnr": 26.206520716349285,
+      "ssim": 0.8579661200443903,
+      "lpips": 0.30065067298710346
+    },
+    "FRONT_LEFT": {
+      "psnr": 24.592714230219524,
+      "ssim": 0.8282625948389372,
+      "lpips": 0.3421340050796668
+    },
+    "FRONT_RIGHT": {
+      "psnr": 25.789306322733562,
+      "ssim": 0.7169012775023779,
+      "lpips": 0.46849798783659935
+    },
+    "SIDE_LEFT": {
+      "psnr": 24.855702718098957,
+      "ssim": 0.7920681263009707,
+      "lpips": 0.44709449137250584
+    },
+    "SIDE_RIGHT": {
+      "psnr": 23.669766346613567,
+      "ssim": 0.6406424144903818,
+      "lpips": 0.4532962230344613
+    }
+  },
+  "shifted_R2": null,
+  "depth_R4": {
+    "abs_rel": 18.124334826850465,
+    "rmse": 243.01142333387398,
+    "delta_1_25": 0.000875528921363553
+  },
+  "coverage": null,
+  "ply_R3": {
+    "ply_psnr": 22.471666089693706,
+    "native_psnr": 25.22327404022217,
+    "export_gap_db": 2.751607950528463,
+    "ply_gaussians": 1304730,
+    "ply_size_mb": 308.58
+  },
+  "ate_rmse_m": null,
+  "num_gaussians": 1952244,
+  "train_time_s": 1620.036,
+  "peak_vram_mb": 5573,
+  "render_fps": 94.47110626715912,
+  "render_resolution": "960x443",
+  "gpu": "NVIDIA GeForce RTX 4090",
+  "protocol": "0.6",
+  "benchmark": {
+    "rank": 1,
+    "tied_with_best": true,
+    "avg_error": 0.08484,
+    "distance_m": 537.4619936839244,
+    "bad_segments": {
+      "pinhole": []
+    },
+    "group_winner": true,
+    "decided_by": "avg",
+    "export_static": false
+  },
+  "render_files": [
+    "gt_render_error.jpg",
+    "compare_gt_vs_render.mp4"
+  ]
+}

@@ -522,12 +522,52 @@ def test_nurec_context_command_does_not_use_test_only_camera(
     monkeypatch.setattr(train_nurec, "run_logged", stop_after_command)
     ctx = SimpleNamespace(
         output_dir=tmp_path,
-        split=SimpleNamespace(test_only_cameras=["image_03"]),
+        scene=SimpleNamespace(root=tmp_path),
+        split=SimpleNamespace(test_only_cameras=["image_03"], train=[(0, "image_00")]),
         progress=lambda *args: None,
         should_stop=lambda: False,
     )
+    (tmp_path / "frame_ids.txt").write_text("0\n")
     with pytest.raises(RuntimeError, match="captured command"):
         train_nurec.TrainNurecStage().run(ctx, {"clip": source}, train_nurec.TrainNurecParams())
+    assert json.loads((tmp_path / train_nurec.CONTEXT_FRAMES_FILE).read_text()) == {"front": [0]}
+
+
+def test_nurec_context_timestamps_use_train_pairs_and_original_clip_origin() -> None:
+    allowed = train_nurec.context_frame_timestamps(
+        [100, 105, 110, 115],
+        [90, 95, 100, 105, 110, 115, 120],
+        [(0, "image_00"), (3, "image_00"), (5, "image_00"), (4, "image_02")],
+        {"image_00": "front", "image_02": "left"},
+    )
+    assert allowed == {"front": [500000, 1500000], "left": [1000000]}
+    with pytest.raises(ValueError, match="không có ảnh train"):
+        train_nurec.context_frame_timestamps([100], [100], [], {"image_00": "front"})
+
+
+def test_nurec_sampler_never_uses_held_out_nearest_frame() -> None:
+    np = pytest.importorskip("numpy")
+    from drive2sim.external.nurec.tools.nurec_predict import restrict_context_sampler
+
+    class Sampler:
+        def sample_frame_batch(
+            self,
+            sample: int,
+            timestamps: dict[str, np.ndarray],
+            intervals: list,
+            rng: object = None,
+        ) -> dict[str, list[int]]:
+            return {
+                camera: [int(np.abs(times - 100).argmin())] for camera, times in timestamps.items()
+            }
+
+    restrict_context_sampler(Sampler, {"front": [0, 200], "left": [100]})
+    timestamps = {"front": np.array([0, 100, 200]), "left": np.array([0, 100, 200])}
+    selected = Sampler().sample_frame_batch(0, timestamps, [])
+    assert selected == {"front": [0], "left": [1]}
+    assert timestamps["front"].tolist() == [0, 100, 200]
+    with pytest.raises(ValueError, match="không có ảnh train"):
+        Sampler().sample_frame_batch(0, {"unknown": np.array([100])}, [])
 
 
 def test_refinement_uses_train_pairs_with_dense_held_out_camera(

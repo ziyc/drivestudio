@@ -415,7 +415,12 @@ def wait_dataset_ready(
 
 
 def build_notebook(
-    bundles: dict[str, dict], commit: str, repo_url: str, branch: str, xsim: bool = False
+    bundles: dict[str, dict],
+    commit: str,
+    repo_url: str,
+    branch: str,
+    xsim: bool = False,
+    pytest: bool = False,
 ) -> str:
     """Điền template notebook.
 
@@ -425,6 +430,8 @@ def build_notebook(
         repo_url: Repo để clone.
         branch: Branch để clone.
         xsim: Có cài thêm môi trường XSIM (``envs/install_xsim.sh``) không.
+        pytest: Sau run có chạy toàn bộ pytest bằng môi trường GPU (như ``make test-gpu``) không;
+            log ghi vào ``d2s/pytest_gpu.log`` của từng run.
 
     Returns:
         Nội dung file ``.ipynb``.
@@ -436,6 +443,7 @@ def build_notebook(
         "branch": branch,
         "bundles_json": json.dumps(bundles),
         "xsim": "1" if xsim else "0",
+        "pytest": "1" if pytest else "0",
     }
     notebook = json.loads(TEMPLATE.read_text("utf-8"))
     for cell in notebook["cells"]:
@@ -597,6 +605,7 @@ def push_runs(
     branch: str = DEFAULT_BRANCH,
     accelerator: str = DEFAULT_ACCELERATOR,
     rerun: Sequence[str] = (),
+    pytest: bool = False,
 ) -> list[KaggleState]:
     """Đẩy một run, hoặc hai run chung một notebook, lên Kaggle và cho chạy.
 
@@ -614,6 +623,8 @@ def push_runs(
         accelerator: ``machine_shape`` của notebook, ví dụ ``NvidiaTeslaT4``, ``NvidiaL4``.
         rerun: Stage chạy lại dù lần trước đã xong, ví dụ ``eval.standard`` để đo lại bằng
             code mới mà không train lại.
+        pytest: Sau run, chạy toàn bộ pytest trong cùng phiên GPU (như ``make test-gpu``); log ở
+            ``d2s/pytest_gpu.log`` của từng run, tải bằng ``d2s kaggle pull --light``.
 
     Returns:
         Trạng thái đã ghi vào ``d2s/kaggle.json`` của từng run, cùng thứ tự ``run_ids``.
@@ -661,7 +672,12 @@ def push_runs(
     with tempfile.TemporaryDirectory(dir=_staging(workdir)) as folder:
         folder_path = Path(folder)
         notebook = build_notebook(
-            {p.run_id: p.bundle for p in prepared}, commit, repo_url, branch, xsim=needs_xsim
+            {p.run_id: p.bundle for p in prepared},
+            commit,
+            repo_url,
+            branch,
+            xsim=needs_xsim,
+            pytest=pytest,
         )
         (folder_path / "run.ipynb").write_text(notebook, "utf-8")
         metadata = {

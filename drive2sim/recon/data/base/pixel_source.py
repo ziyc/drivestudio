@@ -1,3 +1,12 @@
+"""Nạp dữ liệu ảnh của camera và tạo các tensor đưa vào trainer DriveStudio.
+
+``CameraData`` nạp ảnh, calib và mask, rồi trả dữ liệu từng khung qua ``get_image``.
+``ScenePixelSource`` quản lý nhiều camera, thời gian và thông tin vật thể trong một cảnh.
+Các loader trong ``recon/data/loaders`` kế thừa hai lớp này khi dựng ``DrivingDataset``.
+Mask nhị phân được giữ bằng boolean trong RAM/VRAM và đổi về float32 khi lấy từng ảnh,
+để giảm bộ nhớ mà giữ nguyên đầu vào loss và render. Xem ARCHITECTURE mục 2.9.
+"""
+
 from drive2sim.paths import EGO_MASKS_DIR
 from typing import Dict, Tuple, List, Callable
 from omegaconf import OmegaConf
@@ -268,8 +277,24 @@ class CameraData(object):
                     self.distortions[ix].numpy(),
                 )
             images.append(rgb)
-        # normalize the images to [0, 1]
-        self.images = images = torch.from_numpy(np.stack(images, axis=0)) / 255
+        # Lưu uint8 (1 byte/kênh) thay vì float32 (4 byte/kênh): tiết kiệm 75% RAM ảnh (~7,42 GiB
+        # cho 6 camera x 200 khung 960x768) và đổi sang float32 [0, 1] theo từng khung ở
+        # image_float() với giá trị giống hệt.
+        self.images = torch.from_numpy(np.stack(images, axis=0)).to(torch.uint8)
+
+    def image_float(self, frame_idx: int) -> Tensor:
+        """Lấy ảnh RGB của một khung ở dạng float32 trong đoạn [0, 1].
+
+        Args:
+            frame_idx: Chỉ số khung trong đoạn dữ liệu đã nạp.
+
+        Returns:
+            Tensor ``(H, W, 3)`` kiểu ``float32`` trên thiết bị hiện tại của ``self.images``.
+        """
+        frame = self.images[frame_idx]
+        if frame.dtype == torch.uint8:
+            return frame.float() / 255.0
+        return frame
     
     def load_egocar_mask(self):
         """Nạp mask hiệu lực của cảnh để loại thân xe khỏi loss và chấm điểm.
@@ -299,7 +324,13 @@ class CameraData(object):
         else:
             self.egocar_mask = None
         
-    def load_dynamic_masks(self):
+    def load_dynamic_masks(self) -> None:
+        """Nạp mask vật động, người và xe dưới dạng boolean cho toàn bộ khung.
+
+        Phép resize, khử méo và lấy vùng có giá trị dương giữ nguyên như trước.
+        Chỉ đổi kiểu lưu trong bộ nhớ; ``get_image`` trả mask float32 cho trainer.
+        Ba tensor được ghi vào ``dynamic_masks``, ``human_masks`` và ``vehicle_masks``.
+        """
         dynamic_masks = []
         for ix, fname in tqdm(
             enumerate(self.dynamic_mask_filepaths),
@@ -321,7 +352,7 @@ class CameraData(object):
                     self.distortions[ix].numpy(),
                 )
             dynamic_masks.append(np.array(dyn_mask) > 0)
-        self.dynamic_masks = torch.from_numpy(np.stack(dynamic_masks, axis=0)).float()
+        self.dynamic_masks = torch.from_numpy(np.stack(dynamic_masks, axis=0))
         
         human_masks = []
         for ix, fname in tqdm(
@@ -344,7 +375,7 @@ class CameraData(object):
                     self.distortions[ix].numpy(),
                 )
             human_masks.append(np.array(human_mask) > 0)
-        self.human_masks = torch.from_numpy(np.stack(human_masks, axis=0)).float()
+        self.human_masks = torch.from_numpy(np.stack(human_masks, axis=0))
         
         vehicle_masks = []
         for ix, fname in tqdm(
@@ -367,9 +398,14 @@ class CameraData(object):
                     self.distortions[ix].numpy(),
                 )
             vehicle_masks.append(np.array(vehicle_mask) > 0)
-        self.vehicle_masks = torch.from_numpy(np.stack(vehicle_masks, axis=0)).float()
+        self.vehicle_masks = torch.from_numpy(np.stack(vehicle_masks, axis=0))
         
-    def load_sky_masks(self):
+    def load_sky_masks(self) -> None:
+        """Nạp mask bầu trời nhị phân và giữ một byte cho mỗi pixel.
+
+        Mask được resize bằng nearest, khử méo nếu cần rồi ghi vào ``sky_masks``.
+        ``get_image`` đổi riêng khung được lấy về float32 trước khi resize hoặc trả ra.
+        """
         sky_masks = []
         for ix, fname in tqdm(
             enumerate(self.sky_mask_filepaths),
@@ -391,7 +427,7 @@ class CameraData(object):
                     self.distortions[ix].numpy(),
                 )
             sky_masks.append(np.array(sky_mask) > 0)
-        self.sky_masks = torch.from_numpy(np.stack(sky_masks, axis=0)).float()
+        self.sky_masks = torch.from_numpy(np.stack(sky_masks, axis=0))
         
     def load_depth(
         self,
@@ -494,13 +530,20 @@ class CameraData(object):
         if self.image_error_maps is not None:
             self.image_error_maps = self.image_error_maps.to(device)
     
-    def get_image(self, frame_idx: int) -> Dict[str, Tensor]:
-        """
-        Get the rays for rendering the given frame index.
+    def get_image(self, frame_idx: int) -> tuple[dict[str, Tensor], dict[str, object]]:
+        """Lấy ảnh, mask và tia camera cho một khung ở độ phân giải đang chọn.
+
+        Mask boolean trong bộ nhớ được đổi về float32 riêng cho khung này trước
+        khi nội suy, để loss và renderer nhận đúng dạng dữ liệu như loader cũ.
+
         Args:
-            frame_idx: the frame index.
+            frame_idx: Chỉ số khung tính từ đầu đoạn dữ liệu đã nạp.
+
         Returns:
-            a dict containing the rays for rendering the given frame index.
+            Cặp ``(image_infos, cam_infos)`` chứa ảnh, mask float32, tia và calib.
+
+        Raises:
+            IndexError: Nếu chỉ số khung nằm ngoài đoạn dữ liệu đã nạp.
         """
         rgb, sky_mask = None, None
         dynamic_mask, human_mask, vehicle_mask = None, None, None
@@ -508,7 +551,7 @@ class CameraData(object):
         egocar_mask = None
         
         if self.images is not None:
-            rgb = self.images[frame_idx]
+            rgb = self.image_float(frame_idx)
             if self.downscale_factor != 1.0:
                 rgb = (
                     torch.nn.functional.interpolate(
@@ -550,7 +593,7 @@ class CameraData(object):
                     .squeeze(0)
                 )
         if self.sky_masks is not None:
-            sky_mask = self.sky_masks[frame_idx]
+            sky_mask = self.sky_masks[frame_idx].float()
             if self.downscale_factor != 1.0:
                 sky_mask = (
                     torch.nn.functional.interpolate(
@@ -562,7 +605,7 @@ class CameraData(object):
                     .squeeze(0)
                 )
         if self.dynamic_masks is not None:
-            dynamic_mask = self.dynamic_masks[frame_idx]
+            dynamic_mask = self.dynamic_masks[frame_idx].float()
             if self.downscale_factor != 1.0:
                 dynamic_mask = (
                     torch.nn.functional.interpolate(
@@ -574,7 +617,7 @@ class CameraData(object):
                     .squeeze(0)
                 )
         if self.human_masks is not None:
-            human_mask = self.human_masks[frame_idx]
+            human_mask = self.human_masks[frame_idx].float()
             if self.downscale_factor != 1.0:
                 human_mask = (
                     torch.nn.functional.interpolate(
@@ -586,7 +629,7 @@ class CameraData(object):
                     .squeeze(0)
                 )
         if self.vehicle_masks is not None:
-            vehicle_mask = self.vehicle_masks[frame_idx]
+            vehicle_mask = self.vehicle_masks[frame_idx].float()
             if self.downscale_factor != 1.0:
                 vehicle_mask = (
                     torch.nn.functional.interpolate(

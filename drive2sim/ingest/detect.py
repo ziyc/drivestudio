@@ -30,14 +30,20 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
-from drive2sim.ingest import kitti360, phenikaa
+from drive2sim.ingest import custom, kitti360, phenikaa
 from drive2sim.ingest.drivestudio import SOURCES
 from drive2sim.ingest.images import IMAGE_SUFFIXES, read_image_size
+from drive2sim.ingest.probe import probe_folder
 from drive2sim.paths import SCENE_LISTS_DIR
 
 # Nguồn mà scene ingest chạy được: mọi dataset có script tiền xử lý của DriveStudio, cộng các
-# nguồn có converter tự viết trong drive2sim/ingest/ (KITTI-360).
-INGEST_SUPPORTED: frozenset[str] = frozenset(SOURCES) | {kitti360.DATASET, phenikaa.DATASET}
+# nguồn có converter tự viết trong drive2sim/ingest/ (KITTI-360, PHENIKAA, COLMAP, custom).
+INGEST_SUPPORTED: frozenset[str] = frozenset(SOURCES) | {
+    kitti360.DATASET,
+    phenikaa.DATASET,
+    custom.DATASET,
+    custom.COLMAP_DATASET,
+}
 _MAX_DEPTH = 3
 _MAX_INVENTORY = 20
 _MAX_SEARCH_DIRS = 200  # số thư mục con tối đa được xem khi tìm dataset nằm sâu hơn
@@ -91,6 +97,7 @@ class SourceReport:
     candidates: list[dict[str, str]] = field(default_factory=list)
     calib: Optional[Path] = None
     suggested_args: list[str] = field(default_factory=list)
+    probe: Optional[dict[str, object]] = None
 
     @property
     def ingest_supported(self) -> bool:
@@ -113,6 +120,7 @@ class SourceReport:
             "missing_sweeps": self.missing_sweeps,
             "candidates": self.candidates,
             "suggested_args": self.suggested_args,
+            "probe": self.probe,
         }
 
 
@@ -384,9 +392,17 @@ def _detect_physicalai(root: Path, report: SourceReport) -> bool:
 
 
 def _detect_colmap(root: Path, report: SourceReport) -> bool:
-    """Nhận ra COLMAP (chưa có ingest): có ``sparse/0/cameras.bin`` hoặc ``cameras.txt``."""
+    """Nhận ra COLMAP: có ``sparse/0/cameras.bin`` hoặc ``cameras.txt``."""
     if any((root / "sparse" / "0" / name).is_file() for name in ("cameras.bin", "cameras.txt")):
-        report.dataset = "colmap"
+        report.dataset = custom.COLMAP_DATASET
+        report.versions[""] = [root.name]
+        probed = probe_folder(root)
+        report.probe = probed.to_dict()
+        report.cameras = list(probed.cameras)
+        report.has_lidar = False
+        report.has_cuboids = False
+        report.notes.extend(probed.notes)
+        report.errors.extend(probed.errors)
         return True
     return False
 
@@ -612,17 +628,39 @@ def inspect_source(path: Path, calib: Optional[Path] = None) -> SourceReport:
             )
         return report
     report.inventory = _inventory(root)
-    report.notes.append(
-        "không nhận ra dataset nào đã biết; cần viết converter mới, bắt đầu từ converter gần "
-        "nhất về hình dạng dữ liệu (ARCHITECTURE mục 4.2). Một cảnh dựng được cần ít nhất: ảnh "
-        "từng khung của mỗi camera, thông số trong và vị trí gắn của camera (calib), pose xe theo "
-        "khung; LiDAR và box 3D tuỳ phương pháp"
-    )
+    probed = probe_folder(root)
+    report.probe = probed.to_dict()
+    if probed.status in ("ready", "needs_confirmation"):
+        report.dataset = custom.DATASET
+        report.versions[""] = [root.name]
+        report.cameras = list(probed.cameras)
+        report.has_lidar = probed.has_lidar
+        report.has_cuboids = probed.has_cuboids
+        report.notes.extend(probed.notes)
+        report.errors.extend(probed.errors)
+        flag_map = {
+            "extrinsics_direction": "--extrinsics-dir",
+            "coordinate_convention": "--convention",
+            "camera_model": "--camera-model",
+        }
+        for amb in probed.ambiguities:
+            flag = flag_map.get(amb.field)
+            if flag:
+                report.suggested_args.extend([flag, amb.suggested])
+        return report
+
+    if probed.missing:
+        report.notes.append(
+            "chưa đủ dữ liệu để tự convert sang cảnh chuẩn; còn thiếu: "
+            + ", ".join(probed.missing)
+        )
+    report.notes.extend(probed.notes)
+    report.errors.extend(probed.errors)
     if unused:
         report.notes.append("tool không đọc trực tiếp: " + "; ".join(unused))
     if any(item.startswith("video") for item in unused):
         report.notes.append(
             "chỉ có video: tách thành ảnh từng khung trước (ví dụ ffmpeg); không có calib, pose "
-            "thì phải ước lượng bằng COLMAP, tool chưa có converter cho COLMAP"
+            "thì ước lượng bằng COLMAP rồi ingest trực tiếp thư mục COLMAP"
         )
     return report

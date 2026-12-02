@@ -140,7 +140,14 @@ export function RunArtifacts({ runId, onReexport }: { runId: string; onReexport?
         <InfoTip>{t("artifacts.layout")}</InfoTip>
         {actions(root.run_dir, root.run_dir_abs, root.run_dir)}
       </div>
-      <FileList title={t("artifacts.tool_files")} files={root.files} base={base} actions={actions} />
+      {root.files.length > 0 && (
+        <section className="artifact-stage">
+          <header className="row wrap" style={{ gap: 8 }}>
+            <b>{t("artifacts.tool_files")}</b>
+          </header>
+          <FileList files={root.files} base={base} actions={actions} />
+        </section>
+      )}
       {root.stages.map((stage) => (
         <section key={stage.stage_id} className="artifact-stage">
           <header className="row wrap" style={{ gap: 8 }}>

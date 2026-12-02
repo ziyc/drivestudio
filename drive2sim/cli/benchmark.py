@@ -10,6 +10,7 @@ from pathlib import Path
 
 from drive2sim.cli.output import UsageError, emit, format_table, info
 from drive2sim.core import files
+from drive2sim.core.schema import BenchmarkChunkedGroup
 from drive2sim.engine.benchmark import run_benchmark
 from drive2sim.engine.workdir import Workdir
 
@@ -27,8 +28,17 @@ def register(
     parser = subparsers.add_parser(
         "benchmark", parents=[common], help="bảng benchmark theo file định nghĩa"
     )
-    parser.add_argument("definition", type=Path, help="file benchmarks/<tên>.yaml")
+    parser.add_argument(
+        "definition",
+        type=Path,
+        help="file benchmarks/<tên>.yaml, tên benchmark, hoặc 'list' để liệt kê",
+    )
     parser.add_argument("--out", type=Path, help="ghi kết quả (d2s-benchresult) ra file JSON")
+    parser.add_argument(
+        "--allow-missing",
+        action="store_true",
+        help="bỏ qua run chưa có trên máy và ghi cảnh báo thay vì báo lỗi",
+    )
     parser.set_defaults(handler=benchmark)
 
 
@@ -37,11 +47,85 @@ def _value(value: object, digits: int = 2) -> str:
     return "–" if value is None else f"{value:.{digits}f}"
 
 
+def _chunked_block(item: BenchmarkChunkedGroup) -> str:
+    """Khối chữ của một lần dựng chia chunk: số gộp, từng chunk và từng chỗ nối."""
+    lines = [
+        f"track {item.bench_track}, chia chunk: {item.label} ({item.scene_id}, "
+        f"{len(item.chunks)} chunk, {', '.join(item.approach_ids)})",
+        f"gộp: PSNR {_value(item.psnr)}, SSIM {_value(item.ssim, 3)}, LPIPS "
+        f"{_value(item.lpips, 3)}, Avg {_value(item.avg_error, 4)}, R2 cc "
+        f"{_value(item.shift_psnr_cc)}, quãng đường {_value(item.distance_m, 0)} m, train "
+        f"{_value(item.train_time_s / 60 if item.train_time_s is not None else None, 1)} phút "
+        f"({_value(item.train_s_per_100m, 0)} s/100 m), .ply {_value(item.ply_mb_per_100m, 1)} "
+        "MB/100 m",
+        format_table(
+            ["chunk", "run_id", "khung", "PSNR", "phút", "VRAM"],
+            [
+                [
+                    c.split_id,
+                    c.run_id,
+                    f"{c.frame_range[0]}–{c.frame_range[1]}",
+                    _value(c.psnr),
+                    _value(c.train_time_s / 60 if c.train_time_s is not None else None, 1),
+                    c.peak_vram_mb or "–",
+                ]
+                for c in item.chunks
+            ],
+        ),
+        format_table(
+            ["nối", "đoạn chồng", "m", "PSNR quanh", "kém trung vị", "chồng: trước / sau"],
+            [
+                [
+                    f"{s.index}|{s.index + 1}",
+                    f"{s.overlap[0]}–{s.overlap[1]}" if s.overlap else "hở",
+                    _value(s.at_m, 0),
+                    f"{_value(s.psnr_near)} ({s.num_frames} khung)",
+                    _value(s.drop_db),
+                    f"{_value(s.overlap_psnr_before)} / {_value(s.overlap_psnr_after)} "
+                    f"({s.overlap_frames})",
+                ]
+                for s in item.seams
+            ],
+        ),
+    ]
+    segments = sum(len(v) for v in item.bad_segments.values())
+    lines.append(f"đoạn xấu: {segments if item.frames_measured else '–'}")
+    lines.extend(f"cảnh báo: {w}" for w in item.warnings)
+    return "\n".join(lines)
+
+
+def _list_benchmarks(args: argparse.Namespace, workdir: Workdir) -> int:
+    """Liệt kê các file định nghĩa ``benchmarks/*.yaml`` trong thư mục làm việc."""
+    directory = workdir.benchmarks_dir
+    paths = sorted(directory.glob("*.yaml")) if directory.is_dir() else []
+    items = [{"name": p.stem, "path": workdir.relative(p)} for p in paths]
+    rows = [[item["name"], item["path"]] for item in items]
+    text = (
+        format_table(["tên", "file"], rows)
+        if rows
+        else f"chưa có file benchmark nào trong {workdir.relative(directory)}"
+    )
+    emit(args, items, text)
+    return 0
+
+
+def _resolve_definition(workdir: Workdir, target: Path) -> Path:
+    """Đổi tên benchmark ngắn (``week04``) thành ``benchmarks/week04.yaml`` nếu file có sẵn."""
+    if target.is_file():
+        return target
+    candidate = workdir.benchmarks_dir / (
+        target.name if target.suffix == ".yaml" else f"{target.name}.yaml"
+    )
+    if target.parent == Path(".") and candidate.is_file():
+        return candidate
+    return target
+
+
 def benchmark(args: argparse.Namespace) -> int:
-    """In bảng benchmark của từng nhóm run.
+    """In bảng benchmark từng nhóm run, hoặc liệt kê file khi ``definition`` là ``list``.
 
     Args:
-        args: Tham số dòng lệnh: ``definition``, ``out``.
+        args: Tham số dòng lệnh: ``definition``, ``out``, ``allow_missing``.
 
     Returns:
         Mã thoát ``0``.
@@ -49,8 +133,14 @@ def benchmark(args: argparse.Namespace) -> int:
     Raises:
         UsageError: Nếu file định nghĩa sai hoặc một run không hợp lệ.
     """
+    workdir = Workdir.from_env(args.workdir)
+    if args.definition == Path("list") and not args.definition.is_file():
+        return _list_benchmarks(args, workdir)
+    definition = _resolve_definition(workdir, args.definition)
     try:
-        result = run_benchmark(Workdir.from_env(args.workdir), args.definition)
+        result = run_benchmark(
+            workdir, definition, allow_missing=getattr(args, "allow_missing", False)
+        )
     except (OSError, ValueError) as error:
         raise UsageError(str(error)) from error
     if args.out:
@@ -122,5 +212,6 @@ def benchmark(args: argparse.Namespace) -> int:
         ]
         lines.extend(f"cảnh báo: {w}" for w in study.warnings)
         blocks.append("\n".join(lines))
+    blocks.extend(_chunked_block(item) for item in result.chunked)
     emit(args, result.model_dump(mode="json"), "\n\n".join(blocks))
     return 0

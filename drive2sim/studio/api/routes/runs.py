@@ -29,8 +29,9 @@ File này chứa:
 
 import re
 import time
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import Literal, Optional
+from typing import Literal, Optional, Union
 
 from fastapi import APIRouter, Header, HTTPException, Request
 from fastapi.responses import FileResponse, StreamingResponse
@@ -127,14 +128,48 @@ def _load(request: Request, run_id: str) -> tuple[Path, RunRecord]:
     return run_dir, files.load(run_dir / D2S_DIR / RUN_FILE, RunRecord)
 
 
+def _parse_utc(value: Union[str, datetime, None]) -> Optional[datetime]:
+    """Đọc mốc thời gian ISO 8601 UTC (nhận cả ``datetime`` của Pydantic và chuỗi đuôi ``Z``)."""
+    if not value:
+        return None
+    if isinstance(value, datetime):
+        parsed = value
+    else:
+        try:
+            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+    return parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=timezone.utc)
+
+
+def _has_current_attempt_result(record: RunRecord, pushed_utc: str) -> bool:
+    """``run.json`` trên máy đã có kết quả của lần đẩy ``pushed_utc`` chưa.
+
+    ``d2s kaggle pull --light`` ghép ``run.json`` (trạng thái ``failed``/``cancelled`` kèm
+    ``started_utc`` của stage chạy trên Kaggle) nhưng cố ý không ghi ``pulled_utc`` để vẫn tải đủ
+    output sau. Notebook Kaggle kết thúc ``complete`` kể cả khi run lỗi, nên kiểm tra dấu thời
+    gian stage tránh ghi đè run đã lỗi trên máy thành "xong trên Kaggle, chưa tải về".
+    """
+    pushed = _parse_utc(pushed_utc)
+    if pushed is None:
+        return False
+    return any(
+        started is not None and started >= pushed
+        for stage in record.stages
+        for started in (_parse_utc(stage.started_utc),)
+    )
+
+
 def _remote(workdir: Workdir, record: RunRecord) -> Optional[dict]:
     """Trạng thái phía Kaggle của run chưa tải kết quả lần đẩy mới nhất; ``None`` với run khác.
 
     Run Kaggle giữ trạng thái cũ trên máy tới khi tải về: ``pending`` với lần đẩy đầu, hoặc
     ``failed`` của lần trước khi đã đẩy lại để chạy tiếp. Studio dựa vào đây để hiện run chưa
     đẩy, đang chạy hay đã xong trên Kaggle (cùng điều kiện với ``kaggle_watch.watched_runs``).
-    ``status`` là trạng thái notebook lần hỏi gần nhất (``None`` nếu chưa hỏi được, ví dụ run
-    đẩy bằng tài khoản Kaggle khác).
+    Nếu ``run.json`` đã phản ánh kết quả ``failed``/``cancelled`` của chính lần đẩy mới nhất (sau
+    ``d2s kaggle pull --light``), trả ``None`` để giữ đúng trạng thái lỗi thay vì báo "xong trên
+    Kaggle, chưa tải về". ``status`` là trạng thái notebook lần hỏi gần nhất (``None`` nếu chưa
+    hỏi được, ví dụ run đẩy bằng tài khoản Kaggle khác).
     """
     if record.executor != "kaggle" or record.status == "succeeded":
         return None
@@ -150,6 +185,10 @@ def _remote(workdir: Workdir, record: RunRecord) -> Optional[dict]:
         )
     if state.pulled_utc and state.pulled_utc >= state.pushed_utc:
         return None  # đã tải kết quả lần đẩy mới nhất: trạng thái trên máy là đúng
+    if record.status in ("failed", "cancelled") and _has_current_attempt_result(
+        record, state.pushed_utc
+    ):
+        return None  # đã tải bản nhẹ (--light) của lần đẩy mới nhất và biết run lỗi/huỷ
     return {"pushed": True, "status": state.remote_status, "checked_utc": state.checked_utc}
 
 
@@ -207,11 +246,57 @@ def start_run(body: CreateRunBody, request: Request) -> dict:
     return files.load(run_dir / D2S_DIR / RUN_FILE, RunRecord).model_dump(mode="json")
 
 
+def _run_assets(workdir: Workdir, record: RunRecord) -> dict[str, bool]:
+    """Các file xem 3D và mô phỏng hiện có trên máy của một run (chỉ kiểm tra tồn tại file).
+
+    Dùng cho màn chọn run của trang Xem 3D và Mô phỏng (``GET /api/runs?include_assets=1``) để gắn
+    nhãn ``Preview``, ``PLY``, ``Video``, ``Checkpoint`` và lọc run lái thử được mà không nạp JSON
+    lớn hay gọi GPU.
+    """
+    run_dir = workdir.run_dir(record.scene_id, record.approach.approach_id, record.run_id)
+    stages_dir = run_dir / D2S_DIR / "stages"
+    preview_dir = stages_dir / "export.preview"
+    has_preview = (preview_dir / "preview.json").is_file() and (preview_dir / "done").is_file()
+    has_ply = (stages_dir / "export.ply_world" / "scene.ply").is_file() or (
+        stages_dir / "export.nurec_ply" / "scene.ply"
+    ).is_file()
+    has_video = stages_dir.is_dir() and next(stages_dir.rglob("*.mp4"), None) is not None
+    has_checkpoint = (
+        stages_dir.is_dir()
+        and next(stages_dir.glob("train.*/checkpoint_final.pth"), None) is not None
+    )
+    has_nurec_ply = any(
+        (stages_dir / stage / "merged.ply").is_file()
+        for stage in ("train.nurec_refine", "train.nurec")
+    )
+    drivable = record.status == "succeeded" and (
+        (record.approach.approach_id == "nurec" and has_nurec_ply)
+        or (record.level in ("L2", "L3", "L4") and has_checkpoint)
+    )
+    return {
+        "preview": has_preview,
+        "ply": has_ply,
+        "video": has_video,
+        "checkpoint": has_checkpoint,
+        "drivable": drivable,
+    }
+
+
 @router.get("/api/runs")
 def get_runs(
-    request: Request, scene_id: Optional[str] = None, status: Optional[str] = None
+    request: Request,
+    scene_id: Optional[str] = None,
+    status: Optional[str] = None,
+    include_assets: bool = False,
 ) -> dict:
     """Liệt kê run, mới nhất trước; lọc theo ``scene_id`` và ``status``.
+
+    Args:
+        request: Request đang xử lý.
+        scene_id: Chỉ lấy run của cảnh này.
+        status: Chỉ lấy run có trạng thái này.
+        include_assets: ``True`` thì gắn thêm trường ``assets`` (``preview``, ``ply``, ``video``,
+            ``checkpoint``, ``drivable``) cho từng run.
 
     Returns:
         ``{"items": [run.json cộng "remote", "train_params", ...], "total": n}``; ``remote`` theo
@@ -224,6 +309,7 @@ def get_runs(
             **r.model_dump(mode="json"),
             "remote": _remote(workdir, r),
             "train_params": train_params(r),
+            **({"assets": _run_assets(workdir, r)} if include_assets else {}),
         }
         for r in records
         if status in (None, r.status)
@@ -297,7 +383,11 @@ def delete_run(run_id: str, request: Request) -> dict:
     run_dir = state.workdir.find_run(run_id)
     _claim(request, run_dir, run_id)
     try:
-        return {"removed": housekeeping.delete_run(state.workdir, run_id)}
+        removed = housekeeping.delete_run(state.workdir, run_id)
+        from drive2sim.studio.api.routes.cache import invalidate_cache_listing
+
+        invalidate_cache_listing(state.workdir.root)
+        return {"removed": removed}
     finally:
         state.queue.release(run_dir)
 

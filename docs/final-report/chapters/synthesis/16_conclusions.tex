@@ -2,16 +2,29 @@
 
 \section{Kết quả cuối cùng}
 
-Hướng làm: đối chiếu kết quả với yêu cầu ở chương 1.
+Đến ngày 30/11/2026, nhóm có tool drive2sim chạy được nhiều phương pháp, lưu kết quả
+thí nghiệm và dựng ảnh từ camera mới. Các thực nghiệm giúp chọn cấu hình tham chiếu
+cho camera thường và mắt cá trong điều kiện đã thử. Luồng NuRec trong CARLA chứng minh
+được khả năng nối neural renderer với mô phỏng ở mức bản thử.
 
 \section{Đã và chưa kiểm chứng}
 
-Hướng làm: nêu rõ phần đã thiết kế, đã triển khai và đã kiểm chứng.
+Đã kiểm luồng tái dựng, đánh giá và xem kết quả trên dataset có sẵn calibration và pose.
+Đã kiểm renderer camera mới và sửa một sai khác màu bằng checkpoint thật. Chưa có
+bằng chứng cho việc xử lý hoàn chỉnh video tùy ý thiếu pose, mạng đường thật đầy đủ
+hoặc hệ thống lái tự động vòng kín.
 
 \section{Technical limitations}
 
-Hướng làm: ghi lại các giới hạn đã gặp, kèm bằng chứng.
+Các phép so còn ít lần lặp; một số cấu hình khác đầu vào hoặc ngân sách nên chưa tách
+được nguyên nhân. Cảnh dài còn mất xe đỗ và chưa ghép liên tục các đoạn. NuRec cần
+chạy lại sau khi loại ảnh test khỏi context; XSIM cần GPU đủ VRAM để hoàn tất.
+PLY nền tĩnh không chứa đầy đủ trời, vật động và chỉnh màu của mô hình nên cần đánh giá
+đúng theo phạm vi xuất, không dùng thay cho toàn bộ scene graph.
 
 \section{Hướng phát triển}
 
-Hướng làm: ghi các phần còn lại của M3--M5 và điều kiện để tiếp tục.
+Ưu tiên cuối kỳ là hoàn thiện công việc tồn đọng của bốn tuần, ổn định tool và hoàn chỉnh
+báo cáo theo bằng chứng. Các lượt GPU tiếp theo tập trung vào đối chứng còn thiếu,
+NuRec, XSIM và cảnh dài. Phần mô phỏng cần nối vật động vào renderer CARLA và đo vòng
+kín trước khi mở rộng phạm vi sử dụng.

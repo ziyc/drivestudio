@@ -46,7 +46,9 @@ thẳng, vẫn thấy LiDAR); hai lỗi này chỉ thấy khi xem ảnh chồng.
 """
 
 import json
+import math
 import re
+from collections.abc import Sequence
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
@@ -57,6 +59,21 @@ from drive2sim.ingest.images import read_image_size
 from drive2sim.ingest.manifest import frame_indices, outdated_message, outdated_output_version
 
 _SHOWN_FRAMES = 10
+_SAMPLE_LIMIT = 200
+_SE3_TOL = 5e-2
+_POSE_JUMP_MIN_M = 5.0
+_POSE_JUMP_RATIO = 5.0
+_POSE_JUMP_DEG = 45.0
+_TIMESTAMP_JITTER_RATIO = 3.0
+_FTHETA_REQUIRED_KEYS = (
+    "resolution",
+    "principal_point",
+    "reference_poly",
+    "pixeldist_to_angle_poly",
+    "angle_to_pixeldist_poly",
+    "max_angle",
+    "linear_cde",
+)
 
 
 def _check(
@@ -97,8 +114,203 @@ def _frames_in(directory: Path, pattern: str) -> set[int]:
     return frames
 
 
+def _sample_indices(items: Sequence[int], limit: int = _SAMPLE_LIMIT) -> list[int]:
+    """Lấy mẫu đều tối đa ``limit`` chỉ số (luôn gồm đầu và cuối) để kiểm tra nhanh."""
+    if len(items) <= limit:
+        return list(items)
+    step = (len(items) - 1) / (limit - 1)
+    chosen = sorted({items[round(i * step)] for i in range(limit)})
+    return chosen
+
+
+def _parse_floats(path: Path) -> Optional[list[float]]:
+    """Đọc mọi số thực hữu hạn từ một file văn bản; trả ``None`` nếu lỗi hoặc có NaN/Inf."""
+    try:
+        tokens = path.read_text(encoding="utf-8").split()
+    except OSError:
+        return None
+    if not tokens:
+        return None
+    values: list[float] = []
+    for token in tokens:
+        try:
+            num = float(token)
+        except ValueError:
+            return None
+        if not math.isfinite(num):
+            return None
+        values.append(num)
+    return values
+
+
+def _is_se3_matrix(values: Sequence[float], tol: float = _SE3_TOL) -> bool:
+    """Kiểm tra 12 số (3×4) hoặc 16 số (4×4) có lập thành phép biến đổi cứng SE(3) hợp lệ không."""
+    if len(values) not in (12, 16):
+        return False
+    rows = [values[i * 4 : i * 4 + 4] for i in range(3)]
+    if len(values) == 16:
+        last = values[12:16]
+        expected = (0.0, 0.0, 0.0, 1.0)
+        if any(abs(a - b) > tol for a, b in zip(last, expected)):
+            return False
+    r = [row[:3] for row in rows]
+    for i in range(3):
+        for j in range(3):
+            dot = sum(r[k][i] * r[k][j] for k in range(3))
+            target = 1.0 if i == j else 0.0
+            if abs(dot - target) > tol:
+                return False
+    det = (
+        r[0][0] * (r[1][1] * r[2][2] - r[1][2] * r[2][1])
+        - r[0][1] * (r[1][0] * r[2][2] - r[1][2] * r[2][0])
+        + r[0][2] * (r[1][0] * r[2][1] - r[1][1] * r[2][0])
+    )
+    return abs(det - 1.0) <= tol
+
+
+def _validate_intrinsics_file(path: Path, model: str, camera_id: str) -> Optional[Check]:
+    """Kiểm tra nội dung file ``intrinsics/<idx>.txt``: đủ số phần tử, hữu hạn, ``fx, fy > 0``."""
+    values = _parse_floats(path)
+    if values is None:
+        return _check(
+            "calib.intrinsics_invalid",
+            "error",
+            f"intrinsics/{path.name} của {camera_id} không đọc được hoặc có NaN/Inf",
+            camera_id,
+        )
+    if model == "opencv_fisheye" and len(values) != 8:
+        return _check(
+            "calib.intrinsics_invalid",
+            "error",
+            f"intrinsics/{path.name} của {camera_id} (opencv_fisheye) cần 8 số, có {len(values)}",
+            camera_id,
+        )
+    if len(values) < 4:
+        return _check(
+            "calib.intrinsics_invalid",
+            "error",
+            f"intrinsics/{path.name} của {camera_id} có quá ít giá trị ({len(values)})",
+            camera_id,
+        )
+    if values[0] <= 0 or values[1] <= 0:
+        return _check(
+            "calib.intrinsics_invalid",
+            "error",
+            f"intrinsics/{path.name} của {camera_id} có tiêu cự không dương "
+            f"(fx={values[0]}, fy={values[1]})",
+            camera_id,
+        )
+    return None
+
+
+def _validate_ftheta_payload(payload: object) -> Optional[str]:
+    """Kiểm tra trường và kiểu giá trị số của file F-theta JSON; trả lý do lỗi nếu sai."""
+    if not isinstance(payload, dict):
+        return "không phải đối tượng JSON"
+    missing_keys = [key for key in _FTHETA_REQUIRED_KEYS if key not in payload]
+    if missing_keys:
+        return f"thiếu trường F-theta: {', '.join(missing_keys)}"
+    try:
+        max_angle = float(payload["max_angle"])
+        if not math.isfinite(max_angle) or max_angle <= 0:
+            return "max_angle phải là số dương hữu hạn"
+        for key in ("resolution", "principal_point", "linear_cde"):
+            arr = payload[key]
+            if not isinstance(arr, list) or not all(
+                isinstance(v, (int, float)) and math.isfinite(float(v)) for v in arr
+            ):
+                return f"trường {key} chứa giá trị không hợp lệ"
+        for key in ("pixeldist_to_angle_poly", "angle_to_pixeldist_poly"):
+            arr = payload[key]
+            if (
+                not isinstance(arr, list)
+                or not arr
+                or not all(isinstance(v, (int, float)) and math.isfinite(float(v)) for v in arr)
+            ):
+                return f"đa thức {key} rỗng hoặc chứa giá trị không hợp lệ"
+    except (TypeError, ValueError):
+        return "giá trị số trong file F-theta không hợp lệ"
+    return None
+
+
+def _pose_checks(scene_dir: Path, frames: range, uses_static_extrinsics: bool) -> list[Check]:
+    """Kiểm tra ``ego_pose/``: đủ khung, SE(3) hợp lệ và bước nhảy pose bất thường."""
+    pose_dir = scene_dir / "ego_pose"
+    if not pose_dir.is_dir():
+        if uses_static_extrinsics:
+            return [
+                _check(
+                    "pose.missing",
+                    "error",
+                    "thiếu thư mục ego_pose/ (bắt buộc khi extrinsics cố định theo camera)",
+                )
+            ]
+        return []
+    present = sorted(_frames_in(pose_dir, "*.txt"))
+    missing = _missing(frames, set(present))
+    checks: list[Check] = []
+    if missing:
+        checks.append(_check("pose.missing", "error", "thiếu pose xe", missing=missing))
+    invalid_frames: list[int] = []
+    poses: list[tuple[int, list[float]]] = []
+    for frame in present:
+        values = _parse_floats(pose_dir / f"{frame:03d}.txt")
+        if values is None or not _is_se3_matrix(values):
+            invalid_frames.append(frame)
+        else:
+            poses.append((frame, values))
+    if invalid_frames:
+        checks.append(
+            _check(
+                "pose.invalid",
+                "error",
+                "ego_pose không phải ma trận SE(3) hợp lệ hoặc có NaN/Inf",
+                missing=invalid_frames,
+            )
+        )
+    if len(poses) >= 3:
+        steps: list[tuple[int, float, float]] = []
+        for idx in range(1, len(poses)):
+            _, prev = poses[idx - 1]
+            frame, curr = poses[idx]
+            dx = curr[3] - prev[3]
+            dy = curr[7] - prev[7]
+            dz = curr[11] - prev[11]
+            dist = math.sqrt(dx * dx + dy * dy + dz * dz)
+            trace = sum(prev[r * 4 + c] * curr[r * 4 + c] for r in range(3) for c in range(3))
+            cos_theta = max(-1.0, min(1.0, (trace - 1.0) * 0.5))
+            deg = math.degrees(math.acos(cos_theta))
+            steps.append((frame, dist, deg))
+        dists = sorted(s[1] for s in steps)
+        median_dist = dists[len(dists) // 2]
+        jump_limit = max(_POSE_JUMP_MIN_M, _POSE_JUMP_RATIO * median_dist)
+        jumped = [frame for frame, dist, deg in steps if dist > jump_limit or deg > _POSE_JUMP_DEG]
+        if jumped:
+            max_dist = max(s[1] for s in steps)
+            max_deg = max(s[2] for s in steps)
+            checks.append(
+                Check(
+                    check_id="quality.pose_jump",
+                    severity="warning",
+                    message=(
+                        f"quỹ đạo ego_pose nhảy bất thường tại {len(jumped)} khung "
+                        f"(tối đa {max_dist:.1f} m, {max_deg:.1f}° giữa hai khung liên tiếp): "
+                        "kiểm tra lỗi GNSS/SLAM hoặc sai thứ tự khung"
+                    ),
+                    frame_index=jumped[0],
+                    details={
+                        "count": len(jumped),
+                        "frames": jumped[:_SHOWN_FRAMES],
+                        "max_step_m": round(max_dist, 3),
+                        "max_step_deg": round(max_deg, 2),
+                    },
+                )
+            )
+    return checks
+
+
 def validate_scene(scene_dir: Path, manifest: Manifest) -> ValidationReport:
-    """Kiểm tra cấu trúc của một thư mục cảnh so với manifest.
+    """Kiểm tra cấu trúc và tính hợp lệ nội dung của một thư mục cảnh so với manifest.
 
     Args:
         scene_dir: Thư mục cảnh ``data/<scene_id>/``.
@@ -118,44 +330,112 @@ def validate_scene(scene_dir: Path, manifest: Manifest) -> ValidationReport:
         )
     checks: list[Check] = []
     frames = range(manifest.timeline.num_frames)
+    uses_static_extrinsics = False
     for index, camera in enumerate(manifest.cameras):
         camera_id = camera.camera_id
-        missing = _missing(frames, set(frame_indices(scene_dir, index)))
+        present_frames = frame_indices(scene_dir, index)
+        missing = _missing(frames, set(present_frames))
         if missing:
             checks.append(
                 _check("images.missing", "error", f"thiếu ảnh của {camera_id}", camera_id, missing)
             )
-        first = sorted((scene_dir / "images").glob(f"{frames.start:03d}_{index}.*"))
-        size = read_image_size(first[0]) if first else None
-        if first and size is None:
+        unreadable_frames: list[int] = []
+        mismatched_size: Optional[tuple[int, int]] = None
+        mismatched_frames: list[int] = []
+        for frame in _sample_indices(present_frames):
+            found = sorted((scene_dir / "images").glob(f"{frame:03d}_{index}.*"))
+            if not found:
+                continue
+            size = read_image_size(found[0])
+            if size is None:
+                unreadable_frames.append(frame)
+            elif list(size) != list(camera.resolution):
+                if mismatched_size is None:
+                    mismatched_size = size
+                mismatched_frames.append(frame)
+        if unreadable_frames:
             checks.append(
                 _check(
-                    "images.unreadable", "error", f"không đọc được ảnh của {camera_id}", camera_id
+                    "images.unreadable",
+                    "error",
+                    f"không đọc được ảnh của {camera_id}",
+                    camera_id,
+                    unreadable_frames
+                    if len(unreadable_frames) > 1 or unreadable_frames[0]
+                    else None,
                 )
             )
-        elif size is not None and list(size) != list(camera.resolution):
+        if mismatched_frames and mismatched_size is not None:
+            width, height = mismatched_size
             checks.append(
                 _check(
                     "images.resolution",
                     "warning",
-                    f"ảnh của {camera_id} có kích thước {size[0]}x{size[1]}, manifest ghi "
-                    f"{camera.resolution[0]}x{camera.resolution[1]}",
+                    f"ảnh của {camera_id} có kích thước {width}x{height}, "
+                    f"manifest ghi {camera.resolution[0]}x{camera.resolution[1]}",
                     camera_id,
+                    mismatched_frames
+                    if len(mismatched_frames) > 1 or mismatched_frames[0]
+                    else None,
                 )
             )
-        if not (scene_dir / "intrinsics" / f"{index}.txt").is_file():
-            checks.append(
-                _check(
-                    "calib.intrinsics_missing",
-                    "error",
-                    f"thiếu intrinsics của {camera_id}",
-                    camera_id,
+        if camera.model == "ftheta":
+            ftheta_path = scene_dir / "intrinsics" / f"{index}.json"
+            if not ftheta_path.is_file():
+                checks.append(
+                    _check(
+                        "calib.intrinsics_missing",
+                        "error",
+                        f"thiếu intrinsics/{index}.json (F-theta) của {camera_id}",
+                        camera_id,
+                    )
                 )
-            )
-        static = (scene_dir / "extrinsics" / f"{index}.txt").is_file()
-        if not static:
-            per_frame = _frames_in(scene_dir / "extrinsics", f"*_{index}.txt")
-            missing = _missing(frames, per_frame)
+            else:
+                try:
+                    payload = json.loads(ftheta_path.read_text(encoding="utf-8"))
+                    reason = _validate_ftheta_payload(payload)
+                except (OSError, ValueError):
+                    reason = "không đọc được JSON"
+                if reason is not None:
+                    checks.append(
+                        _check(
+                            "calib.intrinsics_missing",
+                            "error",
+                            f"intrinsics/{index}.json của {camera_id}: {reason}",
+                            camera_id,
+                        )
+                    )
+        else:
+            intr_path = scene_dir / "intrinsics" / f"{index}.txt"
+            if not intr_path.is_file():
+                checks.append(
+                    _check(
+                        "calib.intrinsics_missing",
+                        "error",
+                        f"thiếu intrinsics của {camera_id}",
+                        camera_id,
+                    )
+                )
+            else:
+                invalid_intr = _validate_intrinsics_file(intr_path, camera.model, camera_id)
+                if invalid_intr is not None:
+                    checks.append(invalid_intr)
+        static_path = scene_dir / "extrinsics" / f"{index}.txt"
+        if static_path.is_file():
+            uses_static_extrinsics = True
+            ext_values = _parse_floats(static_path)
+            if ext_values is None or not _is_se3_matrix(ext_values):
+                checks.append(
+                    _check(
+                        "calib.extrinsics_invalid",
+                        "error",
+                        f"extrinsics/{index}.txt của {camera_id} không phải ma trận SE(3) hợp lệ",
+                        camera_id,
+                    )
+                )
+        else:
+            per_frame = sorted(_frames_in(scene_dir / "extrinsics", f"*_{index}.txt"))
+            missing = _missing(frames, set(per_frame))
             if missing:
                 checks.append(
                     _check(
@@ -166,14 +446,56 @@ def validate_scene(scene_dir: Path, manifest: Manifest) -> ValidationReport:
                         missing,
                     )
                 )
-    if (scene_dir / "ego_pose").is_dir():
-        missing = _missing(frames, _frames_in(scene_dir / "ego_pose", "*.txt"))
-        if missing:
-            checks.append(_check("pose.missing", "error", "thiếu pose xe", missing=missing))
+            bad_ext = [
+                frame
+                for frame in _sample_indices(per_frame)
+                if not _is_se3_matrix(
+                    _parse_floats(scene_dir / "extrinsics" / f"{frame:03d}_{index}.txt") or ()
+                )
+            ]
+            if bad_ext:
+                checks.append(
+                    _check(
+                        "calib.extrinsics_invalid",
+                        "error",
+                        f"extrinsics theo khung của {camera_id} không phải ma trận SE(3) hợp lệ",
+                        camera_id,
+                        bad_ext,
+                    )
+                )
+    checks.extend(_pose_checks(scene_dir, frames, uses_static_extrinsics))
     if manifest.available.lidar:
-        missing = _missing(frames, _frames_in(scene_dir / "lidar", "*.bin"))
+        lidar_present = sorted(_frames_in(scene_dir / "lidar", "*.bin"))
+        missing = _missing(frames, set(lidar_present))
         if missing:
             checks.append(_check("lidar.missing", "warning", "thiếu LiDAR", missing=missing))
+        sampled_lidar = _sample_indices(lidar_present)
+        bad_lidar = [
+            frame
+            for frame in sampled_lidar
+            if (scene_dir / "lidar" / f"{frame:03d}.bin").stat().st_size % 16 != 0
+        ]
+        if bad_lidar:
+            checks.append(
+                _check(
+                    "lidar.invalid",
+                    "error",
+                    "file LiDAR .bin có kích thước không chia hết cho 16 byte (4 float32)",
+                    missing=bad_lidar,
+                )
+            )
+        elif sampled_lidar and all(
+            (scene_dir / "lidar" / f"{frame:03d}.bin").stat().st_size == 0
+            for frame in sampled_lidar
+        ):
+            checks.append(
+                _check(
+                    "lidar.invalid",
+                    "error",
+                    "các file LiDAR .bin đều rỗng (0 điểm)",
+                    missing=sampled_lidar,
+                )
+            )
     for path in sorted((scene_dir / "instances").glob("*.json")):
         try:
             json.loads(path.read_text(encoding="utf-8"))
@@ -195,6 +517,7 @@ def validate_scene(scene_dir: Path, manifest: Manifest) -> ValidationReport:
     checks.extend(ingest_checks(scene_dir))
     checks.extend(ego_mask_checks(scene_dir, manifest))
     checks.extend(projection_checks(scene_dir, manifest))
+    checks.extend(rig_checks(scene_dir))
     return ValidationReport(
         schema_version=SCHEMA_VERSIONS["report"],
         scene_id=manifest.scene_id,
@@ -294,7 +617,40 @@ def timestamps_checks(scene_dir: Path, manifest: Manifest) -> list[Check]:
             )
         ]
     invalid = check_timestamps_file(path, manifest.timeline.num_frames)
-    return [invalid] if invalid is not None else []
+    if invalid is not None:
+        return [invalid]
+    values = [
+        int(line.strip()) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()
+    ]
+    if len(values) >= 4:
+        dts = [values[i] - values[i - 1] for i in range(1, len(values))]
+        sorted_dts = sorted(dts)
+        median_dt = sorted_dts[len(sorted_dts) // 2]
+        if median_dt > 0:
+            jitter = [
+                i + 1 for i, dt in enumerate(dts) if dt > _TIMESTAMP_JITTER_RATIO * median_dt
+            ]
+            if jitter:
+                return [
+                    Check(
+                        check_id="quality.timestamp_jitter",
+                        severity="warning",
+                        message=(
+                            f"mốc thời gian có {len(jitter)} khoảng hở lớn hơn "
+                            f"{_TIMESTAMP_JITTER_RATIO:.0f}× trung vị "
+                            f"(trung vị {median_dt / 1000:.1f} ms, lớn nhất "
+                            f"{max(dts) / 1000:.1f} ms): có thể bị rơi khung"
+                        ),
+                        frame_index=jitter[0],
+                        details={
+                            "count": len(jitter),
+                            "frames": jitter[:_SHOWN_FRAMES],
+                            "median_dt_us": median_dt,
+                            "max_dt_us": max(dts),
+                        },
+                    )
+                ]
+    return []
 
 
 def ingest_checks(scene_dir: Path) -> list[Check]:
@@ -432,11 +788,29 @@ def projection_checks(scene_dir: Path, manifest: Manifest) -> list[Check]:
                 details={"median_depth_m": median},
             )
             checks.append(check)
+    checks.append(
+        _check(
+            "projection.done",
+            "info",
+            f"đã chiếu LiDAR lên {len(frames)} khung của {len(cameras)} camera; lệch nhỏ vài "
+            "pixel không đo tự động, xem ảnh chồng LiDAR ở trang cảnh",
+        )
+    )
+    return checks
+
+
+def rig_checks(scene_dir: Path) -> list[Check]:
+    """Kiểm tra góc nghiêng camera từ ``reports/rig.json`` cho cả cảnh có và không có LiDAR.
+
+    Camera lái xe thường nghiêng dưới 20 độ; nghiêng quá ``MAX_CAMERA_TILT_DEG`` là dấu hiệu
+    extrinsics xoay sai trục hoặc lộn ngược.
+    """
     try:
         rig = json.loads((scene_dir / "reports" / "rig.json").read_text("utf-8"))
         rig_cameras = list(rig["cameras"])
     except (OSError, ValueError, KeyError, TypeError):
-        rig_cameras = []
+        return []
+    checks: list[Check] = []
     for camera in rig_cameras:
         tilt = camera.get("tilt_deg")
         if tilt is not None and tilt > MAX_CAMERA_TILT_DEG:
@@ -446,17 +820,9 @@ def projection_checks(scene_dir: Path, manifest: Manifest) -> list[Check]:
                     severity="warning",
                     message=f"{camera.get('camera_id')} nghiêng {tilt:.0f} độ so với các camera "
                     f"khác (camera trên xe thường dưới {MAX_CAMERA_TILT_DEG:.0f} độ): có thể "
-                    "extrinsics xoay sai; xem ảnh chồng LiDAR ở trang cảnh",
+                    "extrinsics xoay sai; xem sơ đồ camera ở trang cảnh",
                     camera_id=camera.get("camera_id"),
                     details={"tilt_deg": tilt},
                 )
             )
-    checks.append(
-        _check(
-            "projection.done",
-            "info",
-            f"đã chiếu LiDAR lên {len(frames)} khung của {len(cameras)} camera; lệch nhỏ vài "
-            "pixel không đo tự động, xem ảnh chồng LiDAR ở trang cảnh",
-        )
-    )
     return checks

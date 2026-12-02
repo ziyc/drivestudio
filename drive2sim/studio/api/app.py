@@ -224,6 +224,8 @@ def create_app(
     kaggle_watch_s: Optional[float] = None,
     colab_watch_s: Optional[float] = None,
     extra_hosts: Iterable[str] = (),
+    viewer_host: str = "127.0.0.1",
+    viewer_port: Optional[int] = None,
 ) -> FastAPI:
     """Dựng ứng dụng Studio.
 
@@ -236,6 +238,10 @@ def create_app(
         colab_watch_s: Như ``kaggle_watch_s`` cho các run trên Colab (``ColabWatcher``).
         extra_hosts: Tên máy được phép thêm vào ``LOCAL_HOSTS`` trong ``Host`` và ``Origin``
             (``d2s studio --host``).
+        viewer_host: Địa chỉ mà viewer GPU (viser) lắng nghe; mặc định ``127.0.0.1``, khớp với
+            ``--host`` khi chạy trên mạng riêng.
+        viewer_port: Cổng cố định cho viewer GPU (viser) để tiện chuyển tiếp cổng qua SSH;
+            ``None`` thì tự chọn cổng trống.
 
     Returns:
         Ứng dụng FastAPI.
@@ -293,7 +299,7 @@ def create_app(
     app.state.studio = StudioState(
         workdir, broker, RunQueue(workdir, broker, registry), registry, BackgroundJobs(workdir)
     )
-    gpu_viewers = GpuViewers(workdir)
+    gpu_viewers = GpuViewers(workdir, host=viewer_host, viewer_port=viewer_port)
     # Viewer chạy trong nhóm tiến trình riêng nên không chết theo Studio: Ctrl+C lần hai (bỏ qua
     # bước dọn dẹp của lifespan) vẫn phải tắt nó, nếu không nó giữ VRAM và cổng.
     atexit.register(gpu_viewers.stop)

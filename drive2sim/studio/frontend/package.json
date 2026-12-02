@@ -7,11 +7,11 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "types": "node scripts/gen-types.mjs"
+    "types": "node scripts/gen-types.mjs",
+    "test": "node --test ../../../tests/drive2sim/studio/test_ui_workspace.mjs ../../../tests/drive2sim/studio/test_rendered_trajectory.mjs"
   },
   "dependencies": {
     "@fontsource/ibm-plex-mono": "5.3.0",
-    "@fontsource/plus-jakarta-sans": "5.3.0",
     "@sparkjsdev/spark": "2.4.0",
     "lucide-react": "1.65.0",
     "react": "19.3.1",

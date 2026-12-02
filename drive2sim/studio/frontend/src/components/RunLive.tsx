@@ -1,13 +1,12 @@
 // Tab "Kết quả" của trang run khi run đang chạy: tiến trình (từng stage, thời gian, log cuối, tải
 // GPU, cảnh báo khi stage có vẻ treo) và bảng cấu hình của run (approach, tham số từng stage, máy).
-import { AlertTriangle, Check, CircleDashed, Cpu, Database, FileText, Loader2, Settings2, X } from "lucide-react";
+import { Check, CircleDashed, Cpu, Database, FileText, Loader2, Settings2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { seg, useApi } from "../api/client";
 import type { Approach, RunDetail } from "../api/types";
 import { useI18n } from "../i18n";
 import { clock } from "./JobProgress";
-import { MachineInfo, machineText } from "./RunInfo";
-import { ago, duration } from "./ui";
+import { ago, duration, Note } from "./ui";
 
 interface LiveGpu {
   index: number;
@@ -107,15 +106,13 @@ export function RunProgress({
   return (
     <div className="stack">
       {stalled && (
-        <div className="alert" role="alert">
-          <AlertTriangle size={18} />
-          <div>
-            <strong>{t("run.live.stalled_title", { stage: state!.stage_id! })}</strong>
-            <div className="detail">
-              {t(endsInError ? "run.live.stalled_error" : "run.live.stalled_idle", { time: duration(idle) })}
-            </div>
-          </div>
-        </div>
+        <Note
+          kind={endsInError ? "error" : "warn"}
+          role="alert"
+          title={t("run.live.stalled_title", { stage: state!.stage_id! })}
+        >
+          {t(endsInError ? "run.live.stalled_error" : "run.live.stalled_idle", { time: duration(idle) })}
+        </Note>
       )}
 
       <section className="panel live-panel">
@@ -130,7 +127,7 @@ export function RunProgress({
         <div className="progress lg" aria-label={t("run.live.title")}>
           <i style={{ width: `${Math.round(overall * 100)}%` }} />
         </div>
-        <ol className="live-stages">
+        <details className="live-stage-details"><summary>{t("workspace.progress.details")}</summary><ol className="live-stages">
           {stages.map((s, index) => {
             const isRunning = s.status === "running";
             const elapsed = isRunning ? since(s.started_utc) : null;
@@ -184,7 +181,7 @@ export function RunProgress({
               </li>
             );
           })}
-        </ol>
+        </ol></details>
       </section>
 
       <div className="grid-2 live-grid">
@@ -265,58 +262,18 @@ function Entry({ approach, name, value }: { approach?: Approach; name: string; v
   );
 }
 
-/** Bảng cấu hình của run: thông tin chung, cấu hình approach, tham số từng stage, máy chạy. */
+/** Tham số chi tiết từng stage (thu gọn để không lặp lại thông tin chung đã có ở cột phải). */
 export function RunConfig({ data, stages, approach }: { data: RunDetail; stages: LiveStage[]; approach?: Approach }) {
-  const { t, locale } = useI18n();
-  const options = (data.approach.options ?? {}) as Record<string, unknown>;
+  const { t } = useI18n();
   const lidar = data.lidar_usage ?? [];
+  if (!stages.length) return null;
   return (
-    <section className="panel live-panel">
-      <div className="live-head">
-        <h3 className="row" style={{ gap: 8 }}>
-          <Settings2 size={17} />
-          {t("run.config.title")}
-        </h3>
-      </div>
-      <div className="cfg-grid">
-        <div className="cfg-card">
-          <h4>{t("run.config.run")}</h4>
-          <dl className="kv">
-            <dt>{t("run.facts.scene")}</dt>
-            <dd>{data.scene_id}</dd>
-            <dt>{t("run.facts.split")}</dt>
-            <dd>{data.split_id}</dd>
-            <dt>{t("run.facts.approach")}</dt>
-            <dd>{`${data.approach.approach_id} ${data.approach.version}${data.approach.quick ? ` · ${t("run.quick")}` : ""}`}</dd>
-            <dt>{t("run.config.level")}</dt>
-            <dd>{data.level}</dd>
-            <dt>{t("run.config.executor")}</dt>
-            <dd>{data.executor}</dd>
-            <dt>{t("run.config.created")}</dt>
-            <dd>{ago(data.created_utc ?? null, locale)}</dd>
-          </dl>
-        </div>
-        <div className="cfg-card">
-          <h4>{t("run.facts.options")}</h4>
-          {Object.keys(options).length === 0 ? (
-            <p className="muted small">{t("run.config.defaults")}</p>
-          ) : (
-            <dl className="kv">
-              {Object.entries(options).map(([name, value]) => (
-                <Entry key={name} approach={approach} name={name} value={value} />
-              ))}
-            </dl>
-          )}
-        </div>
-        <div className="cfg-card">
-          <h4>{t("run.facts.machine")}</h4>
-          <p className="small" style={{ margin: "0 0 8px" }}>{machineText(data.env, t("run.facts.no_gpu"))}</p>
-          {data.env && (data.env.machines ?? []).length > 0 && (
-            <div className="small muted machine-box">
-              <MachineInfo env={data.env} />
-            </div>
-          )}
-        </div>
+    <details className="run-stage-config">
+      <summary className="row" style={{ gap: 8 }}>
+        <Settings2 size={16} />
+        <span>{t("run.config.stages_title", { count: stages.length })}</span>
+      </summary>
+      <div className="cfg-grid" style={{ marginTop: 12 }}>
         {stages.map((s) => {
           const params = Object.entries(s.params ?? {});
           return (
@@ -339,6 +296,6 @@ export function RunConfig({ data, stages, approach }: { data: RunDetail; stages:
           );
         })}
       </div>
-    </section>
+    </details>
   );
 }

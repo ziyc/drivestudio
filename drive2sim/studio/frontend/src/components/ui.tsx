@@ -97,35 +97,80 @@ export function Empty({ title, children, action }: { title: ReactNode; children?
   );
 }
 
-/** Hộp lỗi API. Ở tiếng Anh, tiêu đề dịch theo error.code; thông báo gốc tiếng Việt vẫn hiện. */
-export function ErrorBox({ error }: { error: ApiError | null | undefined }) {
-  const { t, locale } = useI18n();
-  if (!error) return null;
-  const reasons = (error.details?.reasons as { message: string }[] | undefined) ?? [];
+export type NoticeKind = "info" | "warn" | "error" | "success";
+
+/** Khung thông báo / cảnh báo chuẩn trên toàn Studio: phân biệt rõ 4 mức độ (info, warn, error, success). */
+export function Note({
+  kind = "info",
+  title,
+  actions,
+  className,
+  role,
+  children,
+}: {
+  kind?: NoticeKind;
+  title?: ReactNode;
+  actions?: ReactNode;
+  className?: string;
+  role?: "alert" | "status";
+  children?: ReactNode;
+}) {
+  const icon =
+    kind === "error" ? (
+      <XCircle size={17} />
+    ) : kind === "warn" ? (
+      <AlertTriangle size={17} />
+    ) : kind === "success" ? (
+      <CheckCircle2 size={17} />
+    ) : (
+      <Info size={17} />
+    );
   return (
-    <div className="alert" role="alert">
-      <XCircle size={20} />
-      <div>
-        <strong>{locale === "en" ? t(`errors.${error.code}`) : error.message}</strong>
-        {locale === "en" && <div className="detail">{error.message}</div>}
-        {reasons.length > 0 && (
-          <ul>
-            {reasons.map((reason) => (
-              <li key={reason.message}>{reason.message}</li>
-            ))}
-          </ul>
-        )}
+    <div className={`alert ${kind}${className ? ` ${className}` : ""}`} role={role ?? (kind === "error" ? "alert" : "status")}>
+      <span className="alert-icon" aria-hidden="true">
+        {icon}
+      </span>
+      <div className="alert-body">
+        {title && <div className="alert-title">{title}</div>}
+        {children != null && <div className="alert-content">{children}</div>}
       </div>
+      {actions && <div className="alert-actions">{actions}</div>}
     </div>
   );
 }
 
-export function Note({ kind = "info", children }: { kind?: "info" | "warn"; children: ReactNode }) {
+/** Hộp lỗi API. Ở tiếng Anh, tiêu đề dịch theo error.code; thông báo gốc tiếng Việt vẫn hiện. */
+export function ErrorBox({ error, onRetry }: { error: ApiError | null | undefined; onRetry?: () => void }) {
+  const { t, locale } = useI18n();
+  if (!error) return null;
+  const reasons = (error.details?.reasons as { message: string }[] | undefined) ?? [];
+  const hasBody = locale === "en" || reasons.length > 0;
   return (
-    <div className={`alert ${kind}`}>
-      {kind === "warn" ? <AlertTriangle size={20} /> : <Info size={20} />}
-      <div>{children}</div>
-    </div>
+    <Note
+      kind="error"
+      role="alert"
+      title={locale === "en" ? t(`errors.${error.code}`) : error.message}
+      actions={
+        onRetry ? (
+          <button type="button" className="btn sm" onClick={onRetry}>
+            {t("workspace.retry")}
+          </button>
+        ) : undefined
+      }
+    >
+      {hasBody ? (
+        <>
+          {locale === "en" && <div className="detail">{error.message}</div>}
+          {reasons.length > 0 && (
+            <ul>
+              {reasons.map((reason) => (
+                <li key={reason.message}>{reason.message}</li>
+              ))}
+            </ul>
+          )}
+        </>
+      ) : null}
+    </Note>
   );
 }
 
@@ -139,11 +184,22 @@ export function Tabs<T extends string>({
   items: { value: T; label: ReactNode; badge?: ReactNode }[];
 }) {
   return (
-    <div className="tabs" role="tablist">
+    <div className="tabs" role="tablist" onKeyDown={(event) => {
+      if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+      event.preventDefault();
+      const current = items.findIndex((item) => item.value === value);
+      const index = event.key === "Home" ? 0 : event.key === "End" ? items.length - 1
+        : (current + (event.key === "ArrowRight" ? 1 : -1) + items.length) % items.length;
+      if (!items[index]) return;
+      onChange(items[index].value);
+      event.currentTarget.querySelectorAll<HTMLButtonElement>("[role=tab]")[index]?.focus();
+    }}>
       {items.map((item) => (
         <button
           key={item.value}
           role="tab"
+          type="button"
+          tabIndex={item.value === value ? 0 : -1}
           aria-selected={item.value === value}
           onClick={() => onChange(item.value)}
         >
@@ -186,13 +242,60 @@ export function Segmented<T extends string | number | boolean>({
   );
 }
 
-/** Bắt phím Escape để đóng lớp phủ. */
-function useEscape(onClose: () => void) {
+/** Giữ focus trong lớp phủ trên cùng và trả lại nút mở khi đóng. */
+export function useDialogFocus() {
+  const ref = useRef<HTMLDivElement>(null);
+  // Ghi nhớ trước commit: autoFocus của con chạy trước useEffect.
+  const previousRef = useRef(document.activeElement as HTMLElement | null);
   useEffect(() => {
-    const handler = (event: KeyboardEvent) => event.key === "Escape" && onClose();
+    const previous = previousRef.current;
+    const container = ref.current;
+    if (!container) return;
+    const elements = () => Array.from(container.querySelectorAll<HTMLElement>(
+      'button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex="0"]',
+    )).filter((element) => element.getClientRects().length > 0);
+    (container.querySelector<HTMLElement>("[data-initial-focus]") ?? elements()[0] ?? container).focus();
+    const onKey = (event: KeyboardEvent) => {
+      const dialogs = document.querySelectorAll('[aria-modal="true"]');
+      if (!container.contains(dialogs[dialogs.length - 1]) && container !== dialogs[dialogs.length - 1]) return;
+      if (event.key !== "Tab") return;
+      const focusable = elements();
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (!first) { event.preventDefault(); container.focus(); return; }
+      if (event.shiftKey && (document.activeElement === first || !container.contains(document.activeElement))) {
+        event.preventDefault(); last.focus();
+      } else if (!event.shiftKey && (document.activeElement === last || !container.contains(document.activeElement))) {
+        event.preventDefault(); first.focus();
+      }
+    };
+    document.addEventListener("keydown", onKey, true);
+    return () => {
+      document.removeEventListener("keydown", onKey, true);
+      if (previous?.isConnected) previous.focus();
+    };
+  }, []);
+  return ref;
+}
+
+/** Đóng lớp phủ trên cùng bằng Escape; tooltip đã xử lý phím thì không đóng tiếp. */
+function useEscape(onClose: () => void, disabled = false, container?: { current: HTMLDivElement | null }) {
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  useEffect(() => {
+    const handler = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || disabled) return;
+      const dialogs = document.querySelectorAll('[aria-modal="true"]');
+      const top = dialogs[dialogs.length - 1];
+      if (container?.current && top && !container.current.contains(top)) return;
+      // Tooltip xử lý Escape trên document trước listener của lớp phủ.
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      closeRef.current();
+    };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [onClose]);
+  }, [disabled]);
 }
 
 /** Hộp thoại xác nhận trước một việc khó hoàn tác (xoá). Liệt kê những gì sẽ bị ảnh hưởng. */
@@ -216,9 +319,8 @@ export function Confirm({
   const { t } = useI18n();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
-  const confirmRef = useRef<HTMLButtonElement>(null);
-  useEscape(onClose);
-  useEffect(() => confirmRef.current?.focus(), []);
+  const dialogRef = useDialogFocus();
+  useEscape(onClose, busy, dialogRef);
   const run = async () => {
     setBusy(true);
     setError(null);
@@ -233,7 +335,7 @@ export function Confirm({
     }
   };
   return (
-    <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div ref={dialogRef} className="overlay" onMouseDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
       <div className="dialog" role="alertdialog" aria-modal="true" aria-label={typeof title === "string" ? title : undefined}>
         <div className="dialog-body">
           <h2>{title}</h2>
@@ -248,10 +350,10 @@ export function Confirm({
           <ErrorBox error={error} />
         </div>
         <div className="dialog-foot">
-          <button className="btn" onClick={onClose}>
+          <button data-initial-focus={danger ? "" : undefined} className="btn" onClick={onClose} disabled={busy}>
             {t("common.action.cancel")}
           </button>
-          <button ref={confirmRef} className={`btn ${danger ? "danger solid" : "primary"}`} onClick={run} disabled={busy}>
+          <button data-initial-focus={!danger ? "" : undefined} className={`btn ${danger ? "danger solid" : "primary"}`} onClick={run} disabled={busy}>
             {confirmLabel}
           </button>
         </div>
@@ -274,12 +376,14 @@ export function Drawer({
   foot?: ReactNode;
 }) {
   const { t } = useI18n();
-  useEscape(onClose);
+  const dialogRef = useDialogFocus();
+  useEscape(onClose, false, dialogRef);
+  const titleId = useId();
   return (
-    <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <aside className="drawer" role="dialog" aria-modal="true">
+    <div ref={dialogRef} className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <aside className="drawer" role="dialog" aria-modal="true" aria-labelledby={titleId}>
         <header className="drawer-head">
-          <h2>{title}</h2>
+          <h2 id={titleId}>{title}</h2>
           {info && <InfoTip>{info}</InfoTip>}
           <span className="grow" />
           <button className="btn ghost icon" onClick={onClose} aria-label={t("common.action.close")}>
@@ -326,7 +430,9 @@ export function InfoTip({ children, label, warn }: { children: ReactNode; label?
     const onDown = (event: Event) => {
       if (!ref.current?.contains(event.target as Node)) hide();
     };
-    const onKey = (event: KeyboardEvent) => event.key === "Escape" && hide();
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); hide(); }
+    };
     document.addEventListener("pointerdown", onDown);
     document.addEventListener("keydown", onKey);
     window.addEventListener("scroll", hide, true);
@@ -379,7 +485,7 @@ export function InfoTip({ children, label, warn }: { children: ReactNode; label?
 
 interface Toast {
   id: number;
-  kind: "ok" | "bad";
+  kind: "ok" | "bad" | "warn" | "info";
   title: string;
   detail?: string;
 }
@@ -387,23 +493,49 @@ interface Toast {
 const ToastContext = createContext<(toast: Omit<Toast, "id">) => void>(() => undefined);
 
 export function ToastProvider({ children }: { children: ReactNode }) {
+  const { t } = useI18n();
   const [toasts, setToasts] = useState<Toast[]>([]);
+  const dismiss = useCallback((id: number) => {
+    setToasts((list) => list.filter((item) => item.id !== id));
+  }, []);
   const push = useCallback((toast: Omit<Toast, "id">) => {
     const id = Date.now() + Math.random();
     setToasts((list) => [...list.slice(-3), { ...toast, id }]);
-    window.setTimeout(() => setToasts((list) => list.filter((item) => item.id !== id)), toast.kind === "bad" ? 9000 : 4500);
+    const durationMs = toast.kind === "bad" ? 9000 : toast.kind === "warn" ? 6500 : 4500;
+    window.setTimeout(() => setToasts((list) => list.filter((item) => item.id !== id)), durationMs);
   }, []);
+  const iconOf = (kind: Toast["kind"]) =>
+    kind === "ok" ? (
+      <CheckCircle2 size={18} />
+    ) : kind === "bad" ? (
+      <XCircle size={18} />
+    ) : kind === "warn" ? (
+      <AlertTriangle size={18} />
+    ) : (
+      <Info size={18} />
+    );
   return (
     <ToastContext.Provider value={push}>
       {children}
       <div className="toasts" aria-live="polite">
         {toasts.map((toast) => (
           <div key={toast.id} className={`toast ${toast.kind}`} role={toast.kind === "bad" ? "alert" : "status"}>
-            {toast.kind === "ok" ? <CheckCircle2 size={21} /> : <XCircle size={21} />}
-            <div className="grow">
-              <div>{toast.title}</div>
+            <span className="toast-icon" aria-hidden="true">
+              {iconOf(toast.kind)}
+            </span>
+            <div className="toast-body grow">
+              <div className="toast-title">{toast.title}</div>
               {toast.detail && <div className="detail">{toast.detail}</div>}
             </div>
+            <button
+              type="button"
+              className="btn ghost icon sm toast-close"
+              onClick={() => dismiss(toast.id)}
+              aria-label={t("workspace.close")}
+              title={t("workspace.close")}
+            >
+              <X size={14} />
+            </button>
           </div>
         ))}
       </div>

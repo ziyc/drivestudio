@@ -67,7 +67,9 @@ def register(
     resume.add_argument("run_id")
     resume.set_defaults(handler=resume_run)
 
-    status = actions.add_parser("status", parents=[common], help="xem trạng thái một run")
+    status = actions.add_parser(
+        "status", aliases=["show"], parents=[common], help="xem trạng thái một run"
+    )
     status.add_argument("run_id")
     status.set_defaults(handler=status_run)
 

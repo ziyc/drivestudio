@@ -74,7 +74,9 @@ def make_processed_scene(scene_dir: Path, frames: int = 3, cameras: int = 6) -> 
         for i in range(cameras):
             write_jpeg(scene_dir / "images" / f"{t:03d}_{i}.jpg", 1600, 900)
             (scene_dir / "extrinsics").mkdir(parents=True, exist_ok=True)
-            (scene_dir / "extrinsics" / f"{t:03d}_{i}.txt").write_text("1 0 0 0")
+            (scene_dir / "extrinsics" / f"{t:03d}_{i}.txt").write_text(
+                "1 0 0 0\n0 1 0 0\n0 0 1 0\n0 0 0 1\n"
+            )
         (scene_dir / "lidar").mkdir(parents=True, exist_ok=True)
         (scene_dir / "lidar" / f"{t:03d}.bin").write_bytes(b"\0" * 16)
     for i in range(cameras):
@@ -194,20 +196,23 @@ def test_inspect_drivestudio_datasets(
 
 
 @pytest.mark.parametrize(
-    "layout,dataset",
+    "layout,dataset,supported",
     [
-        (["sparse/0/cameras.bin"], "colmap"),
-        (["clip/x.ncore4.zarr.itar"], "ncore"),
+        (["sparse/0/cameras.bin"], "colmap", True),
+        (["clip/x.ncore4.zarr.itar"], "ncore", False),
     ],
 )
-def test_inspect_signatures(tmp_path: Path, layout: list[str], dataset: str) -> None:
+def test_inspect_signatures(
+    tmp_path: Path, layout: list[str], dataset: str, supported: bool
+) -> None:
     for name in layout:
         (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / name).write_bytes(b"x")
     report = inspect_source(tmp_path)
     assert report.dataset == dataset
-    assert not report.ingest_supported
-    assert "chưa hỗ trợ" in report.notes[0]
+    assert report.ingest_supported is supported
+    if not supported:
+        assert "chưa hỗ trợ" in report.notes[0]
 
 
 def test_inspect_unknown_lists_inventory(tmp_path: Path) -> None:
@@ -305,6 +310,11 @@ def test_default_scene_id_and_commands(tmp_path: Path) -> None:
     )
     assert default_scene_id("pandaset", "001") == "pandaset_001"
     assert default_scene_id("nuscenes", "Scene.0061") == "nuscenes_scene-0061"
+    assert (
+        default_scene_id("custom", "Du Lieu VinFast (Chieu 01)")
+        == "custom_du-lieu-vinfast-chieu-01"
+    )
+    assert default_scene_id("colmap", "colmap_stereo") == "colmap_stereo"
 
     argo = build_command(SOURCES["argoverse2"], tmp_path, "ignored", "3", 2)
     assert argo[argo.index("--dataset") + 1] == "argoverse"
@@ -336,7 +346,7 @@ def test_plan_ingest(tmp_path: Path) -> None:
     with pytest.raises(IngestRequestError, match="không có chuỗi"):
         plan_ingest(report, sequence="scene-9999")
     with pytest.raises(IngestRequestError, match="chưa hỗ trợ"):
-        plan_ingest(report, source_type="colmap")
+        plan_ingest(report, source_type="ncore")
     with pytest.raises(IngestRequestError, match="không nhận ra"):
         plan_ingest(inspect_source(tmp_path / "v1.0-mini"))
 
@@ -468,3 +478,62 @@ def test_validate_reads_lidar_projection_and_camera_tilt(tmp_path: Path) -> None
     # file hỏng: coi như chưa chiếu
     (scene_dir / "reports" / "lidar_check.json").write_text("{bad")
     assert "projection.not_run" in [c.check_id for c in validate_scene(scene_dir, manifest).checks]
+
+
+def test_validate_scene_checks_ftheta_json_for_custom_dataset(tmp_path: Path) -> None:
+    scene_dir = tmp_path / "custom_vinfast_01"
+    for folder in ("images", "intrinsics", "extrinsics", "ego_pose"):
+        (scene_dir / folder).mkdir(parents=True)
+    # Minimal 1x1 PNG
+    png_bytes = (
+        b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
+        b"\x08\x02\x00\x00\x00\x90wS\xde\x00\x00\x00\x0cIDATx\x9cc\xf8\xcf\xc0"
+        b"\x00\x00\x03\x01\x01\x00\x18\xdd\x8d\xb0\x00\x00\x00\x00IEND\xaeB`\x82"
+    )
+    (scene_dir / "images" / "000_0.png").write_bytes(png_bytes)
+    (scene_dir / "extrinsics" / "0.txt").write_text("1 0 0 0\n0 1 0 0\n0 0 1 0\n0 0 0 1\n")
+    (scene_dir / "ego_pose" / "000.txt").write_text("1 0 0 0\n0 1 0 0\n0 0 1 0\n0 0 0 1\n")
+    (scene_dir / "timestamps.txt").write_text("1000000\n")
+    manifest = Manifest.model_validate(
+        {
+            "schema_version": "d2s-manifest/1.2",
+            "scene_id": "custom_vinfast_01",
+            "source": {
+                "dataset": "custom",
+                "sequence_id": "01",
+                "converter": "custom.script",
+                "converter_version": "0.1.0",
+            },
+            "track": "fisheye",
+            "cameras": [
+                {
+                    "camera_id": "front_ftheta",
+                    "model": "ftheta",
+                    "resolution": [1, 1],
+                    "shutter": "GLOBAL",
+                }
+            ],
+            "lidars": [],
+            "timeline": {"reference_sensor": "front_ftheta", "num_frames": 1},
+            "available": {"lidar": False, "cuboids": "none", "egocar_mask": False},
+        }
+    )
+    missing_report = validate_scene(scene_dir, manifest)
+    assert any(c.check_id == "calib.intrinsics_missing" for c in missing_report.checks)
+
+    (scene_dir / "intrinsics" / "0.json").write_text(
+        json.dumps(
+            {
+                "resolution": [1, 1],
+                "principal_point": [0.5, 0.5],
+                "reference_poly": "PIXELDIST_TO_ANGLE",
+                "pixeldist_to_angle_poly": [0.0, 0.01, 0.0, 0.0, 0.0, 0.0],
+                "angle_to_pixeldist_poly": [0.0, 100.0, 0.0, 0.0, 0.0, 0.0],
+                "max_angle": 1.2,
+                "linear_cde": [1.0, 0.0, 0.0],
+            }
+        ),
+        encoding="utf-8",
+    )
+    ok_report = validate_scene(scene_dir, manifest)
+    assert ok_report.summary.errors == 0

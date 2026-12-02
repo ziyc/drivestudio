@@ -116,8 +116,13 @@ if __name__ == "__main__":
         from drive2sim.recon.preprocess.physicalai.human import project_human_boxes, CAMERA_LIST
     elif args.dataset == "phenikaa":
         from drive2sim.recon.preprocess.phenikaa.human import project_human_boxes, CAMERA_LIST
+    elif args.dataset == "standard":
+        from drive2sim.recon.preprocess.phenikaa.human import project_human_boxes, CAMERA_LIST
     else:
-        raise ValueError(f"Unknown dataset {args.dataset}, please choose from waymo, pandaset, argoverse, nuscenes, kitti, kitti360, nuplan, physicalai, phenikaa")
+        raise ValueError(
+            f"Unknown dataset {args.dataset}, please choose from waymo, pandaset, argoverse, "
+            "nuscenes, kitti, kitti360, nuplan, physicalai, phenikaa, standard"
+        )
     if args.cameras is not None:
         CAMERA_LIST = args.cameras
     if CAMERA_LIST is None:

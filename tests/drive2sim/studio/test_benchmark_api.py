@@ -61,7 +61,9 @@ def test_get_returns_the_result(
     write_definition(workdir, "smoke")
     seen: list[Path] = []
 
-    def fake_run_benchmark(given: Workdir, definition: Path) -> BenchmarkResult:
+    def fake_run_benchmark(
+        given: Workdir, definition: Path, *, allow_missing: bool = False
+    ) -> BenchmarkResult:
         seen.append(definition)
         group = BenchmarkGroup(
             bench_track="C", scene_id="s_1", split_id="every8_x", rows=[], warnings=[]
@@ -93,11 +95,19 @@ def test_invalid_definition_is_400_with_the_message(client: TestClient, workdir:
     assert response.status_code == 400 and response.json()["error"]["code"] == "invalid_request"
 
 
-def test_unknown_run_is_400_with_the_message(client: TestClient, workdir: Workdir) -> None:
+def test_unknown_run_returns_warning_by_default_and_400_when_strict(
+    client: TestClient, workdir: Workdir
+) -> None:
     write_definition(workdir, "smoke")  # cảnh và run không tồn tại trong thư mục làm việc
-    response = client.get("/api/benchmarks/smoke")
-    assert response.status_code == 400
-    assert "20261101-000000-omnire-aaaa" in response.json()["error"]["message"]
+    graceful = client.get("/api/benchmarks/smoke")
+    assert graceful.status_code == 200
+    group = graceful.json()["groups"][0]
+    assert group["rows"] == []
+    assert any("20261101-000000-omnire-aaaa" in w for w in group["warnings"])
+
+    strict = client.get("/api/benchmarks/smoke", params={"strict": "true"})
+    assert strict.status_code == 400
+    assert "20261101-000000-omnire-aaaa" in strict.json()["error"]["message"]
 
 
 def test_demo_workdir_has_a_working_benchmark(tmp_path: Path) -> None:
@@ -109,6 +119,14 @@ def test_demo_workdir_has_a_working_benchmark(tmp_path: Path) -> None:
     with TestClient(app, base_url="http://127.0.0.1") as demo_client:
         assert [i["name"] for i in demo_client.get("/api/benchmarks").json()["items"]] == ["demo"]
         body = demo_client.get("/api/benchmarks/demo").json()
+    assert len(body["chunked"]) == 1
+    chunked = body["chunked"][0]
+    assert len(chunked["chunks"]) == 2
+    assert chunked["frames_measured"] > 0
+    assert chunked["psnr"] is not None
+    assert len(chunked["seams"]) == 1
+    assert chunked["seams"][0]["overlap"] == [8, 12]
+    assert chunked["seams"][0]["num_frames"] > 0
     assert len(body["groups"]) == 2
     first = body["groups"][0]
     assert first["winner_run_id"] and first["rows"][0]["rank"] == 1

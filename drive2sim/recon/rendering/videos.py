@@ -200,14 +200,24 @@ def render_images(
     compute_error_map: bool = False,
     vis_indices: Optional[List[int]] = None,
     save_video_kwargs: Optional[Dict] = None,
-):
-    """
-    Render pixel-related outputs from a model.
+    retain_images: bool = True,
+) -> Dict:
+    """Vẽ ảnh của split và tổng hợp metric, với lựa chọn giữ ảnh hoặc chỉ lấy số đo.
+
+    Đánh giá giữa các bước train đặt ``retain_images=False`` để không giữ cả clip trong RAM.
+    Chế độ mặc định vẫn trả ảnh; xuất video vẫn ghi từng timestamp. Xem SPEC mục 9.
 
     Args:
-        ....skip obvious args
-        compute_metrics (bool, optional): Whether to compute metrics. Defaults to False.
-        vis_indices (Optional[List[int]], optional): Indices to visualize. Defaults to None.
+        trainer: Model đã nạp, được chuyển sang chế độ đánh giá trước khi render.
+        dataset: Split chứa các cặp khung và camera cần vẽ.
+        compute_metrics: Có tính metric so với ảnh thật hay không.
+        compute_error_map: Có tạo bản đồ sai số để hiển thị hay không.
+        vis_indices: Chỉ số ảnh cần vẽ; None là toàn bộ split.
+        save_video_kwargs: Tham số ghi video theo timestamp; None là không ghi video.
+        retain_images: Giữ ảnh trong kết quả khi không ghi video; False chỉ giữ metric.
+
+    Returns:
+        Từ điển metric, metadata và ảnh nếu được giữ, cùng thông tin tốc độ render.
     """
     trainer.set_eval()
     render_results = render(
@@ -217,6 +227,7 @@ def render_images(
         compute_error_map=compute_error_map,
         vis_indices=vis_indices,
         save_video_kwargs=save_video_kwargs,
+        retain_images=retain_images,
     )
     if compute_metrics:
         num_samples = len(dataset) if vis_indices is None else len(vis_indices)
@@ -238,22 +249,30 @@ def render_images(
 
 def render(
     dataset: SplitWrapper,
-    trainer: BasicTrainer = None,
+    trainer: Optional[BasicTrainer] = None,
     compute_metrics: bool = False,
     compute_error_map: bool = False,
     vis_indices: Optional[List[int]] = None,
     save_video_kwargs: Optional[Dict] = None,
-):
-    """
-    Renders a dataset utilizing a specified render function.
+    retain_images: bool = True,
+) -> Dict:
+    """Vẽ từng ảnh, đo metric rồi giữ hoặc giải phóng các mảng hiển thị.
 
-    Parameters:
-        dataset: Dataset to render.
-        trainer: Gaussian trainer, includes gaussian models and rendering modules
-        compute_metrics: Optional; if True, the function will compute and return metrics. Default is False.
-        compute_error_map: Optional; if True, the function will compute and return error maps. Default is False.
-        vis_indices: Optional; if not None, the function will only render the specified indices. Default is None.
-        save_video_kwargs: Optional; if set, write each rendered timestamp immediately.
+    Hàm dùng chung cho đánh giá và xuất video. Khi chỉ cần metric, giải phóng buffer sau mỗi
+    ảnh để bộ nhớ ảnh không tăng theo chiều dài split. Video giữ đủ camera một timestamp
+    trước khi ghi và giải phóng như cũ. Xem ARCHITECTURE mục 2.17, CONTRACTS mục 6.3.
+
+    Args:
+        dataset: Split cung cấp ảnh thật và tham số camera.
+        trainer: Model dùng để render và tính LPIPS; nơi gọi phải truyền model đã nạp.
+        compute_metrics: Có đo metric ảnh, vùng và độ sâu hay không.
+        compute_error_map: Có tạo ảnh minh hoạ sai số hay không.
+        vis_indices: Chỉ số ảnh cần vẽ; None là toàn bộ split.
+        save_video_kwargs: Tham số ghi video; None là không ghi video.
+        retain_images: Có giữ ảnh trong kết quả khi không xuất video hay không.
+
+    Returns:
+        Từ điển metric và danh sách ảnh còn được giữ sau vòng render.
     """
     # rgbs
     rgbs, gt_rgbs, rgb_sky_blend, rgb_sky = [], [], [], []
@@ -602,6 +621,11 @@ def render(
                 for buffer in frame_buffers:
                     buffer.clear()
 
+            # Đánh giá giữa chừng chỉ cần số đo, không giữ ảnh của cả split trong RAM.
+            if not retain_images and save_video_kwargs is None:
+                for buffer in frame_buffers:
+                    buffer.clear()
+
     if save_video_kwargs is not None:
         for writer in stream_writers.values():
             if hasattr(writer, "close"):
@@ -732,8 +756,19 @@ def save_videos(
                 output_path = save_pth.replace(".mp4", f"_{key}.mp4")
                 output_path = output_path.replace(".png", f"_{key}.png")
                 if output_key not in writers:
+                    # Nhiều tiến trình ffmpeg chạy song song (save_seperate_video=True) với
+                    # rc-lookahead mặc định của x264 chiếm >3 GiB RAM cho 9 luồng 2880x1536; giới
+                    # hạn số luồng và lookahead giữ chất lượng CRF mặc định mà giảm ~1 GiB RAM.
                     writers[output_key] = imageio.get_writer(
-                        output_path, mode="I", fps=fps
+                        output_path,
+                        mode="I",
+                        fps=fps,
+                        output_params=[
+                            "-threads",
+                            "1",
+                            "-x264-params",
+                            "threads=1:lookahead-threads=1:rc-lookahead=1:ref=1:bframes=0",
+                        ],
                     ) if num_timestamps > 1 else imageio.get_writer(output_path, mode="I")
                 writers[output_key].append_data(frame)
                 if frame_idx == num_timestamps // 2:

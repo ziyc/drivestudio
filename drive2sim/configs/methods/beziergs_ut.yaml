@@ -1,0 +1,8 @@
+# BezierGS vẽ bằng 3DGUT (gsplat-geer fork, render_mode: ut), cho camera méo ống kính lớn và mắt cá.
+# Như streetgs_ut.yaml: ngưỡng densify giữ như bản 3DGS (beziergs.yaml). Ảnh chỉ vật động và bản đồ
+# vận tốc của BezierTrainer vẽ bằng cùng render_mode (BasicTrainer.rasterize_features).
+# Chưa chạy thật. Kế thừa beziergs.yaml bằng extends (CONTRACTS mục 10.5).
+extends: beziergs.yaml
+trainer:
+  render:
+    render_mode: ut # one of default | ut | geer (key added by the Bosch 3DGEER patch)

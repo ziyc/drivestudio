@@ -199,8 +199,8 @@ function slug(text: string): string {
   );
 }
 
-/** Khung chứa một biểu đồ kèm hai nút xuất SVG, PNG. ``info`` mô tả nội dung hình xuất. */
-export function Exportable({ info, children }: { info: FigureInfo; children: ReactNode }) {
+/** Khung chứa một biểu đồ kèm chú giải bên trái và hai nút xuất SVG, PNG bên phải. */
+export function Exportable({ info, legend, children }: { info: FigureInfo; legend?: ReactNode; children: ReactNode }) {
   const { t } = useI18n();
   const box = useRef<HTMLDivElement>(null);
   const run = async (kind: "svg" | "png") => {
@@ -214,16 +214,19 @@ export function Exportable({ info, children }: { info: FigureInfo; children: Rea
   return (
     <div className="exportable">
       <div ref={box}>{children}</div>
-      <div className="export-row">
-        <span className="small faint">{t("figure.export")}</span>
-        <button type="button" className="btn sm" onClick={() => void run("svg")} title={t("figure.svg_hint")}>
-          <Download size={14} />
-          SVG
-        </button>
-        <button type="button" className="btn sm" onClick={() => void run("png")} title={t("figure.png_hint")}>
-          <Download size={14} />
-          PNG
-        </button>
+      <div className="export-foot">
+        <div className="export-legend">{legend}</div>
+        <div className="export-row">
+          <span className="small faint">{t("figure.export")}</span>
+          <button type="button" className="btn sm" onClick={() => void run("svg")} title={t("figure.svg_hint")}>
+            <Download size={14} />
+            SVG
+          </button>
+          <button type="button" className="btn sm" onClick={() => void run("png")} title={t("figure.png_hint")}>
+            <Download size={14} />
+            PNG
+          </button>
+        </div>
       </div>
     </div>
   );

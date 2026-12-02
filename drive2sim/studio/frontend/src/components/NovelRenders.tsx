@@ -340,6 +340,7 @@ export function NovelRenders({
   refreshKey,
   canRender,
   novelStage,
+  compactEmpty = false,
   onOpenDialog,
 }: {
   runId: string;
@@ -348,6 +349,7 @@ export function NovelRenders({
   refreshKey: number;
   canRender: boolean;
   novelStage?: { status: string; error?: { message?: string } | null };
+  compactEmpty?: boolean;
   onOpenDialog: () => void;
 }) {
   const { t, locale } = useI18n();
@@ -383,29 +385,39 @@ export function NovelRenders({
       </div>
 
       {lastStopped && (
-        <div className={novelStage?.status === "failed" ? "alert" : "note warn"} role="alert">
-          <div className="row wrap" style={{ gap: 10, alignItems: "center", width: "100%" }}>
-            <span className="grow">
-              {novelStage?.status === "failed"
-                ? t("run.novel.last_failed", {
-                    message: novelStage.error?.message || t("common.status.failed"),
-                  })
-                : t("run.novel.last_cancelled")}
-            </span>
-            {canRender && (
+        <Note
+          kind={novelStage?.status === "failed" ? "error" : "warn"}
+          role="alert"
+          actions={
+            canRender ? (
               <button className="btn sm" disabled={active} onClick={onOpenDialog}>
                 <Film size={15} />
                 {t("run.novel.retry")}
               </button>
-            )}
-          </div>
-        </div>
+            ) : undefined
+          }
+        >
+          {novelStage?.status === "failed"
+            ? t("run.novel.last_failed", {
+                message: novelStage.error?.message || t("common.status.failed"),
+              })
+            : t("run.novel.last_cancelled")}
+        </Note>
       )}
 
       {items.length === 0 ? (
-        <Empty title={t("run.novel.empty")}>
-          <p>{t("run.novel.empty_hint")}</p>
-        </Empty>
+        compactEmpty ? (
+          <div className="compact-empty">
+            <div>
+              <strong style={{ fontSize: 13 }}>{t("run.novel.empty")}</strong>
+              <div className="small muted">{t("run.novel.empty_hint")}</div>
+            </div>
+          </div>
+        ) : (
+          <Empty title={t("run.novel.empty")}>
+            <p>{t("run.novel.empty_hint")}</p>
+          </Empty>
+        )
       ) : (
         <div className="stack" style={{ gap: 12 }}>
           {items.map((item) => {

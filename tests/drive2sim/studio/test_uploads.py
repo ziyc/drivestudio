@@ -14,6 +14,13 @@ from drive2sim.studio.api import uploads
 from drive2sim.studio.api.app import create_app
 
 
+@pytest.fixture(autouse=True)
+def sufficient_disk_space(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Giữ dung lượng giả ổn định; test hết đĩa tự đặt lại giá trị thấp hơn."""
+    usage = namedtuple("usage", "total used free")
+    monkeypatch.setattr(shutil, "disk_usage", lambda path: usage(100 << 30, 20 << 30, 80 << 30))
+
+
 def test_safe_relative() -> None:
     assert uploads.safe_relative("a\\b/c.txt") == "a/b/c.txt"
     assert uploads.safe_relative("x/.DS_Store") is None

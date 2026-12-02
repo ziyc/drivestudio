@@ -132,6 +132,7 @@ def test_start_passes_smpl_model_path(
     model.write_bytes(b"x")
     monkeypatch.delenv("D2S_SMPL_MODEL", raising=False)
     monkeypatch.setattr(gpu_viewer, "render_readiness", ready)
+    monkeypatch.setattr(gpu_viewer.machine, "freest_gpu", lambda: None)
     seen: dict = {}
 
     class FakePopen:
@@ -193,3 +194,54 @@ def test_frame_server_renders_through_studio(
         viewers.render_frame("20261112-000000-omnire-ffff", b"{}")
     viewers.stop()
     assert viewers.status()["state"] == "stopped"
+
+
+def test_gpu_viewer_fixed_port_and_freest_gpu(
+    demo: Workdir, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Viewer nhận cổng cố định và tự chọn GPU trống nhất khi chưa đặt CUDA_VISIBLE_DEVICES."""
+    env_dump = tmp_path / "env.txt"
+    script = tmp_path / "fake_viewer.py"
+    script.write_text(
+        f"""
+import os, sys
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+
+args = sys.argv[1:]
+host = args[args.index("--host") + 1]
+port = int(args[args.index("--port") + 1])
+Path({str(env_dump)!r}).write_text(
+    f"{{host}}:{{port}}:{{os.environ.get('CUDA_VISIBLE_DEVICES', '')}}", encoding="utf-8"
+)
+class H(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200); self.end_headers(); self.wfile.write(b"ok")
+    def log_message(self, *a): pass
+HTTPServer((host, port), H).serve_forever()
+"""
+    )
+    fake_python = tmp_path / "python"
+    fake_python.write_text(f'#!/bin/sh\nexec {sys.executable} {script} "$@"\n')
+    fake_python.chmod(0o755)
+    fixed_port = gpu_viewer._free_port()
+    monkeypatch.delenv("CUDA_VISIBLE_DEVICES", raising=False)
+    monkeypatch.setattr(gpu_viewer.machine, "freest_gpu", lambda: 1)
+    monkeypatch.setattr(gpu_viewer, "render_readiness", ready)
+
+    viewers = gpu_viewer.GpuViewers(
+        demo, python=str(fake_python), host="127.0.0.1", viewer_port=fixed_port
+    )
+    try:
+        viewers.start(RUN_ID, kind="viewer")
+        deadline = time.time() + 10
+        while viewers.status()["state"] != "running" and time.time() < deadline:
+            time.sleep(0.1)
+        status = viewers.status()
+        assert status["state"] == "running"
+        assert status["host"] == "127.0.0.1"
+        assert status["port"] == fixed_port
+        assert status["url"] == f"http://127.0.0.1:{fixed_port}/"
+        assert env_dump.read_text(encoding="utf-8") == f"127.0.0.1:{fixed_port}:1"
+    finally:
+        viewers.stop()

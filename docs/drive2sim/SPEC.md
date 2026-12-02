@@ -28,7 +28,7 @@ Trạng thái: bản nháp, ngày 12/11/2026.
 | Dữ liệu chuẩn | Một định dạng dữ liệu duy nhất mà mọi approach đọc. Mọi nguồn dữ liệu đều được chuyển về định dạng này trước (mục 6.2). |
 | Manifest | File đi kèm dữ liệu chuẩn, ghi cảnh có gì và thiếu gì (LiDAR, box, mô hình camera, mask...). |
 | Stage | Một bước xử lý có đầu vào và đầu ra rõ ràng, ví dụ sinh mask, khởi tạo điểm, train, đánh giá, export. |
-| Hướng tiếp cận | Cách giải bài toán dựng cảnh, trường `kind` của file phương pháp: **tối ưu theo từng cảnh** (`per_scene`), **feed-forward** (model học sẵn suy ra cảnh trong một lần chạy, `feed_forward`), **SLAM** (vừa ước lượng pose vừa dựng bản đồ, `slam`). Mỗi hướng tiếp cận gồm nhiều phương pháp. |
+| Hướng tiếp cận | Cách giải bài toán dựng cảnh, trường `kind` của file phương pháp: **Per-scene Optimization-based Reconstruction** (`per_scene`), **Feed-forward Reconstruction** (`feed_forward`), **Hybrid: Feed-forward and Optimization** (`hybrid` — khởi tạo Gaussian từ model feed-forward như Instant NuRec rồi tối ưu offline để tinh chỉnh; chưa cài đặt), **Online Incremental Reconstruction (SLAM-based)** (`slam`). Mỗi hướng tiếp cận gồm nhiều phương pháp. |
 | Phương pháp | Một thuật toán dựng cảnh cụ thể thuộc một hướng tiếp cận, ví dụ OmniRe, Street Gaussians, BezierGS, PVG, DeformableGS (tối ưu theo từng cảnh), Instant NuRec (feed-forward), MCGS-SLAM (SLAM): danh sách stage chạy lần lượt, kèm mức năng lực và điều kiện về dữ liệu. Renderer (3DGS, 3DGUT, 3DGEER), FastGS, Faster-GS, CamPose là khâu thay được bên trong phương pháp, không phải phương pháp riêng. **Trong code và định dạng file, phương pháp vẫn mang tên `approach`** vì lý do lịch sử (`approaches/<approach_id>.yaml`, `approach_id`, trường `approach` của `run.json`, `/api/approaches`, `d2s approach`); tài liệu này dùng chữ *approach* theo đúng nghĩa đó. Studio và phần chữ của CLI hiển thị "phương pháp" và "hướng tiếp cận". |
 | Cấu hình approach, mục cấu hình | Cấu hình approach gồm các *mục cấu hình*: mỗi mục là một khâu có nhiều lựa chọn thay thế được cho nhau, ví dụ khởi tạo (LiDAR hay depth), renderer (3DGS, 3DGUT, 3DGEER), hay một thuật toán phụ trợ bật/tắt (FastGS). Chọn trước khi chạy. |
 | Cấu hình sẵn (preset) | Bộ giá trị đặt sẵn cho các mục cấu hình, ví dụ `paper`, `no_lidar`. |
@@ -123,8 +123,9 @@ Camera mắt cá KITTI-360 dùng mask thân xe cố định đi kèm package, ch
 Yêu cầu riêng cho chế độ Kaggle:
 
 - Tool tự upload dữ liệu lên Kaggle dưới dạng dataset private, tự sinh notebook, đẩy lên và ra lệnh chạy qua Kaggle API. Người dùng chỉ cần cài API token một lần.
-- Studio hiện trạng thái job và log; khi job xong, tool tự tải kết quả về. Output được gói để tránh tải từng file cache nhỏ; notebook cũ hoặc gói lỗi vẫn tải file rời (CONTRACTS mục 9.2).
+- Studio hiện trạng thái job và log; notebook chuyển từng dòng log cài môi trường và chạy pipeline ngay khi nhận được, để theo dõi trong lúc chạy. Khi job xong, tool tự tải kết quả về. Output được gói để tránh tải từng file cache nhỏ; notebook cũ hoặc gói lỗi vẫn tải file rời (CONTRACTS mục 9.2).
 - Kết quả được lưu sau từng bước, kể cả checkpoint giữa chừng. Khi một phiên Kaggle hết giờ, lần chạy sau tiếp tục từ chỗ dở.
+- Tối ưu thời gian và bộ nhớ khi nạp dữ liệu phải giữ nguyên ảnh, mask và dữ liệu đưa vào loss; không tự giảm số camera, số khung hay độ phân giải của run.
 - Bật Studio ngay trong phiên Kaggle qua tunnel chỉ là tính năng phụ, không bảo đảm hoạt động.
 
 Yêu cầu riêng cho chế độ Colab:
@@ -137,6 +138,16 @@ Yêu cầu riêng cho chế độ Colab:
 ## 8. Studio
 
 Studio là giao diện web chạy trên máy đang dùng. Nhóm A–D chỉ cần approach đạt L1. Trừ viewer 3DGS ở chế độ chính, nhóm A–D không cần GPU CUDA.
+
+**Bố cục workspace.** Giao diện theo gallery v2: sidebar theo nhóm công việc, toolbar thống nhất,
+nền trung tính và inspector theo đối tượng; sáng/tối, tiếng Việt/Anh, sử dụng được bằng bàn phím.
+Inspector chuyển xuống dưới ở màn hẹp. Tổng quan ưu tiên việc cần chú ý và run đang chạy.
+Danh sách run cho chọn để xem tóm tắt rồi mở chi tiết. Tab cảnh/run giữ khi reload và Back.
+Nạp dữ liệu có nguồn trên server, upload hoặc Drive, kèm probe và xác nhận quy ước;
+bảng sẵn sàng theo cảnh giữ ở phần kiểm tra. Kết quả chunked có bảng chunk và chỗ nối riêng,
+không xếp hạng cùng nhóm thường. Khi mất cập nhật trực tiếp hoặc phải dùng preview gần đúng,
+giao diện nêu rõ trạng thái. Các số trên ảnh mockup chỉ minh hoạ, hành vi theo CONTRACTS.
+
 
 **A. Dữ liệu đầu vào**
 - Tổng quan cảnh: nguồn, số khung, thời lượng, những gì có và thiếu (từ manifest).
@@ -174,6 +185,8 @@ Studio là giao diện web chạy trên máy đang dùng. Nhóm A–D chỉ cầ
 Nút của mức mà approach không đạt được ẩn đi, kèm ghi chú.
 
 ## 9. Đánh giá
+
+Đánh giá giữa các mốc train chỉ giữ metric, giải phóng ảnh sau mỗi lần đo; bộ nhớ ảnh không tăng theo số ảnh test. Đánh giá cuối có xuất video thì ghi từng timestamp. Cách tính metric và tập ảnh được chấm không thay đổi.
 
 Với XSIM, worker train lưu checkpoint theo chu kỳ để có thể tiếp tục một run bị gián đoạn. Approach XSIM nhận gói quan sát xuất từ cùng loader DriveStudio như OmniRe và được chấm bằng cùng hàm, ảnh thật và mask, nên số đo so được với approach DriveStudio trên cùng cảnh, split, độ phân giải. Phần train và render native còn chờ kiểm chứng trên GPU.
 
@@ -271,9 +284,12 @@ Bước đánh giá PLY bổ sung phải giữ khả năng mở báo cáo chính
 - `test_only_cameras` không vào context NuRec hoặc refinement. Refinement chỉ dùng các cặp
   `split.train`; điểm test của camera có train vào `overall`, camera chỉ test vào `shifted`,
   kể cả PSNR/LPIPS khớp màu. Nếu `image_00` chỉ test thì approach báo lý do không chạy được.
-  NuRec vẫn dùng khung test theo thời gian của camera context trong lượt suy luận ban đầu.
+  Từ `train.nurec` 0.3.0, context suy luận cũng chỉ được chọn từ `split.train`: giữ clip đầy đủ
+  cho đánh giá, nhưng lọc timestamp trước khi tìm ảnh context gần nhất. Không còn ảnh train
+  cho camera context thì báo lỗi; kết quả cũ chưa được dựng lại theo quy tắc này.
 - Protocol `0.6` chuẩn hoá phần ngoài mask ngay trong scorer chung. Benchmark không xếp hạng
   chung NuRec protocol `0.5` cũ với scorer chung; kết quả lịch sử không bị sửa.
+- Công cụ mask thiếu thư viện xử lý ảnh phải hiện hướng dẫn cài, không trả lỗi server chung.
 - Chuyển camera trong editor rồi quay lại vẫn hiện bản nháp đang có. Bỏ nháp xoá file nháp
   trên server; tẩy dùng đúng overlay đang hiển thị. Nhiều tab sửa cùng camera được phát hiện
   bằng revision và tải lại khi có xung đột.

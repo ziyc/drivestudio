@@ -1,7 +1,7 @@
 // Chạy mới (SPEC mục 5 bước 4–5): chọn cảnh, split, approach, preset và các mục cấu hình; chọn chạy trên
 // máy, trên Kaggle hay trên Colab, train đầy đủ hay thử nhanh. Mỗi lần đổi lựa chọn, gọi /check để biết lựa chọn nào bị khoá (gạch và ghi
 // lý do) và vẽ trước làn stage sẽ chạy, stage nào dùng lại cache. Bấm chạy thì mở màn hình run.
-import { AlertTriangle, CheckCircle2, Cloud, Cpu, Database, Play, XCircle, Zap } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Cloud, Cpu, Database, Play, RefreshCw, XCircle, Zap } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { asApiError, post, seg, useApi, type ApiError } from "../api/client";
 import type { Approach, CheckResult, List, Manifest, OptionValue, RunRecord, SceneDetail } from "../api/types";
@@ -10,6 +10,7 @@ import { KaggleSetup, type KaggleSetupStatus } from "../components/KaggleSetup";
 import { StageRoad } from "../components/StageRoad";
 import { ErrorBox, InfoTip, Note, PageHead, Panel, Segmented, Skeleton } from "../components/ui";
 import { useI18n } from "../i18n";
+import { useLive } from "../live";
 import { lensGroup, lensOf, lensSummary } from "../lens";
 import { go, href } from "../router";
 import { EnvInstall } from "../components/EnvInstall";
@@ -18,7 +19,7 @@ import { EnvInstall } from "../components/EnvInstall";
 const lensModel = (model: string) => (model === "ideal_pinhole" ? "opencv_pinhole" : model);
 
 // Thứ tự nhóm approach ở Chạy mới (CONTRACTS 4.1, trường `kind`).
-const APPROACH_KINDS = ["per_scene", "feed_forward", "slam"] as const;
+const APPROACH_KINDS = ["per_scene", "feed_forward", "hybrid", "slam"] as const;
 
 const show = (value: OptionValue) => (typeof value === "boolean" ? (value ? "true" : "false") : String(value));
 
@@ -43,6 +44,7 @@ export function NewRunPage({
   const [sceneId, setSceneId] = useState(initialScene ?? "");
   const scene = useApi<SceneDetail>(sceneId ? `/api/scenes/${seg(sceneId)}` : null);
   const [splitId, setSplitId] = useState(initialSplit ?? "");
+  const [kindFilter, setKindFilter] = useState<string>("per_scene");
   const [approachId, setApproachId] = useState(initialApproach ?? "");
   const autoApproach = useRef(!initialApproach); // approach hiện tại do trang tự chọn
   // preset đề xuất (Trợ lý): điền sau khi approach, cảnh và split đã nạp, sau bước về mặc định
@@ -56,11 +58,13 @@ export function NewRunPage({
   const [colabStatus, setColabStatus] = useState<ColabSetupStatus | null>(null);
   const [check, setCheck] = useState<CheckResult | null>(null);
   const [checkError, setCheckError] = useState<ApiError | null>(null);
+  const [checkedKey, setCheckedKey] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState<ApiError | null>(null);
 
   const approach = approaches.data?.items.find((a) => a.approach_id === approachId);
+  useEffect(() => { if (approach) setKindFilter(approach.kind ?? "per_scene"); }, [approachId, approach?.kind]);
   const specs = approach?.options ?? {};
   const raw = (name: string): OptionValue => (name in options ? options[name] : (specs[name]?.default as OptionValue));
   // Preset khớp khi mọi mục cấu hình đúng bằng giá trị preset (mục preset không ghi thì là mặc định).
@@ -110,7 +114,10 @@ export function NewRunPage({
     setPendingPreset(undefined);
   }, [pendingPreset, approach, scene.data, splitId]);
 
-  // Kiểm tra lại mỗi khi lựa chọn đổi.
+  const configurationKey = JSON.stringify([sceneId, splitId, approachId, preset, options, quick]);
+  const checkIsCurrent = Boolean(check && checkedKey === configurationKey && !checking);
+
+  // Kiểm tra lại mỗi khi lựa chọn đổi; chỉ dùng kết quả khớp chính xác cấu hình đang hiện.
   useEffect(() => {
     if (!sceneId || !splitId || !approachId) {
       setCheck(null);
@@ -119,7 +126,7 @@ export function NewRunPage({
     let cancelled = false;
     setChecking(true);
     post<CheckResult>(`/api/approaches/${seg(approachId)}/check`, { scene_id: sceneId, split_id: splitId, preset, options, quick })
-      .then((result) => !cancelled && (setCheck(result), setCheckError(null)))
+      .then((result) => !cancelled && (setCheck(result), setCheckedKey(configurationKey), setCheckError(null)))
       .catch((err) => !cancelled && (setCheck(null), setCheckError(asApiError(err))))
       .finally(() => !cancelled && setChecking(false));
     return () => {
@@ -128,6 +135,7 @@ export function NewRunPage({
   }, [sceneId, splitId, approachId, preset, options, quick]);
 
   const start = async () => {
+    if (!checkIsCurrent || starting) return;
     setStarting(true);
     setStartError(null);
     try {
@@ -180,8 +188,8 @@ export function NewRunPage({
   };
   const presetFit = (name: string) => (name ? approach?.camera_support.presets[name] : approach?.camera_support.default);
 
-  const blockedReason = (option: string, choice: OptionValue) => check?.blocked_choices[option]?.find((b) => b.choice === choice)?.message;
-  const decided = check?.options ?? {};
+  const blockedReason = (option: string, choice: OptionValue) => (checkIsCurrent ? check?.blocked_choices[option] : undefined)?.find((b) => b.choice === choice)?.message;
+  const decided = checkIsCurrent ? check?.options ?? {} : {};
   const cached = check?.stages.filter((s) => s.cache_hit).length ?? 0;
   // Số iteration của stage train; không có khi lấy theo file config của method (thường 30000).
   const trainIters = check?.stages.map((s) => s.params.num_iters).find((n) => typeof n === "number") as number | undefined;
@@ -224,13 +232,17 @@ export function NewRunPage({
       names: Object.keys(specs).filter((n) => specs[n].group === id),
     })),
   ].filter((group) => group.names.length > 0);
+  const approachMatchesTab = Boolean(approach && (approach.kind ?? "per_scene") === kindFilter);
 
   return (
-    <div className="page">
+    <div className="page new-experiment">
       <PageHead title={t("new.page.title")} info={t("new.page.lede")} />
+      <ErrorBox error={scenes.error} onRetry={scenes.reload} />
+      <ErrorBox error={approaches.error} onRetry={approaches.reload} />
+      <ErrorBox error={scene.error} onRetry={scene.reload} />
       <div className="grid-main">
         <div className="stack">
-          <Panel title={t("new.section.data")}>
+          <section className="form-step"><Panel title={t("new.section.data")}>
             {/* auto-fit: hai ô giãn hết chiều rộng, để tên cảnh và split (kèm loại ống kính) không bị cắt */}
             <div className="form-grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))" }}>
               <label className="field">
@@ -276,13 +288,48 @@ export function NewRunPage({
                 </Note>
               </div>
             )}
-          </Panel>
+          </Panel></section>
 
-          <Panel title={t("new.section.approach")}>
+          <section className="form-step"><Panel title={t("new.section.approach")}>
             {!approaches.data && <Skeleton height={64} />}
-            {APPROACH_KINDS.map((kind) => {
+            <div className="kind-tabs" role="group" aria-label={t("new.kind.label")}>
+              {APPROACH_KINDS.map((kind) => {
+                const kindItems = (approaches.data?.items ?? []).filter((a) => (a.kind ?? "per_scene") === kind);
+                return (
+                  <button
+                    key={kind}
+                    type="button"
+                    className="kind-tab"
+                    data-kind={kind}
+                    aria-pressed={kind === kindFilter}
+                    onClick={() => {
+                      setKindFilter(kind);
+                      if (kindItems.length > 0 && !kindItems.some((a) => a.approach_id === approachId)) {
+                        const usable = (a: Approach) => !boxReason(a) && !cameraReason(a.camera_support);
+                        const next = kindItems.find(usable) ?? kindItems.find((a) => !boxReason(a)) ?? kindItems[0];
+                        autoApproach.current = false;
+                        setApproachId(next.approach_id);
+                      }
+                    }}
+                  >
+                    <span className="kind-tab-name">{t(`new.kind.${kind}`)}</span>
+                    <span className="kind-tab-count">{kindItems.length}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <p className="small muted kind-hint">{t(`new.kind.${kindFilter}.hint`)}</p>
+            {APPROACH_KINDS.filter((kind) => kind === kindFilter).map((kind) => {
               const items = (approaches.data?.items ?? []).filter((a) => (a.kind ?? "per_scene") === kind);
-              if (items.length === 0) return null;
+              if (items.length === 0) {
+                return (
+                  <section key={kind} className="approach-group" data-kind={kind}>
+                    <Note kind="info" title={t("new.kind.hybrid.empty_title")}>
+                      {t("new.kind.hybrid.empty_body")}
+                    </Note>
+                  </section>
+                );
+              }
               return (
                 <section key={kind} className="approach-group" data-kind={kind}>
                   <h4 className="approach-group-title">
@@ -333,14 +380,14 @@ export function NewRunPage({
                 </section>
               );
             })}
-            {approach && usedLenses.has("fisheye") && sceneHasPinhole && cameraReason(approach.camera_support.default) && (
+            {approach && (approach.kind ?? "per_scene") === kindFilter && usedLenses.has("fisheye") && sceneHasPinhole && cameraReason(approach.camera_support.default) && (
               <div style={{ marginTop: 12 }}>
                 <Note>
                   {t("new.camera.make_pinhole")}: <a href={href({ page: "scene", sceneId })}>{sceneId}</a>
                 </Note>
               </div>
             )}
-            {approach && (presetNames.length > 0 || Object.keys(specs).length > 0) && (
+            {approach && (approach.kind ?? "per_scene") === kindFilter && (presetNames.length > 0 || Object.keys(specs).length > 0) && (
               <div style={{ marginTop: 18 }}>
                 {presetNames.length > 0 && (
                   <div className="option-row">
@@ -381,6 +428,7 @@ export function NewRunPage({
                     </div>
                   </div>
                 )}
+                <details className="advanced-options"><summary>{t("workspace.advanced")}</summary>
                 {optionGroups.map((group) => (
                   <div key={group.id} className="option-group">
                     {group.label && (
@@ -446,72 +494,13 @@ export function NewRunPage({
                     })}
                   </div>
                 ))}
+                </details>
               </div>
             )}
-          </Panel>
+          </Panel></section>
 
-          <Panel title={t("new.plan.title")} sub={check ? t("new.plan.summary", { stages: check.stages.length, cached }) : undefined}>
-            {checking && !check && <Skeleton height={58} />}
-            <ErrorBox error={checkError} />
-            {check && (
-              <div className="stack" style={{ gap: 12 }}>
-                <StageRoad
-                  stages={check.stages.map((s) => ({
-                    stage_id: s.stage_id,
-                    status: s.cache_hit ? "succeeded" : "pending",
-                    cached: s.cache_hit,
-                    lidar: check.lidar_usage.includes(s.stage_id),
-                    note: t(s.cache_hit ? "new.plan.cache" : "new.plan.run"),
-                  }))}
-                />
-                {check.lidar_usage.length === 0 && <p className="muted small">{t("new.plan.no_lidar")}</p>}
-                {(check.data_warnings ?? []).map((w) => (
-                  <p key={w} className="small" style={{ color: "var(--warn, #d97706)" }}>
-                    ⚠ {w}
-                  </p>
-                ))}
-              </div>
-            )}
-            {!check && !checking && !checkError && <p className="muted">{t("new.plan.waiting")}</p>}
-          </Panel>
-        </div>
 
-        <aside className="sticky stack">
-          <Panel title={t("new.section.launch")}>
-            <div className="stack" style={{ gap: 18 }}>
-              <dl className="facts" style={{ flexDirection: "column", gap: 10 }}>
-                <div>
-                  <dt>{t("new.field.scene")}</dt>
-                  <dd>{sceneId || "–"}</dd>
-                </div>
-                <div>
-                  <dt>{t("new.field.split")}</dt>
-                  <dd>{splitId || "–"}</dd>
-                </div>
-                <div>
-                  <dt>{t("new.field.approach")}</dt>
-                  <dd>{approach?.name ?? "–"}</dd>
-                </div>
-                {approach && presetNames.length > 0 && (
-                  <div>
-                    <dt>{t("new.field.preset")}</dt>
-                    <dd>{activePreset === null ? t("new.preset.custom") : activePreset || t("new.field.no_preset")}</dd>
-                  </div>
-                )}
-                {check && Object.keys(check.options).length > 0 && (
-                  <div>
-                    <dt>{t("new.options.title")}</dt>
-                    <dd className="small">
-                      {Object.entries(check.options).map(([k, v]) => (
-                        <div key={k}>
-                          {optionLabel(k)}: <b>{choiceLabel(k, v)}</b>
-                        </div>
-                      ))}
-                    </dd>
-                  </div>
-                )}
-              </dl>
-              <div className="field">
+          <section className="form-step"><Panel title={t("workspace.execution")}><div className="stack">              <div className="field">
                 <span>
                   {t("new.field.training")}
                   <InfoTip>{t("new.training.info", { iters: trainIters ?? "–" })}</InfoTip>
@@ -542,22 +531,101 @@ export function NewRunPage({
                   ]}
                 />
               </div>
-              {executor === "local" && approachId && (
+              {executor === "local" && approachMatchesTab && approachId && (
                 <LocalEnvironment approachId={approachId} stages={check?.approach_id === approachId ? check.stages.map((s) => s.stage_id) : null} />
               )}
               {executor === "kaggle" && <KaggleSetup onStatus={setKaggleStatus} />}
               {executor === "kaggle" && kaggleStatus && !kaggleStatus.ready && <Note kind="warn">{t("kaggle.setup.start_warning")}</Note>}
               {executor === "colab" && <ColabSetup onStatus={setColabStatus} needsSmpl={check?.stages.some((s) => s.stage_id === "prep.smpl")} />}
               {executor === "colab" && colabStatus && !colabStatus.ready && <Note kind="warn">{t("colab.setup.start_warning")}</Note>}
-              {cached > 0 && (
+</div></Panel></section>
+        </div>
+
+        <aside className="sticky launch-summary">
+          <Panel title={t("new.section.launch")}>
+            <div className="launch-summary-body stack" style={{ gap: 16 }}>
+              <dl className="facts">
+                <div>
+                  <dt>{t("new.field.scene")}</dt>
+                  <dd>{sceneId || "–"}</dd>
+                </div>
+                <div>
+                  <dt>{t("new.field.split")}</dt>
+                  <dd>{splitId || "–"}</dd>
+                </div>
+                <div>
+                  <dt>{t("new.field.approach")}</dt>
+                  <dd>{approachMatchesTab && approach ? approach.name : "–"}</dd>
+                </div>
+                {approachMatchesTab && approach && presetNames.length > 0 && (
+                  <div>
+                    <dt>{t("new.field.preset")}</dt>
+                    <dd>{activePreset === null ? t("new.preset.custom") : activePreset || t("new.field.no_preset")}</dd>
+                  </div>
+                )}
+              </dl>
+              {approachMatchesTab && check && Object.keys(check.options).length > 0 && (
+                <div className="launch-summary-section">
+                  <h3>{t("new.options.title")}</h3>
+                  <dl className="facts" style={{ marginTop: 10 }}>
+                    {Object.entries(check.options).map(([k, v]) => (
+                      <div key={k}>
+                        <dt>{optionLabel(k)}</dt>
+                        <dd>{choiceLabel(k, v)}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                </div>
+              )}
+              {approachMatchesTab && (
+                <div className="launch-summary-section">
+                  <div className="row" style={{ justifyContent: "space-between", marginBottom: 10 }}>
+                    <h3>{t("new.plan.title")}</h3>
+                    {check && <span className="small muted">{t("new.plan.summary", { stages: check.stages.length, cached })}</span>}
+                  </div>
+                  {checking && !check && <Skeleton height={58} />}
+                  <ErrorBox error={checkError} />
+                  {check && (
+                    <div className="stack" style={{ gap: 12 }}>
+                      <StageRoad
+                        stages={check.stages.map((s) => ({
+                          stage_id: s.stage_id,
+                          status: s.cache_hit ? "succeeded" : "pending",
+                          cached: s.cache_hit,
+                          lidar: check.lidar_usage.includes(s.stage_id),
+                          note: t(s.cache_hit ? "new.plan.cache" : "new.plan.run"),
+                        }))}
+                      />
+                      {check.lidar_usage.length === 0 && <p className="muted small">{t("new.plan.no_lidar")}</p>}
+                      {(check.data_warnings ?? []).map((w) => (
+                        <Note key={w} kind="warn">
+                          {w}
+                        </Note>
+                      ))}
+                    </div>
+                  )}
+                  {!check && !checking && !checkError && <p className="small muted">{t("new.plan.waiting")}</p>}
+                </div>
+              )}
+            </div>
+            <div className="launch-summary-foot stack" style={{ gap: 10 }}>
+              {!approachMatchesTab && approach && (
+                <Note kind="info">{t("new.plan.hybrid_unavailable")}</Note>
+              )}
+              {cached > 0 && approachMatchesTab && (
                 <div className="row small muted">
                   <Database size={16} />
                   {t("new.plan.reuse", { count: cached })}
                 </div>
               )}
-              <button className="btn primary" onClick={start} disabled={!check || starting} style={{ height: 47 }}>
+              <button
+                className="btn primary"
+                onClick={start}
+                disabled={!checkIsCurrent || starting || !approachMatchesTab}
+                style={{ minHeight: 38, width: "100%" }}
+              >
                 <Play size={19} />
-                {t(starting ? "new.action.starting" : executor === "kaggle" ? "new.action.start_kaggle" : executor === "colab" ? "new.action.start_colab" : "new.action.start")}
+                {t(checking ? "workspace.checking" : starting ? "new.action.starting" : executor === "kaggle" ? "new.action.start_kaggle" : executor === "colab" ? "new.action.start_colab" : "new.action.start")}
               </button>
               <ErrorBox error={startError} />
             </div>
@@ -581,9 +649,15 @@ interface EnvironmentCheck {
  * bước SMPL; chưa có thì server coi SMPL là có thể cần (chỉ cảnh báo). */
 function LocalEnvironment({ approachId, stages }: { approachId: string; stages: string[] | null }) {
   const { t } = useI18n();
+  const live = useLive();
   const query = stages ? `?stages=${encodeURIComponent(stages.join(","))}` : "";
   const env = useApi<EnvironmentCheck>(`/api/approaches/${seg(approachId)}/environment${query}`);
-  if (!env.data || !env.data.env) return null;
+  useEffect(() => {
+    if (live.manualRefresh) env.reload();
+  }, [live.manualRefresh]);
+  if (env.error) return <ErrorBox error={env.error} onRetry={env.reload} />;
+  if (!env.data) return <p className="small muted">{t("workspace.checking")}</p>;
+  if (!env.data.env) return null;
   const data = env.data;
   // chỉ thiếu file SMPL: script cài không sửa được, nói đúng nguyên nhân và chỗ đặt file
   const notOk = data.checks.filter((c) => c.level !== "ok");
@@ -592,18 +666,29 @@ function LocalEnvironment({ approachId, stages }: { approachId: string; stages: 
     return (
       <div className="row small muted" style={{ gap: 6 }}>
         <CheckCircle2 size={16} className="ok-ink" />
-        {t("new.env.ok", { env: data.env ?? "" })}
+        <span className="grow">{t("new.env.ok", { env: data.env ?? "" })}</span>
+        <button type="button" className="btn ghost icon sm" onClick={env.reload} title={t("libraries.action.rescan")} aria-label={t("libraries.action.rescan")}>
+          <RefreshCw size={14} className={env.loading ? "spin" : undefined} />
+        </button>
       </div>
     );
   }
   return (
-    <Note kind="warn">
+    <Note
+      kind={data.level === "missing" ? "error" : "warn"}
+      title={
+        smplOnly
+          ? t(data.level === "missing" ? "new.env.smpl_missing" : "new.env.smpl_maybe")
+          : t(data.level === "missing" ? "new.env.missing" : "new.env.warn", { env: data.env ?? "" })
+      }
+      actions={
+        <button type="button" className="btn ghost sm" onClick={env.reload} disabled={env.loading}>
+          <RefreshCw size={14} className={env.loading ? "spin" : undefined} />
+          {t("libraries.action.rescan")}
+        </button>
+      }
+    >
       <div className="stack" style={{ gap: 6 }}>
-        <b>
-          {smplOnly
-            ? t(data.level === "missing" ? "new.env.smpl_missing" : "new.env.smpl_maybe")
-            : t(data.level === "missing" ? "new.env.missing" : "new.env.warn", { env: data.env ?? "" })}
-        </b>
         <ul className="env-list">
           {data.checks
             .filter((c) => c.level !== "ok")

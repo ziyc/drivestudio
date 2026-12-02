@@ -10,11 +10,14 @@
 - lệnh CLI ``d2s kaggle status`` và lỗi ``kaggle_failed``.
 """
 
+import builtins
 import io
 import json
 import re
+import shlex
 import shutil
 import subprocess
+import sys
 import tarfile
 from pathlib import Path
 from typing import Optional
@@ -221,6 +224,78 @@ def test_smpl_dataset_missing_refused_before_push(
     with pytest.raises(KaggleError, match=f"không thấy dataset {expected}"):
         executor.push_run(workdir, RUN_ID, client=fake)
     assert fake.kernels == {}
+
+
+def test_notebook_probes_base_torch_without_importing_it_in_kernel(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    notebook = json.loads(executor.build_notebook({}, "c0ffee", "https://x/r.git", "drive2sim"))
+    cell = next(cell for cell in notebook["cells"] if cell["cell_type"] == "code")
+    source = "".join(cell["source"])
+    commands: list[list[str]] = []
+
+    def run_probe(command: list[str], check: bool) -> subprocess.CompletedProcess[str]:
+        assert check
+        commands.append(command)
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    def guarded_import(
+        name: str,
+        global_names: Optional[dict] = None,
+        local_names: Optional[dict] = None,
+        fromlist: Optional[tuple[str, ...]] = (),
+        level: int = 0,
+    ) -> object:
+        if name == "torch":
+            raise AssertionError("The notebook kernel must not retain the base Torch runtime")
+        return builtins.__import__(name, global_names, local_names, fromlist, level)
+
+    monkeypatch.setattr(subprocess, "run", run_probe)
+    namespace = {"__builtins__": {**vars(builtins), "__import__": guarded_import}}
+    # IPython chạy dòng bắt đầu bằng ! riêng; chỉ kiểm tra phần Python của cell.
+    python_source = "\n".join(line for line in source.splitlines() if not line.startswith("!"))
+    exec(compile(python_source, "kaggle-environment-probe", "exec"), namespace)
+    assert commands[0][0] == "nvidia-smi"
+    assert commands[1][:2] == [sys.executable, "-c"]
+    assert "import torch" in commands[1][2]
+
+
+def test_notebook_streams_shell_output_before_process_exits(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    notebook = json.loads(executor.build_notebook({}, "c0ffee", "https://x/r.git", "drive2sim"))
+    cell = next(cell for cell in notebook["cells"] if cell["cell_type"] == "code")
+    monkeypatch.setattr(subprocess, "run", lambda *args, **kwargs: None)
+    release = tmp_path / "release"
+    messages: list[str] = []
+
+    def record_output(message: str, **kwargs: object) -> None:
+        assert kwargs.get("flush")
+        messages.append(message)
+        if message.strip() == "READY":
+            release.touch()
+
+    namespace = {"print": record_output}
+    exec(compile("".join(cell["source"]), "kaggle-shell-helper", "exec"), namespace)
+    child = (
+        "import pathlib,time,sys\n"
+        f"release=pathlib.Path({str(release)!r})\n"
+        "print('READY',flush=True)\n"
+        "deadline=time.monotonic()+5\n"
+        "while not release.exists() and time.monotonic()<deadline: time.sleep(0.01)\n"
+        "assert release.exists(), 'output was buffered until process exit'\n"
+        "print('DONE',flush=True)\n"
+    )
+    namespace["_run_shell"](f"{shlex.quote(sys.executable)} -u -c {shlex.quote(child)}")
+    assert [line.strip() for line in messages] == ["READY", "DONE"]
+    with pytest.raises(subprocess.CalledProcessError) as error:
+        namespace["_run_shell"]("printf 'FAILED\\n'; exit 7")
+    assert error.value.returncode == 7
+    assert messages[-1].strip() == "FAILED"
+    for cell in notebook["cells"]:
+        if cell["cell_type"] == "code":
+            compile("".join(cell["source"]), "kaggle-generated-cell", "exec")
 
 
 def test_push_materialize_pull_and_resume(
@@ -922,3 +997,32 @@ def test_pull_keeps_a_push_made_while_downloading(
     assert state.attempt == 2 and state.kernel == pushed[0].kernel
     assert state.kernels == [first.kernel, pushed[0].kernel]
     assert state.pulled_utc is None  # lần đẩy mới chưa được tải
+
+
+def _cell_sources(notebook: dict) -> str:
+    return "\n".join("".join(cell["source"]) for cell in notebook["cells"])
+
+
+def test_notebook_runs_pytest_only_when_asked() -> None:
+    """``--pytest`` thêm lần chạy pytest trên GPU (như ``make test-gpu``) sau run, không dừng run.
+
+    Log đầy đủ ghi vào ``d2s/pytest_gpu.log`` của từng run và nằm trong kết quả nhỏ của log, nên
+    ``d2s kaggle pull --light`` mang về được.
+    """
+    default = json.loads(executor.build_notebook({RUN_ID: {}}, "c0ffee", "https://x/r.git", "b"))
+    asked = json.loads(
+        executor.build_notebook({RUN_ID: {}}, "c0ffee", "https://x/r.git", "b", pytest=True)
+    )
+    assert 'if [ "0" != "1" ]' in _cell_sources(default)
+    assert 'if [ "1" != "1" ]' in _cell_sources(asked)
+    assert "-m pytest" in _cell_sources(asked)
+    assert '"pytest_gpu.log"' in "".join(asked["cells"][-1]["source"])  # mẫu file kết quả nhỏ
+
+
+def test_push_passes_pytest_flag_to_notebook(
+    setup: tuple[Workdir, FakeKaggle], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("D2S_KAGGLE_SMPL_DATASET", "alice/smpl-model")
+    workdir, fake = setup
+    state = executor.push_runs(workdir, [RUN_ID], client=fake, pytest=True)[0]
+    assert 'if [ "1" != "1" ]' in _cell_sources(fake.kernels[state.kernel]["notebook"])

@@ -7,7 +7,7 @@ import { asApiError, del, playableUrl, post, seg, useApi } from "../api/client";
 import type { ColabStatus, KaggleStatus, List, ReportRow, RunDetail, RunEvent, RunLog, Splats, Video } from "../api/types";
 import { LineChart, type Point } from "../components/charts";
 import { RunArtifacts, RunDownloads } from "../components/RunArtifacts";
-import { MachineInfo, machineText } from "../components/RunInfo";
+import { MachineInfo } from "../components/RunInfo";
 import { RunConfig, RunProgress } from "../components/RunLive";
 import { NovelRenderDialog, NovelRenders } from "../components/NovelRenders";
 import { StageRoad } from "../components/StageRoad";
@@ -19,7 +19,7 @@ import { DensifyText } from "../components/DensifyInfo";
 import { useI18n } from "../i18n";
 import { useLive } from "../live";
 import { BetterArrow, visibleGroups } from "../metrics";
-import { go, href } from "../router";
+import { go, href, usePageTab } from "../router";
 import { runStatus } from "../runStatus";
 import { etaSeconds, trackProgress, type EtaTrack } from "../eta";
 import { clock } from "../components/JobProgress";
@@ -89,7 +89,7 @@ export function RunPage({ runId }: { runId: string }) {
   // Một dòng của bảng so sánh: cùng cách tính thời gian, số Gaussian, file PLY với trang so sánh.
   const report = useApi<List<ReportRow>>(`/api/report?run_id=${encodeURIComponent(runId)}`);
 
-  const [tab, setTab] = useState<Tab>("result");
+  const [tab, setTab] = usePageTab<Tab>(["result", "metrics", "stages", "artifacts", "videos", "logs", ...(run.data?.executor === "kaggle" ? ["kaggle" as Tab] : []), ...(run.data?.executor === "colab" ? ["colab" as Tab] : [])], "result");
   // Đường cong train đọc từ metrics.json: dùng khi không có số liệu trực tiếp (run đã xong).
   const curve = useApi<{ series: Record<string, [number, number][]> }>(tab === "metrics" ? `${base}/curve` : null);
   const curveSeries = Object.entries(curve.data?.series ?? {}).map(
@@ -119,10 +119,14 @@ export function RunPage({ runId }: { runId: string }) {
     setNovelRefresh((n) => n + 1);
   };
   const live = useRunEvents(runId, refresh);
-  // Run khác xong hoặc đổi trạng thái (ví dụ việc Kaggle tải về xong) cũng làm mới trang này.
+  // Run khác xong hoặc đổi trạng thái (ví dụ việc Kaggle tải về xong) làm mới tóm tắt run;
+  // bấm Làm mới trên topbar làm mới toàn bộ chi tiết run (stage, log, video, artifact, report).
   useEffect(() => {
     if (liveAll.tick) run.reload();
   }, [liveAll.tick]);
+  useEffect(() => {
+    if (liveAll.manualRefresh) refresh();
+  }, [liveAll.manualRefresh]);
 
   // Thời gian stage train gồm cả khởi động, lưu checkpoint, đánh giá cuối và render video, không chỉ
   // các bước train: chia ra để người đọc biết phần nào tốn bao lâu (summary.json: train_time_s,
@@ -141,14 +145,35 @@ export function RunPage({ runId }: { runId: string }) {
     [run.data, live.statuses],
   );
   useEffect(() => {
-    if (run.data?.status === "failed") setTab("logs");
-  }, [run.data?.status]);
+    setLogStage("__engine__");
+  }, [runId]);
+  useEffect(() => {
+    const query = new URLSearchParams(window.location.hash.split("?")[1] ?? "");
+    if (run.data?.status === "failed" && !query.has("tab")) {
+      // Dùng replaceState để không đẩy thêm mục lịch sử, tránh kẹt nút Back của trình duyệt.
+      setTab("logs", { replace: true });
+      const firstFailed = (run.data.stages ?? []).find((s) => s.status === "failed" || s.error);
+      if (firstFailed) setLogStage(firstFailed.stage_id);
+    }
+  }, [run.data?.status, runId]);
 
   if (run.error) return <div className="page"><ErrorBox error={run.error} /></div>;
   if (!run.data) return <div className="page"><Loading rows={6} /></div>;
   const data = run.data;
   const status = live.statuses.__run__ ?? data.status;
+  const shownStatus = runStatus(data, live.statuses.__run__);
   const active = status === "running" || status === "pending";
+  const localActive = active && data.executor === "local";
+  const canDelete = shownStatus !== "running";
+  const activeKaggleJob =
+    data.executor === "kaggle"
+      ? liveAll.jobs.find(
+          (j) =>
+            (j.kind === "kaggle_pull" || j.kind === "kaggle_push") &&
+            (j.status === "queued" || j.status === "running") &&
+            j.label.includes(runId),
+        )
+      : undefined;
   const failed = stages.filter((s) => s.error);
   const hasSplats = Boolean(splats.data?.preview || splats.data?.ply);
   const approachLevel = approaches?.[data.approach.approach_id]?.level;
@@ -175,16 +200,28 @@ export function RunPage({ runId }: { runId: string }) {
     }
   };
 
+  const queueKaggle = async (kind: "push" | "pull") => {
+    try {
+      await post(`/api/kaggle/${seg(runId)}/${kind}`);
+      toast({ kind: "ok", title: t(`run.kaggle.${kind}_queued`) });
+      liveAll.refreshJobs();
+    } catch (err) {
+      toast({ kind: "bad", title: t(`run.kaggle.${kind}_queued`), detail: asApiError(err).message });
+    }
+  };
+
   const summary = data.summary;
   const row = report.data?.items[0];
+  const executorLabel = data.executor === "kaggle" ? "Kaggle" : data.executor === "colab" ? "Colab" : t("new.executor.local");
   return (
     <div className="page">
       <PageHead
-        title={data.run_id}
+        title={approaches?.[data.approach.approach_id]?.name ?? data.approach.approach_id}
         meta={
           <>
+            <span className="run-id">{data.run_id}</span>
             <div className="row wrap" style={{ gap: 12 }}>
-              <Status value={runStatus(data, live.statuses.__run__)} />
+              <Status value={shownStatus} />
               {data.approach.quick && (
                 <span className="tag warn row" style={{ gap: 4 }}>
                   <Zap size={15} />
@@ -195,63 +232,21 @@ export function RunPage({ runId }: { runId: string }) {
               {data.executor !== "local" && (
                 <span className="tag info">
                   <Cloud size={15} />
-                  {data.executor === "kaggle" ? "Kaggle" : "Colab"}
+                  {executorLabel}
                 </span>
               )}
               <span className="small muted">{t("run.meta.created", { when: ago(data.created_utc ?? null, locale) })}</span>
             </div>
-            <dl className="facts">
-              <div>
-                <dt>{t("run.facts.scene")}</dt>
-                <dd><a href={href({ page: "scene", sceneId: data.scene_id })}>{data.scene_id}</a></dd>
-              </div>
-              <div>
-                <dt>{t("run.facts.split")}</dt>
-                <dd>{data.split_id}</dd>
-              </div>
-              <div>
-                <dt>{t("run.facts.approach")}</dt>
-                <dd>{`${data.approach.approach_id} ${data.approach.version}`}</dd>
-              </div>
-              <div>
-                <dt>{t("run.facts.options")}</dt>
-                <dd>
-                  <ConfigText approachId={data.approach.approach_id} options={data.approach.options ?? {}} preset={data.approach.preset} params={data.train_params} />
-                  {summary?.speedups && summary.speedups.length > 0 && (
-                    <div>
-                      <SpeedupText speedups={summary.speedups} />
-                    </div>
-                  )}
-                </dd>
-              </div>
-              <div>
-                <dt>{t("run.facts.densify")}</dt>
-                <dd>
-                  <DensifyText info={data.densify} />
-                </dd>
-              </div>
-              <div>
-                <dt>{t("run.facts.machine")}</dt>
-                <dd className="row" style={{ gap: 2 }}>
-                  {machineText(data.env, t("run.facts.no_gpu"))}
-                  {(data.env?.machines ?? []).length > 0 && data.env && (
-                    <InfoTip>
-                      <MachineInfo env={data.env} />
-                    </InfoTip>
-                  )}
-                </dd>
-              </div>
-            </dl>
           </>
         }
         actions={
           <>
-            {!active && (
+            {canDelete && (
               <button className="btn ghost icon" onClick={() => setDeleting(true)} title={t("common.action.delete")} aria-label={t("common.action.delete")}>
                 <Trash2 size={20} />
               </button>
             )}
-            {active && (
+            {active && data.executor === "local" && (
               <button className="btn danger" onClick={() => action(t("run.toast.cancel_requested"), `${base}/cancel`)}>
                 <Square size={18} />
                 {t("run.action.cancel")}
@@ -321,7 +316,26 @@ export function RunPage({ runId }: { runId: string }) {
               <Plus size={18} />
               {t("run.action.new_on_split")}
             </a>
-            <a className={`btn${hasSplats ? " primary" : ""}`} href={href({ page: "viewer", runId })} aria-disabled={!hasSplats}>
+            <a
+              className={`btn${hasSplats ? " primary" : ""}`}
+              href={hasSplats ? href({ page: "viewer", runId }) : undefined}
+              aria-disabled={!hasSplats}
+              tabIndex={!hasSplats ? -1 : undefined}
+              title={
+                hasSplats
+                  ? undefined
+                  : t(
+                      active
+                        ? "run.action.view3d_wait"
+                        : data.executor !== "local"
+                          ? "run.action.view3d_remote"
+                          : "run.action.view3d_missing",
+                    )
+              }
+              onClick={(e) => {
+                if (!hasSplats) e.preventDefault();
+              }}
+            >
               <Box size={19} />
               {t("run.action.view3d")}
             </a>
@@ -329,7 +343,63 @@ export function RunPage({ runId }: { runId: string }) {
         }
       />
 
+      {localActive && <RunProgress runId={runId} data={data} stages={stages} progress={live.progress} />}
+
+      {data.executor === "kaggle" && data.remote && (
+        <Note
+          kind={
+            shownStatus === "failed" || shownStatus === "remote_failed"
+              ? "error"
+              : shownStatus === "succeeded"
+                ? "success"
+                : shownStatus === "running" || shownStatus === "pending"
+                  ? "info"
+                  : "warn"
+          }
+          title={t(`run.kaggle.banner.${shownStatus}`)}
+          actions={
+            <>
+              {!data.remote.pushed && (
+                <button className="btn primary sm" onClick={() => void queueKaggle("push")} disabled={Boolean(activeKaggleJob)}>
+                  <CloudUpload size={16} />
+                  {t("run.kaggle.push_first")}
+                </button>
+              )}
+              {data.remote.pushed && (
+                <button
+                  className={shownStatus === "remote_done" || shownStatus === "remote_failed" ? "btn primary sm" : "btn sm"}
+                  onClick={() => void queueKaggle("pull")}
+                  disabled={Boolean(activeKaggleJob)}
+                  title={activeKaggleJob ? t("run.kaggle.pull_busy") : undefined}
+                >
+                  <CloudDownload size={16} />
+                  {t("run.kaggle.pull")}
+                </button>
+              )}
+              <button className="btn ghost sm" onClick={() => setTab("kaggle")}>
+                {t("run.kaggle.open_tab")}
+              </button>
+            </>
+          }
+        >
+          {activeKaggleJob
+            ? t("run.kaggle.banner.job_active", {
+                status: t(`common.status.${activeKaggleJob.status}`),
+                label: activeKaggleJob.label,
+              })
+            : t(`run.kaggle.banner.hint.${shownStatus}`)}
+        </Note>
+      )}
+
       <StageRoad
+        onSelect={(stageId, stageStatus) => {
+          if (stageStatus === "failed") {
+            setTab("logs");
+            setLogStage(stageId);
+          } else {
+            setTab("stages");
+          }
+        }}
         stages={stages.map((s) => ({
           stage_id: s.stage_id,
           status: s.status,
@@ -351,15 +421,42 @@ export function RunPage({ runId }: { runId: string }) {
         }))}
       />
 
-      {failed.map((s) => (
-        <div className="alert" role="alert" key={s.stage_id}>
-          <div>
-            <strong>{s.error?.message}</strong>
+      {failed.map((s) => {
+        const rawMsg = s.error?.message ?? "";
+        const isLong = rawMsg.length > 220;
+        const preview = isLong ? `${rawMsg.slice(0, 220).trimEnd()}…` : rawMsg;
+        return (
+          <Note
+            key={s.stage_id}
+            kind="error"
+            role="alert"
+            className="run-error-alert"
+            title={<span className="run-error-summary">{preview}</span>}
+            actions={
+              <button
+                type="button"
+                className="btn sm"
+                onClick={() => {
+                  setTab("logs");
+                  setLogStage(s.stage_id);
+                }}
+              >
+                {t("run.error.open_log", { stage: s.stage_id })}
+              </button>
+            }
+          >
+            {isLong && (
+              <details className="run-error-more">
+                <summary>{t("run.error.show_full")}</summary>
+                <pre className="run-error-full">{rawMsg}</pre>
+              </details>
+            )}
             <div className="detail">{t("run.error.where", { log: String(s.error?.details?.log ?? "d2s/log.txt") })}</div>
-          </div>
-        </div>
-      ))}
+          </Note>
+        );
+      })}
 
+      <div className="workspace-grid">
       <section className="panel">
         <Tabs<Tab>
           value={tab}
@@ -378,8 +475,6 @@ export function RunPage({ runId }: { runId: string }) {
         <div className={`panel-body${tab === "logs" || tab === "stages" ? " flush" : ""}`}>
           {tab === "result" && (
             <div className="stack">
-              {active && <RunProgress runId={runId} data={data} stages={stages} progress={live.progress} />}
-              {!active && <RunDownloads runId={runId} nurec={data.approach.approach_id === "nurec"} />}
             {!summary ? (
               active ? null : (
                 <Empty title={t("run.result.none")}>
@@ -390,8 +485,8 @@ export function RunPage({ runId }: { runId: string }) {
               <div className="stack">
                 {row &&
                   visibleGroups([row]).map((group) => (
-                    <section key={group.id} className="stack" style={{ gap: 8 }}>
-                      <h3 className="small muted row" style={{ gap: 2 }}>
+                    <section key={group.id} className="stack" style={{ gap: 12 }}>
+                      <h3 className="metric-group-title row" style={{ gap: 4 }}>
                         {t(group.label)}
                         <InfoTip>
                           {t(group.hint)}
@@ -405,19 +500,17 @@ export function RunPage({ runId }: { runId: string }) {
                               })}
                         </InfoTip>
                       </h3>
-                      <div className="panel">
-                        <div className="stat-row">
-                          {group.metrics.map((metric) => (
-                            <Stat
-                              key={metric.key}
-                              better={metric.better}
-                              label={t(metric.label)}
-                              hint={metric.hint ? t(metric.hint, { resolution: summary.render_resolution ?? "–" }) : undefined}
-                              value={metric.format(row)}
-                              unit={metric.unit}
-                            />
-                          ))}
-                        </div>
+                      <div className="stat-row">
+                        {group.metrics.map((metric) => (
+                          <Stat
+                            key={metric.key}
+                            better={metric.better}
+                            label={t(metric.label)}
+                            hint={metric.hint ? t(metric.hint, { resolution: summary.render_resolution ?? "–" }) : undefined}
+                            value={metric.format(row)}
+                            unit={metric.unit}
+                          />
+                        ))}
                       </div>
                     </section>
                   ))}
@@ -447,6 +540,7 @@ export function RunPage({ runId }: { runId: string }) {
                 )}
               </div>
             )}
+              {!active && <RunDownloads runId={runId} nurec={data.approach.approach_id === "nurec"} />}
               <RunConfig data={data} stages={stages} approach={approaches?.[data.approach.approach_id]} />
             </div>
           )}
@@ -458,7 +552,7 @@ export function RunPage({ runId }: { runId: string }) {
                   {curveSeries.map(([name, points]) => (
                     <figure key={name} style={{ margin: 0 }}>
                       <figcaption className="row">
-                        <b className="grow">{t(`run.curve.${name}`)}</b>
+                        <b className="grow">{curveLabel(name)}</b>
                         <span className="dense muted">{name === "gaussians" ? count(points[points.length - 1].y) : points[points.length - 1].y.toFixed(name === "loss" ? 4 : 2)}</span>
                       </figcaption>
                       <LineChart points={points} label={curveLabel(name)} xLabel={t("run.curve.step")} />
@@ -478,7 +572,7 @@ export function RunPage({ runId }: { runId: string }) {
                       <b className="grow">{curveLabel(name)}</b>
                       <span className="dense muted">{points[points.length - 1].y.toFixed(4)}</span>
                     </figcaption>
-                    <LineChart points={points} label={t(`run.curve.${name}`)} xLabel={t("run.curve.step")} />
+                    <LineChart points={points} label={curveLabel(name)} xLabel={t("run.curve.step")} />
                   </figure>
                 ))}
               </div>
@@ -486,7 +580,7 @@ export function RunPage({ runId }: { runId: string }) {
 
           {tab === "stages" && (
             <div className="table-wrap">
-              <table>
+              <table className="run-stages-table">
                 <thead>
                   <tr>
                     <th>{t("run.stages.stage")}</th>
@@ -500,25 +594,25 @@ export function RunPage({ runId }: { runId: string }) {
                 <tbody>
                   {stages.map((s) => (
                     <tr key={s.stage_id}>
-                      <td className="id">{s.stage_id}</td>
-                      <td><Status value={s.status} /></td>
-                      <td className="small muted">{s.cache_hit ? t("run.stages.reused") : ""}</td>
-                      <td className="num">
+                      <td className="id nowrap">{s.stage_id}</td>
+                      <td className="nowrap"><Status value={s.status} /></td>
+                      <td className="small muted nowrap">{s.cache_hit ? t("run.stages.reused") : ""}</td>
+                      <td className="num stage-time-col">
                         {s.cache_hit ? (
-                          <span className="muted row" style={{ gap: 2, justifyContent: "flex-end" }}>
+                          <span className="muted row nowrap" style={{ gap: 2, justifyContent: "flex-end" }}>
                             {s.reused_duration_s ? t("run.stages.original", { time: duration(s.reused_duration_s) }) : "–"}
                             <InfoTip>{t("run.stages.original_hint")}</InfoTip>
                           </span>
                         ) : s.stage_id === "eval.standard" && s.status === "succeeded" ? (
-                          <span className="muted row" style={{ gap: 2, justifyContent: "flex-end" }}>
+                          <span className="muted row nowrap" style={{ gap: 2, justifyContent: "flex-end" }}>
                             {t("run.stages.eval_reads")}
                             <InfoTip>{t("run.stages.eval_reads_hint")}</InfoTip>
                           </span>
                         ) : (
                           <>
-                            {duration(s.duration_s)}
+                            <span className="nowrap">{duration(s.duration_s)}</span>
                             {s.stage_id.startsWith("train.") && trainBreakdown(s.duration_s) && (
-                              <div className="small muted" style={{ whiteSpace: "normal", textAlign: "right" }}>
+                              <div className="stage-time-note">
                                 {trainBreakdown(s.duration_s)}
                               </div>
                             )}
@@ -532,7 +626,22 @@ export function RunPage({ runId }: { runId: string }) {
                           </span>
                         )}
                       </td>
-                      <td className="small muted">{paramsLabel(approaches?.[data.approach.approach_id], (s.params ?? {}) as Record<string, unknown>) || "–"}</td>
+                      <td className="small muted">
+                        {(() => {
+                          const text = paramsLabel(approaches?.[data.approach.approach_id], (s.params ?? {}) as Record<string, unknown>);
+                          if (!text) return "–";
+                          if (text.length <= 100) return text;
+                          return (
+                            <details className="stage-params">
+                              <summary>
+                                <span className="stage-params-preview">{text}</span>
+                                <span className="stage-params-toggle">{t("run.stages.params_more")}</span>
+                              </summary>
+                              <div className="stage-params-full">{text}</div>
+                            </details>
+                          );
+                        })()}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -559,6 +668,7 @@ export function RunPage({ runId }: { runId: string }) {
                 refreshKey={novelRefresh}
                 canRender={canNovelRender}
                 novelStage={novelStage}
+                compactEmpty={(videos.data?.items ?? []).length > 0}
                 onOpenDialog={() => setNovelOpen(true)}
               />
               {(videos.data?.items ?? []).length === 0 ? (
@@ -624,6 +734,40 @@ export function RunPage({ runId }: { runId: string }) {
           {tab === "colab" && <ColabPanel runId={runId} />}
         </div>
       </section>
+      <aside className="inspector">
+        <h2>{t("workspace.details")}</h2>
+        <dl className="facts">
+          <div><dt>{t("run.facts.approach")}</dt><dd>{`${data.approach.approach_id} ${data.approach.version}`}</dd></div>
+          <div><dt>{t("new.field.executor")}</dt><dd>{executorLabel}</dd></div>
+          <div><dt>{t("run.facts.scene")}</dt><dd><a href={href({ page: "scene", sceneId: data.scene_id })}>{data.scene_id}</a></dd></div>
+          <div><dt>{t("run.facts.split")}</dt><dd>{data.split_id}</dd></div>
+          {summary?.train_time_s != null && <div><dt>{t("run.result.train_time")}</dt><dd>{duration(summary.train_time_s)}</dd></div>}
+        </dl>
+        <div className="inspector-section">
+          <h3>{t("run.facts.options")}</h3>
+          <div style={{ marginTop: 8 }}>
+            <ConfigText approachId={data.approach.approach_id} options={data.approach.options ?? {}} preset={data.approach.preset} params={data.train_params} />
+            {summary?.speedups && summary.speedups.length > 0 && (
+              <div style={{ marginTop: 6 }}>
+                <SpeedupText speedups={summary.speedups} />
+              </div>
+            )}
+            {data.densify && (
+              <div className="small muted" style={{ marginTop: 8 }}>
+                <strong style={{ color: "var(--text)", fontWeight: 550 }}>{t("run.facts.densify")}:</strong>{" "}
+                <DensifyText info={data.densify} />
+              </div>
+            )}
+          </div>
+        </div>
+        {data.env && (data.env.machines ?? []).length > 0 && (
+          <div className="inspector-section">
+            <h3>{t("run.facts.machine")}</h3>
+            <div style={{ marginTop: 8 }}><MachineInfo env={data.env} /></div>
+          </div>
+        )}
+      </aside>
+      </div>
 
       {refine && (
         <Confirm
@@ -777,7 +921,9 @@ function KagglePanel({ runId }: { runId: string }) {
   const { t, locale } = useI18n();
   const toast = useToast();
   const live = useLive();
-  const state = useApi<KaggleStatus>(`/api/kaggle/${seg(runId)}?_=${live.tick}`);
+  // Gọi Kaggle CLI tốn vài giây: chỉ hỏi khi mở tab, khi bấm Làm mới trên topbar, khi bấm nút
+  // Kiểm tra Kaggle, hoặc ngay khi việc đẩy/tải của run này xong (không chạy lại theo mọi SSE).
+  const state = useApi<KaggleStatus>(`/api/kaggle/${seg(runId)}?_=${live.manualRefresh}`);
   const job = async (kind: "push" | "pull") => {
     try {
       await post(`/api/kaggle/${seg(runId)}/${kind}`);
@@ -787,8 +933,30 @@ function KagglePanel({ runId }: { runId: string }) {
       toast({ kind: "bad", title: t(`run.kaggle.${kind}_queued`), detail: asApiError(err).message });
     }
   };
+  const activeJob = live.jobs.find(
+    (j) =>
+      (j.kind === "kaggle_pull" || j.kind === "kaggle_push") &&
+      (j.status === "queued" || j.status === "running") &&
+      j.label.includes(runId),
+  );
+  const hadActiveJob = useRef(false);
+  useEffect(() => {
+    if (activeJob) hadActiveJob.current = true;
+    else if (hadActiveJob.current) {
+      hadActiveJob.current = false;
+      state.reload();
+    }
+  }, [Boolean(activeJob)]);
   return (
     <div className="stack" style={{ gap: 15 }}>
+      {activeJob && (
+        <Note>
+          {t("run.kaggle.banner.job_active", {
+            status: t(`common.status.${activeJob.status}`),
+            label: activeJob.label,
+          })}
+        </Note>
+      )}
       {state.error && state.error.code !== "kaggle_failed" && <ErrorBox error={state.error} />}
       {state.error?.code === "kaggle_failed" && <Note kind="warn">{state.error.message}</Note>}
       {state.data && (
@@ -821,13 +989,30 @@ function KagglePanel({ runId }: { runId: string }) {
         </dl>
       )}
       <div className="row wrap">
-        <button className="btn" onClick={() => job("push")}>
+        <button className="btn" onClick={() => job("push")} disabled={Boolean(activeJob)}>
           <CloudUpload size={19} />
           {t("run.kaggle.push")}
         </button>
-        <button className="btn" onClick={() => job("pull")} disabled={!state.data}>
+        <button
+          className="btn"
+          onClick={() => job("pull")}
+          disabled={!state.data || Boolean(activeJob)}
+          title={
+            activeJob
+              ? t("run.kaggle.pull_busy")
+              : state.loading
+                ? t("workspace.checking")
+                : !state.data
+                  ? t("run.kaggle.pull_not_pushed")
+                  : undefined
+          }
+        >
           <CloudDownload size={19} />
           {t("run.kaggle.pull")}
+        </button>
+        <button className="btn" onClick={() => state.reload()} disabled={state.loading}>
+          <RefreshCw size={19} className={state.loading ? "spin" : undefined} />
+          {t("run.kaggle.check")}
         </button>
         <InfoTip>{t("run.kaggle.hint")}</InfoTip>
       </div>
@@ -839,9 +1024,23 @@ function ColabPanel({ runId }: { runId: string }) {
   const { t, locale } = useI18n();
   const toast = useToast();
   const live = useLive();
-  // Mỗi lần hỏi là một lệnh colab exec vài giây trên máy chạy Studio, nên chỉ hỏi khi mở tab, khi
-  // một run đổi trạng thái, hoặc khi bấm Làm mới.
-  const state = useApi<ColabStatus>(`/api/colab/${seg(runId)}?_=${live.tick}`);
+  // Mỗi lần hỏi là một lệnh colab exec vài giây trên máy chạy Studio, nên chỉ hỏi khi mở tab,
+  // khi bấm Làm mới trên topbar, khi việc đẩy/tải xong, hoặc khi bấm Kiểm tra Colab.
+  const state = useApi<ColabStatus>(`/api/colab/${seg(runId)}?_=${live.manualRefresh}`);
+  const activeJob = live.jobs.find(
+    (j) =>
+      (j.kind === "colab_pull" || j.kind === "colab_push") &&
+      (j.status === "queued" || j.status === "running") &&
+      j.label.includes(runId),
+  );
+  const hadActiveJob = useRef(false);
+  useEffect(() => {
+    if (activeJob) hadActiveJob.current = true;
+    else if (hadActiveJob.current) {
+      hadActiveJob.current = false;
+      state.reload();
+    }
+  }, [Boolean(activeJob)]);
   const job = async (kind: "push" | "pull") => {
     try {
       await post(`/api/colab/${seg(runId)}/${kind}`);
@@ -907,7 +1106,7 @@ function ColabPanel({ runId }: { runId: string }) {
         </button>
         <button className="btn" onClick={() => state.reload()} disabled={state.loading}>
           <RefreshCw size={19} className={state.loading ? "spin" : undefined} />
-          {t("run.colab.refresh")}
+          {t("run.colab.check")}
         </button>
         <button className="btn" onClick={() => void stop()} disabled={!data || data.status === "lost"}>
           <Power size={19} />
@@ -924,7 +1123,7 @@ function Stat({ label, value, unit, hint, better }: { label: string; value: stri
   return (
     <div className="stat">
       <div className="label">
-        <span className="ellipsis">{label}</span>
+        <span>{label}</span>
         <BetterArrow better={better} />
         {hint && <InfoTip>{hint}</InfoTip>}
       </div>

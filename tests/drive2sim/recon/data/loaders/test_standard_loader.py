@@ -597,3 +597,106 @@ def test_viewer_mode_skips_missing_images_folder(tmp_path: Path) -> None:
     loaded = StandardPixelSource("kitti360", config, str(scene), 0, 2)
     assert loaded.camera_data[0].images is None
     assert loaded.camera_data[1].camera_model == "fisheye"
+
+
+def test_standard_loader_supports_ideal_pinhole_and_ftheta(tmp_path: Path) -> None:
+    import json
+
+    scene = tmp_path / "custom_scene"
+    for folder in ("images", "intrinsics", "extrinsics", "ego_pose"):
+        (scene / folder).mkdir(parents=True)
+    width, height = 64, 48
+    for frame in range(2):
+        pose = np.eye(4, dtype=np.float64)
+        pose[0, 3] = float(frame)
+        np.savetxt(scene / "ego_pose" / f"{frame:03d}.txt", pose)
+        for cam in range(2):
+            arr = np.full((height, width, 3), 120 + frame * 20, dtype=np.uint8)
+            Image.fromarray(arr).save(scene / "images" / f"{frame:03d}_{cam}.png")
+    for cam in range(2):
+        np.savetxt(scene / "extrinsics" / f"{cam}.txt", np.eye(4, dtype=np.float64))
+    # Camera 0: ideal_pinhole with 4 intrinsics values (fx, fy, cx, cy)
+    (scene / "intrinsics" / "0.txt").write_text("50.0 50.0 32.0 24.0\n", encoding="utf-8")
+    # Camera 1: ftheta with JSON calibration
+    ftheta_calib = {
+        "resolution": [width, height],
+        "principal_point": [width / 2.0, height / 2.0],
+        "reference_poly": "PIXELDIST_TO_ANGLE",
+        "pixeldist_to_angle_poly": [0.0, 1.0 / 50.0, 0.0, 0.0, 0.0, 0.0],
+        "angle_to_pixeldist_poly": [0.0, 50.0, 0.0, 0.0, 0.0, 0.0],
+        "max_angle": 1.2,
+        "linear_cde": [1.0, 0.0, 0.0],
+    }
+    (scene / "intrinsics" / "1.json").write_text(json.dumps(ftheta_calib), encoding="utf-8")
+    manifest = {
+        "schema_version": "d2s-manifest/1.2",
+        "scene_id": "custom_ftheta_test",
+        "source": {
+            "dataset": "custom",
+            "sequence_id": "01",
+            "converter": "custom.script",
+            "converter_version": "0.1.0",
+        },
+        "track": "fisheye",
+        "cameras": [
+            {
+                "camera_id": "front_ideal",
+                "model": "ideal_pinhole",
+                "resolution": [width, height],
+                "shutter": "GLOBAL",
+            },
+            {
+                "camera_id": "front_ftheta",
+                "model": "ftheta",
+                "resolution": [width, height],
+                "shutter": "GLOBAL",
+            },
+        ],
+        "lidars": [],
+        "timeline": {"reference_sensor": "front_ideal", "num_frames": 2},
+        "available": {"lidar": False, "cuboids": "none", "egocar_mask": False},
+    }
+    import yaml
+
+    (scene / "manifest.yaml").write_text(
+        yaml.safe_dump(manifest, sort_keys=False), encoding="utf-8"
+    )
+    config = OmegaConf.create(
+        {
+            "cameras": [0, 1],
+            "downscale": 1,
+            "downscale_when_loading": [2],  # intentionally shorter to test dynamic fallback
+            "undistort": False,
+            "test_image_stride": 0,
+            "load_sky_mask": False,
+            "load_dynamic_mask": False,
+            "load_objects": False,
+            "load_smpl": False,
+            "sampler": {"buffer_downscale": 1, "buffer_ratio": 0.0, "start_enhance_weight": 1},
+        }
+    )
+    loaded = StandardPixelSource("standard", config, str(scene), 0, 2)
+    cam0 = loaded.camera_data[0]
+    cam1 = loaded.camera_data[1]
+    assert cam0.camera_model == "pinhole"
+    assert cam1.camera_model == "ftheta"
+    assert cam1.ftheta_parameters is not None
+    assert list(cam1.ftheta_parameters["resolution"]) == [width // 2, height // 2]
+
+    image0, info0 = cam0.get_image(0)
+    assert image0["pixels"].shape == (height // 2, width // 2, 3)
+    assert info0["height"] == height // 2
+
+    image1, info1 = cam1.get_image(0)
+    assert image1["pixels"].shape == (height // 2, width // 2, 3)
+    assert info1["camera_model"] == "ftheta"
+    assert list(info1["ftheta_parameters"]["resolution"]) == [width // 2, height // 2]
+    assert image1["valid_masks"].any()
+
+    # Project a 3D point directly in front of camera 1 (+Z in OpenCV camera frame)
+    pts = torch.tensor([[0.0, 0.0, 5.0], [1.0, 0.0, 5.0]], dtype=torch.float32)
+    uv, depth, valid = cam1.project_points(pts, 0)
+    assert valid.all()
+    assert torch.allclose(depth, torch.tensor([5.0, 5.0]), atol=1e-4)
+    assert uv[0, 0] == pytest.approx(width / 4.0 + 0.5, abs=1.0)
+    assert uv[0, 1] == pytest.approx(height / 4.0 + 0.5, abs=1.0)
