@@ -60,7 +60,8 @@ def add_plan_arguments(parser: argparse.ArgumentParser) -> None:
 KIND_LABELS = {
     "per_scene": "tối ưu theo từng cảnh",
     "feed_forward": "feed-forward",
-    "slam": "SLAM",
+    "hybrid": "hybrid (feed-forward + tối ưu)",
+    "slam": "SLAM (dựng tăng dần trực tuyến)",
 }
 
 

@@ -34,7 +34,7 @@ from drive2sim.engine.registry import REGISTRY, StageRegistry, load_builtin_stag
 from drive2sim.engine.resolve import ApproachDisabledError, BlockedError, ResolveError, resolve
 
 MIN_RECOMMENDED_FRAMES = 10
-_KIND_ORDER = {"per_scene": 0, "feed_forward": 1, "slam": 2}
+_KIND_ORDER = {"per_scene": 0, "feed_forward": 1, "hybrid": 2, "slam": 3}
 
 
 def _normalize_model(model: str) -> str:

@@ -68,6 +68,8 @@ def test_approach_ok() -> None:
 
 def test_approach_kind_defaults_to_per_scene_and_rejects_unknown_values() -> None:
     assert Approach.model_validate(APPROACH).kind == "per_scene"
+    hybrid = Approach.model_validate(modified(APPROACH, lambda d: d.update(kind="hybrid")))
+    assert hybrid.kind == "hybrid"
     slam = Approach.model_validate(modified(APPROACH, lambda d: d.update(kind="slam")))
     assert slam.kind == "slam"
     with pytest.raises(ValidationError):

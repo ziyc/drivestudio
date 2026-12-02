@@ -185,11 +185,11 @@ theo từng mốc. Không thay loader, định dạng cảnh hay cách chọn ca
 
 ### 2.5 Approach là danh sách stage, có mục cấu hình, ràng buộc và preset
 
-**Thuật ngữ (28/11/2026).** Với người dùng, *hướng tiếp cận* là `kind` (tối ưu theo từng cảnh, feed-forward, SLAM) và *phương pháp* là một thuật toán cụ thể (OmniRe, PVG, Instant NuRec...). File và định danh trong code giữ tên `approach` (một file approach là một **phương pháp**), vì đổi tên sẽ phá `run.json` cũ, API, gói job Kaggle, Colab và test mà không thêm gì cho người dùng; Studio và phần chữ của CLI hiển thị "phương pháp" và "hướng tiếp cận" (SPEC mục 3).
+**Thuật ngữ (28/11/2026).** Với người dùng, *hướng tiếp cận* là `kind` (`per_scene`, `feed_forward`, `hybrid`, `slam`) và *phương pháp* là một thuật toán cụ thể (OmniRe, PVG, Instant NuRec...). File và định danh trong code giữ tên `approach` (một file approach là một **phương pháp**), vì đổi tên sẽ phá `run.json` cũ, API, gói job Kaggle, Colab và test mà không thêm gì cho người dùng; Studio và phần chữ của CLI hiển thị "phương pháp" và "hướng tiếp cận" (SPEC mục 3).
 
 **Khái niệm.**
 - *Stage* là một lớp Python đăng ký theo tên (ví dụ `init.depth`), khai báo phiên bản, tham số, kiểu artifact vào và ra, có dùng LiDAR không, có được cache không (CONTRACTS mục 5.1).
-- *Approach* là file `drive2sim/approaches/<id>.yaml` gồm: danh sách stage chạy lần lượt; *mục cấu hình* (`options`) cho những khâu thay thế được cho nhau; *ràng buộc* (`constraints`) giữa các mục cấu hình; *preset* là tổ hợp cấu hình đặt sẵn; cùng track, mức năng lực, điều kiện dữ liệu (CONTRACTS mục 4) và loại phương pháp `kind` (`per_scene`, `feed_forward`, `slam`; chỉ để trang Chạy mới chia nhóm approach, engine không đọc).
+- *Approach* là file `drive2sim/approaches/<id>.yaml` gồm: danh sách stage chạy lần lượt; *mục cấu hình* (`options`) cho những khâu thay thế được cho nhau; *ràng buộc* (`constraints`) giữa các mục cấu hình; *preset* là tổ hợp cấu hình đặt sẵn; cùng track, mức năng lực, điều kiện dữ liệu (CONTRACTS mục 4) và loại phương pháp `kind` (`per_scene`, `feed_forward`, `hybrid`, `slam`; chỉ để trang Chạy mới chia nhóm approach, engine không đọc).
 - *Tuyến tính*: các stage chạy đúng thứ tự trong file, mỗi lần một stage. Một stage dùng được kết quả của bất kỳ stage nào đứng trước. Không có điều kiện, nhánh song song hay vòng lặp lúc đang chạy.
 - *Mục cấu hình* được quyết định **trước khi chạy** (người dùng chọn trên Studio hoặc CLI, hoặc engine tự chọn theo manifest với giá trị `auto`). Sau khi thay mục cấu hình bằng lựa chọn cụ thể, danh sách stage là cố định.
 

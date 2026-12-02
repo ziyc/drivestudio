@@ -18,7 +18,7 @@ import { EnvInstall } from "../components/EnvInstall";
 const lensModel = (model: string) => (model === "ideal_pinhole" ? "opencv_pinhole" : model);
 
 // Thứ tự nhóm approach ở Chạy mới (CONTRACTS 4.1, trường `kind`).
-const APPROACH_KINDS = ["per_scene", "feed_forward", "slam"] as const;
+const APPROACH_KINDS = ["per_scene", "feed_forward", "hybrid", "slam"] as const;
 
 const show = (value: OptionValue) => (typeof value === "boolean" ? (value ? "true" : "false") : String(value));
 
@@ -290,11 +290,36 @@ export function NewRunPage({
 
           <section className="form-step"><Panel title={t("new.section.approach")}>
             {!approaches.data && <Skeleton height={64} />}
-            <Segmented label={t("new.kind.label")} value={kindFilter} onChange={setKindFilter}
-              options={APPROACH_KINDS.map((kind) => ({ value: kind, label: t(`new.kind.${kind}`) }))} />
+            <div className="kind-tabs" role="group" aria-label={t("new.kind.label")}>
+              {APPROACH_KINDS.map((kind) => {
+                const count = (approaches.data?.items ?? []).filter((a) => (a.kind ?? "per_scene") === kind).length;
+                return (
+                  <button
+                    key={kind}
+                    type="button"
+                    className="kind-tab"
+                    data-kind={kind}
+                    aria-pressed={kind === kindFilter}
+                    onClick={() => setKindFilter(kind)}
+                  >
+                    <span className="kind-tab-name">{t(`new.kind.${kind}`)}</span>
+                    <span className="kind-tab-count">{count}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <p className="small muted kind-hint">{t(`new.kind.${kindFilter}.hint`)}</p>
             {APPROACH_KINDS.filter((kind) => kind === kindFilter).map((kind) => {
               const items = (approaches.data?.items ?? []).filter((a) => (a.kind ?? "per_scene") === kind);
-              if (items.length === 0) return null;
+              if (items.length === 0) {
+                return (
+                  <section key={kind} className="approach-group" data-kind={kind}>
+                    <Note kind="info" title={t("new.kind.hybrid.empty_title")}>
+                      {t("new.kind.hybrid.empty_body")}
+                    </Note>
+                  </section>
+                );
+              }
               return (
                 <section key={kind} className="approach-group" data-kind={kind}>
                   <h4 className="approach-group-title">

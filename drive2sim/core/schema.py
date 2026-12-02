@@ -53,10 +53,10 @@ CAMERA_TRACK: dict[str, str] = {
     "ftheta": "fisheye",
 }
 Level = Literal["L1", "L2", "L3", "L4"]
-# Loại phương pháp của approach, để Studio chia nhóm: ``per_scene`` train riêng cho từng cảnh,
-# ``feed_forward`` suy ra cảnh bằng một lần chạy model đã học sẵn, ``slam`` vừa ước lượng pose
-# camera vừa dựng bản đồ.
-ApproachKind = Literal["per_scene", "feed_forward", "slam"]
+# Loại phương pháp của approach, để Studio chia nhóm: ``per_scene`` tối ưu theo từng cảnh,
+# ``feed_forward`` suy ra cảnh bằng một lần chạy model đã học sẵn, ``hybrid`` kết hợp khởi tạo
+# feed-forward rồi tối ưu offline để tinh chỉnh, ``slam`` vừa ước lượng pose vừa dựng bản đồ.
+ApproachKind = Literal["per_scene", "feed_forward", "hybrid", "slam"]
 # Cách approach dựng vật chuyển động (xe, người): theo box 3D, theo thời gian, tuỳ mục cấu hình,
 # hoặc không dựng (bản đồ tĩnh). CONTRACTS mục 4.1.
 Dynamics = Literal["boxes", "time", "option", "static"]
