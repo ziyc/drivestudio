@@ -22,25 +22,52 @@ function StageIcon({ stage }: { stage: RoadStage }) {
   return <CircleDashed size={15} />;
 }
 
-export function StageRoad({ stages }: { stages: RoadStage[] }) {
+export function StageRoad({
+  stages,
+  onSelect,
+}: {
+  stages: RoadStage[];
+  onSelect?: (stageId: string, status: string) => void;
+}) {
   const { t } = useI18n();
   return (
     <ol className="road" aria-label={t("run.stages.title")}>
-      {stages.map((stage) => (
-        <li key={stage.stage_id} className={stage.status} title={stage.stage_id}>
-          <div className="stage row" style={{ gap: 6 }}>
-            <span className="ellipsis">{stage.stage_id}</span>
-            {stage.lidar && <span className="tag lidar-tag">{t("run.stages.lidar")}</span>}
-          </div>
-          <div className="note">
-            <StageIcon stage={stage} />
-            <span className="ellipsis">{stage.note ?? t(`common.status.${stage.status}`)}</span>
-          </div>
-          {stage.status === "running" && stage.fraction != null && (
-            <span className="bar" style={{ width: `${Math.round(stage.fraction * 100)}%` }} />
-          )}
-        </li>
-      ))}
+      {stages.map((stage) => {
+        const noteText = stage.note ?? t(`common.status.${stage.status}`);
+        const interactive = Boolean(onSelect);
+        return (
+          <li
+            key={stage.stage_id}
+            className={`${stage.status}${interactive ? " clickable" : ""}`}
+            title={`${stage.stage_id} — ${noteText}`}
+            role={interactive ? "button" : undefined}
+            tabIndex={interactive ? 0 : undefined}
+            onClick={interactive ? () => onSelect!(stage.stage_id, stage.status) : undefined}
+            onKeyDown={
+              interactive
+                ? (e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      onSelect!(stage.stage_id, stage.status);
+                    }
+                  }
+                : undefined
+            }
+          >
+            <div className="stage row" style={{ gap: 6 }}>
+              <span className="ellipsis">{stage.stage_id}</span>
+              {stage.lidar && <span className="tag lidar-tag">{t("run.stages.lidar")}</span>}
+            </div>
+            <div className="note">
+              <StageIcon stage={stage} />
+              <span className="ellipsis">{noteText}</span>
+            </div>
+            {stage.status === "running" && stage.fraction != null && (
+              <span className="bar" style={{ width: `${Math.round(stage.fraction * 100)}%` }} />
+            )}
+          </li>
+        );
+      })}
     </ol>
   );
 }

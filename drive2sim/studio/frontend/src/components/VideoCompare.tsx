@@ -223,77 +223,81 @@ export function VideoCompare({ runId }: { runId: string }) {
   return (
     <div className="vc" tabIndex={0} onKeyDown={onKey}>
       <div className="vc-toolbar">
-        {items.length > 1 && (
+        <div className="vc-toolbar-row">
+          {items.length > 1 && (
+            <label className="vc-field">
+              <span className="small muted">{t("video.set")}</span>
+              <select value={current.id} onChange={(e) => setSetId(e.target.value)}>
+                {items.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {`${t(`video.set.${s.set}`)} · ${t("video.step", { step: s.step })}${s.postfix ? ` · ${s.postfix}` : ""}`}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <Segmented
+            label={t("video.mode")}
+            value={mode}
+            onChange={setMode}
+            options={[
+              { value: "wipe", label: t("video.mode.wipe") },
+              { value: "grid", label: t("video.mode.grid") },
+            ]}
+          />
           <label className="vc-field">
-            <span className="small muted">{t("video.set")}</span>
-            <select value={current.id} onChange={(e) => setSetId(e.target.value)}>
-              {items.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {`${t(`video.set.${s.set}`)} · ${t("video.step", { step: s.step })}${s.postfix ? ` · ${s.postfix}` : ""}`}
+            <span className="small muted">{t("common.camera")}</span>
+            <select value={camera} onChange={(e) => setCamera(e.target.value)} disabled={!layout}>
+              <option value={ALL}>{t("video.camera.all")}</option>
+              {(layout?.cameras ?? []).map((c) => (
+                <option key={c.name} value={c.name}>
+                  {c.name}
                 </option>
               ))}
             </select>
           </label>
-        )}
-        <Segmented
-          label={t("video.mode")}
-          value={mode}
-          onChange={setMode}
-          options={[
-            { value: "wipe", label: t("video.mode.wipe") },
-            { value: "grid", label: t("video.mode.grid") },
-          ]}
-        />
-        <label className="vc-field">
-          <span className="small muted">{t("common.camera")}</span>
-          <select value={camera} onChange={(e) => setCamera(e.target.value)} disabled={!layout}>
-            <option value={ALL}>{t("video.camera.all")}</option>
-            {(layout?.cameras ?? []).map((c) => (
-              <option key={c.name} value={c.name}>
-                {c.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        {mode === "wipe" ? (
-          <>
-            <label className="vc-field">
-              <span className="small muted">{t("video.left")}</span>
-              <select value={left} onChange={(e) => setLeft(e.target.value)}>
-                {options.map((o) => (
-                  <option key={o.value} value={o.value}>
-                    {o.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="vc-field">
-              <span className="small muted">{t("video.right")}</span>
-              <select value={right} onChange={(e) => setRight(e.target.value)}>
-                {options.map((o) => (
-                  <option key={o.value} value={o.value}>
-                    {o.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </>
-        ) : (
-          <div className="vc-chips" role="group" aria-label={t("video.channels")}>
-            {options.map((o) => (
-              <button
-                key={o.value}
-                type="button"
-                aria-pressed={gridChannels.includes(o.value)}
-                onClick={() =>
-                  setGridChannels((list) => (list.includes(o.value) ? list.filter((c) => c !== o.value) : [...list, o.value]))
-                }
-              >
-                {o.label}
-              </button>
-            ))}
-          </div>
-        )}
+        </div>
+        <div className="vc-toolbar-row">
+          {mode === "wipe" ? (
+            <>
+              <label className="vc-field">
+                <span className="small muted">{t("video.left")}</span>
+                <select value={left} onChange={(e) => setLeft(e.target.value)}>
+                  {options.map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="vc-field">
+                <span className="small muted">{t("video.right")}</span>
+                <select value={right} onChange={(e) => setRight(e.target.value)}>
+                  {options.map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </>
+          ) : (
+            <div className="vc-chips" role="group" aria-label={t("video.channels")}>
+              {options.map((o) => (
+                <button
+                  key={o.value}
+                  type="button"
+                  aria-pressed={gridChannels.includes(o.value)}
+                  onClick={() =>
+                    setGridChannels((list) => (list.includes(o.value) ? list.filter((c) => c !== o.value) : [...list, o.value]))
+                  }
+                >
+                  {o.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
 
       {!layout && <Note>{t("video.no_layout")}</Note>}

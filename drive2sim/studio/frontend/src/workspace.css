@@ -360,8 +360,9 @@ tr .row-actions { opacity: 1; }
   flex-wrap: wrap;
   gap: 3px;
 }
-.stat .value { font-size: 21px; line-height: 1.25; }
+.stat .value { font-size: 21px; line-height: 1.25; margin-top: auto; }
 .stat .value small { font-size: 13px; }
+.workspace-grid .panel .stat-row { grid-template-columns: repeat(auto-fill, minmax(156px, 1fr)); }
 @media (max-width: 1081px) {
   .stat, .stat:last-child { border: 1px solid var(--line); }
   .stat-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -618,8 +619,87 @@ pre.log {
 .btn { height: auto; }
 .btn.sm { height: auto; min-height: 28px; }
 .btn.icon { width: 32px; height: 32px; }
+
+/* Tinh chỉnh trang Tổng quan và Benchmark: thẻ cân đối, bảng rõ ràng, hộp quy tắc xếp hạng. */
+.overview-scene-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.overview-recent-table .run-id { max-width: 210px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.leader-row { border-radius: 6px; padding: 10px 8px; margin: 0 -8px; transition: background 0.12s; }
+.leader-row:hover { background: var(--raised); }
+.benchmark-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px 20px;
+}
+.benchmark-toolbar .field { min-width: 200px; }
+.benchmark-meta { align-items: center; padding-bottom: 6px; }
+.benchmark-rules {
+  padding: 10px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--raised);
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+.benchmark-rules b { color: var(--text); }
+.benchmark-card {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 16px 18px;
+}
+.benchmark-card > .panel { margin: 0; }
+.benchmark-card > .panel > .panel-head { padding-top: 0; }
+.benchmark-card > .panel > .panel-body { padding-bottom: 0; }
+.benchmark-table th { white-space: nowrap; background: var(--panel); }
+.benchmark-table th, .benchmark-table td { padding: 9px 7px; }
+.benchmark-table .run-id { max-width: 175px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.benchmark-table tr.is-winner td { background: color-mix(in srgb, var(--accent) 5%, transparent); }
+
+/* Tinh chỉnh trang chi tiết Run: StageRoad bấm được, hộp lỗi gọn, bảng Stage, VideoCompare. */
+.road li.clickable { cursor: pointer; transition: border-color 0.12s, background 0.12s; }
+.road li.clickable:hover { border-color: var(--line-strong); background: var(--panel); }
+.run-error-alert { align-items: flex-start; gap: 12px; }
+.run-error-summary { display: block; overflow-wrap: anywhere; line-height: 1.45; }
+.run-error-more { margin-top: 6px; font-size: 12px; }
+.run-error-more > summary { cursor: pointer; color: var(--muted); }
+.run-error-full {
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  font-size: 11.5px;
+  max-height: 180px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.run-stage-config {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px 14px;
+  background: var(--panel);
+}
+.run-stage-config > summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--muted);
+  list-style: none;
+}
+.run-stage-config > summary::-webkit-details-marker { display: none; }
+.run-stages-table th, .run-stages-table td { padding: 9px 7px; }
+.run-stages-table .stage-time-col { min-width: 120px; }
+.run-stages-table .stage-time-note { max-width: 190px; }
+.vc-toolbar { flex-direction: column; align-items: stretch; gap: 10px; }
+.vc-toolbar-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 14px; }
+
 .demo-short { display: none; }
 @media (max-width: 640px) {
+  .overview-scene-cards { grid-template-columns: 1fr; }
   .demo-label { display: none; }
   .demo-short { display: inline; }
   .topbar .demo-badge { font-size: 11px; padding: 4px 7px; gap: 4px; }

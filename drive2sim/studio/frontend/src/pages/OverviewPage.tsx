@@ -1,6 +1,6 @@
 // Không gian làm việc: ưu tiên run cần chú ý, công việc đang chạy và kết quả gần đây.
 // Inspector chỉ dùng thông tin workspace, cache và việc nền thật từ API.
-import { Play, Plus } from "lucide-react";
+import { Cloud, Play, Plus, Zap } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useApi } from "../api/client";
 import type { CacheList, List, Manifest, ReportRow } from "../api/types";
@@ -11,7 +11,7 @@ import { ago, bytes, Empty, ErrorBox, fixed, Loading, PageHead, Panel, Status } 
 import { useI18n } from "../i18n";
 import { isComparable } from "../metrics";
 import { useLive } from "../live";
-import { href } from "../router";
+import { go, href } from "../router";
 import { runStatus, type RunItem } from "../runStatus";
 import { SceneCard } from "./ScenesPage";
 
@@ -25,11 +25,24 @@ export function OverviewPage() {
   const cache = useApi<CacheList>("/api/cache");
   const [adding, setAdding] = useState(false);
   const all = runs.data?.items ?? [];
-  const runningRuns = all.filter((run) => runStatus(run, live.statuses[run.run_id]) === "running");
-  const pendingRuns = all.filter((run) => runStatus(run, live.statuses[run.run_id]) === "pending");
+  const statusOf = (run: RunItem) => runStatus(run, live.statuses[run.run_id]);
+  const executorLabel = (executor: string) => (executor === "kaggle" ? "Kaggle" : executor === "colab" ? "Colab" : t("new.executor.local"));
+  const runningRuns = all.filter((run) => statusOf(run) === "running");
+  const pendingRuns = all.filter((run) => statusOf(run) === "pending");
   const active = [...runningRuns, ...pendingRuns];
-  const attention = all.filter((run) => ["failed", "remote_done", "remote_failed", "remote_unknown", "not_pushed"].includes(runStatus(run, live.statuses[run.run_id])));
-  const nameOf = (run: RunItem) => approaches?.[run.approach.approach_id]?.name ?? run.approach.approach_id;
+  const attention = all.filter((run) => ["failed", "remote_done", "remote_failed", "remote_unknown", "not_pushed"].includes(statusOf(run)));
+  const attentionBreakdown = useMemo(() => {
+    const failed = attention.filter((r) => statusOf(r) === "failed").length;
+    const remote = attention.filter((r) => ["remote_done", "remote_failed", "remote_unknown"].includes(statusOf(r))).length;
+    const notPushed = attention.filter((r) => statusOf(r) === "not_pushed").length;
+    const parts: string[] = [];
+    if (failed) parts.push(t("overview.attention.failed", { count: failed }));
+    if (remote) parts.push(t("overview.attention.remote", { count: remote }));
+    if (notPushed) parts.push(t("overview.attention.not_pushed", { count: notPushed }));
+    return parts.join(" · ");
+  }, [attention, live.statuses, t]);
+  const approachName = (approachId: string) => approaches?.[approachId]?.name ?? approachId;
+  const nameOf = (run: RunItem) => approachName(run.approach.approach_id);
   const leaders = useMemo(() => {
     const best = new Map<string, ReportRow>();
     for (const row of report.data?.items ?? []) {
@@ -39,6 +52,7 @@ export function OverviewPage() {
     }
     return [...best.values()].slice(0, 5);
   }, [report.data]);
+  const primaryAttentionStatus = attention[0] ? statusOf(attention[0]) : undefined;
   return (
     <div className="page">
       <PageHead title={t("overview.page.title")} info={t("overview.page.lede")} actions={<>
@@ -55,12 +69,12 @@ export function OverviewPage() {
           <span className="value">{runs.data?.total ?? "–"}</span>
         </a>
         <a className="stat stat-link" href={href({ page: "runs", status: "running" })}>
-          <span className="label">{t("common.status.running")}</span>
+          <span className="label">{t("overview.stat.running")}</span>
           <span className="value">{runs.data ? runningRuns.length : "–"}</span>
         </a>
         {pendingRuns.length > 0 && (
           <a className="stat stat-link" href={href({ page: "runs", status: "pending" })}>
-            <span className="label">{t("common.status.pending")}</span>
+            <span className="label">{t("overview.stat.pending")}</span>
             <span className="value">{pendingRuns.length}</span>
           </a>
         )}
@@ -69,41 +83,62 @@ export function OverviewPage() {
         <div className="workspace-main">
           <ErrorBox error={runs.error} onRetry={runs.reload} />
           {attention.length > 0 && <div className="attention-row">
-            <div><strong>{t("workspace.attention")}</strong><p className="small muted">{t("workspace.attention.detail", { count: attention.length })}</p></div>
-            <a className="btn" href={href({ page: "run", runId: attention[0].run_id })}>{t("workspace.run.open")}</a>
+            <div>
+              <strong>{t("workspace.attention")}</strong>
+              <p className="small muted">
+                {t("workspace.attention.detail", { count: attention.length })}
+                {attentionBreakdown ? ` (${attentionBreakdown})` : ""}
+              </p>
+            </div>
+            <div className="row wrap" style={{ gap: 8 }}>
+              <a className="btn ghost sm" href={href({ page: "runs", status: primaryAttentionStatus })}>{t("overview.attention.view_all")}</a>
+              <a className="btn sm" href={href({ page: "run", runId: attention[0].run_id })}>{t("workspace.run.open")}</a>
+            </div>
           </div>}
           <Panel title={t("overview.active.title")} flush>
             {!runs.data && !runs.error && <Loading />}
             {runs.data && active.length === 0 && <Empty title={t("overview.active.none")} action={<a className="btn" href={href({ page: "new" })}>{t("nav.menu.new_run")}</a>} />}
             {active.map((run) => {
+              const shown = statusOf(run);
               const progress = live.progress[run.run_id];
               const done = (run.stages ?? []).filter((stage) => stage.status === "succeeded").length;
               const fraction = (done + (progress?.fraction ?? 0)) / Math.max(1, (run.stages ?? []).length);
+              const indeterminate = shown === "running" && progress?.fraction == null;
               return <a className="work-item" key={run.run_id} href={href({ page: "run", runId: run.run_id })}>
                 <div className="work-thumb"><SceneThumb sceneId={run.scene_id} /></div>
                 <div className="work-description">
-                  <div className="work-title"><strong>{nameOf(run)}</strong><Status value={runStatus(run, live.statuses[run.run_id])} /></div>
-                  <div className="small muted">{run.scene_id} · {run.executor}</div>
+                  <div className="work-title"><strong>{nameOf(run)}</strong><Status value={shown} /></div>
+                  <div className="small muted">{run.scene_id} · {run.split_id} · {executorLabel(run.executor)}</div>
                   <div className="small muted">{progress ? `${progress.stage_id ?? ""} ${progress.message}` : t("overview.active.stages", { done, total: (run.stages ?? []).length })}</div>
-                  <div className={`progress${progress?.fraction == null ? " indeterminate" : ""}`}><i style={{ width: `${Math.min(100, fraction * 100)}%` }} /></div>
+                  <div className={`progress${indeterminate ? " indeterminate" : ""}`}><i style={{ width: `${Math.min(100, fraction * 100)}%` }} /></div>
                 </div>
               </a>;
             })}
           </Panel>
           <Panel title={t("overview.recent.title")} tools={<a className="btn ghost sm" href={href({ page: "runs" })}>{t("overview.recent.all")}</a>} flush>
             {runs.data && all.length === 0 && <Empty title={t("runs.empty.title")} />}
-            {all.length > 0 && <div className="table-wrap"><table><thead><tr>
-              <th>{t("runs.table.approach")}</th><th>{t("runs.table.scene")}</th><th>{t("runs.table.status")}</th><th className="num">{t("runs.table.created")}</th>
-            </tr></thead><tbody>{all.slice(0, 8).map((run) => <tr key={run.run_id}>
-              <td><a className="run-name" href={href({ page: "run", runId: run.run_id })}>{nameOf(run)}</a><span className="run-id">{run.run_id}</span></td>
-              <td>{run.scene_id}<div className="small muted">{run.split_id}</div></td>
-              <td><Status value={runStatus(run, live.statuses[run.run_id])} /></td>
+            {all.length > 0 && <div className="table-wrap"><table className="overview-recent-table"><thead><tr>
+              <th>{t("runs.table.run")}</th><th>{t("runs.table.scene")}</th><th>{t("runs.table.status")}</th><th className="num">{t("runs.table.created")}</th>
+            </tr></thead><tbody>{all.slice(0, 8).map((run) => <tr key={run.run_id} className="link-row" onClick={() => go({ page: "run", runId: run.run_id })}>
+              <td>
+                <div className="row" style={{ gap: 6 }}>
+                  <a className="run-name" href={href({ page: "run", runId: run.run_id })} onClick={(e) => e.stopPropagation()}>{nameOf(run)}</a>
+                  {run.approach.quick && <span className="row" title={t("run.quick")}><Zap size={13} className="warn-ink" /></span>}
+                  {run.executor !== "local" && <span className="row faint" title={executorLabel(run.executor)}><Cloud size={13} /></span>}
+                </div>
+                <span className="run-id" title={run.run_id}>{run.run_id}</span>
+              </td>
+              <td>
+                <a href={href({ page: "scene", sceneId: run.scene_id })} onClick={(e) => e.stopPropagation()}>{run.scene_id}</a>
+                <div className="small muted">{run.split_id}</div>
+              </td>
+              <td><Status value={statusOf(run)} /></td>
               <td className="num muted nowrap">{ago(run.created_utc ?? null, locale)}</td>
             </tr>)}</tbody></table></div>}
           </Panel>
           <ErrorBox error={scenes.error} onRetry={scenes.reload} />
           {(scenes.data?.items.length ?? 0) > 0 && <Panel title={t("nav.menu.scenes")} tools={<a className="btn ghost sm" href={href({ page: "scenes" })}>{t("overview.scenes.all")}</a>}>
-            <div className="cards">{scenes.data!.items.slice(0, 3).map((manifest) => <SceneCard key={manifest.scene_id} manifest={manifest} />)}</div>
+            <div className="cards overview-scene-cards">{scenes.data!.items.slice(0, 4).map((manifest) => <SceneCard key={manifest.scene_id} manifest={manifest} />)}</div>
           </Panel>}
         </div>
         <aside className="inspector">
@@ -133,7 +168,12 @@ export function OverviewPage() {
             {!report.data && !report.error && <Loading />}
             {report.data && leaders.length === 0 && <p className="small muted">{t("overview.leaders.none")}</p>}
             {leaders.map((row) => <a className="leader-row" key={row.run_id} href={href({ page: "compare", sceneId: row.scene_id, splitId: row.split_id })}>
-              <strong>{row.approach_id}</strong><span className="small muted">{row.scene_id} / {row.split_id}</span><span className="small">Avg {fixed(row.avg_error, 4)} · PSNR {fixed(row.psnr)}</span>
+              <div className="row" style={{ justifyContent: "space-between", gap: 8 }}>
+                <strong>{approachName(row.approach_id)}</strong>
+                <span className="small dense">PSNR {fixed(row.psnr)} dB</span>
+              </div>
+              <span className="small muted ellipsis" title={`${row.scene_id} / ${row.split_id}`}>{row.scene_id} / {row.split_id}</span>
+              <span className="small faint">Avg {fixed(row.avg_error, 4)}</span>
             </a>)}
           </div>
         </aside>
