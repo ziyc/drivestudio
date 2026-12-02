@@ -120,7 +120,10 @@ class WaymoProcessor(object):
         # a list of tfrecord pathnames
         training_files = open(SCENE_LISTS_DIR / "waymo_train_list.txt").read().splitlines()
         self.tfrecord_pathnames = [
-            f"{self.load_dir}/{f}.tfrecord" for f in training_files
+            (f"{self.load_dir}/training_{f}.tfrecord"
+             if not os.path.isfile(f"{self.load_dir}/{f}.tfrecord")
+             and os.path.isfile(f"{self.load_dir}/training_{f}.tfrecord")
+             else f"{self.load_dir}/{f}.tfrecord") for f in training_files
         ]
         # self.tfrecord_pathnames = sorted(glob(join(self.load_dir, "*.tfrecord")))
         self.create_folder()

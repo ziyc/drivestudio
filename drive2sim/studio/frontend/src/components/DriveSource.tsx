@@ -11,6 +11,7 @@ import { ApiError, api, asApiError, post, seg } from "../api/client";
 import type { Job, SourceReport } from "../api/types";
 import { useI18n } from "../i18n";
 import { JobActions, JobProgress } from "./JobProgress";
+import { DrivePrerequisites } from "./ColabPrerequisites";
 import { ErrorBox, InfoTip, Note } from "./ui";
 
 export interface Mount {
@@ -65,6 +66,7 @@ export async function waitJob(job: Job, onUpdate: (job: Job) => void): Promise<J
 export function DriveSource({ onPulled }: { onPulled: (pathAbs: string) => void }) {
   const { t } = useI18n();
   const [session, setSession] = useState("d2s-drive");
+  const [open, setOpen] = useState(false);
   const [mount, setMount] = useState<Mount | null>(null);
   const [listing, setListing] = useState<Listing | null>(null);
   const [name, setName] = useState("");
@@ -173,15 +175,16 @@ export function DriveSource({ onPulled }: { onPulled: (pathAbs: string) => void 
   const crumbs = listing?.path ? listing.path.split("/") : [];
   const consent = mount?.state === "needs_consent" && mount.url?.startsWith("https://");
   return (
-    <details className="stack" style={{ gap: 8 }}>
+    <details className="stack" style={{ gap: 8 }} onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary className="small" style={{ cursor: "pointer" }}>
-        {t("drive.title")}
+        {t("drive.import_title")}
         <InfoTip>{t("drive.help")}</InfoTip>
       </summary>
+      {open && <DrivePrerequisites>
       <div className="row wrap" style={{ gap: 8, alignItems: "flex-end", marginTop: 8 }}>
         <label className="field grow">
           <span>{t("drive.session")}</span>
-          <input value={session} onChange={(e) => setSession(e.target.value)} pattern="[A-Za-z0-9_\-]{1,40}" disabled={Boolean(busy)} spellCheck={false} />
+          <input type="text" value={session} onChange={(e) => setSession(e.target.value)} pattern="[A-Za-z0-9_\-]{1,40}" disabled={Boolean(busy)} spellCheck={false} />
         </label>
         <button className="btn sm primary" type="button" onClick={() => void prepare()} disabled={Boolean(busy) || !/^[A-Za-z0-9_-]{1,40}$/.test(session)}>
           <HardDrive size={15} />
@@ -298,6 +301,7 @@ export function DriveSource({ onPulled }: { onPulled: (pathAbs: string) => void 
         </div>
       )}
       <ErrorBox error={error} />
+      </DrivePrerequisites>}
     </details>
   );
 }

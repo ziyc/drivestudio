@@ -5,7 +5,7 @@
 // DriveSource. Xong thì xem thư mục đã tải.
 import { FolderOpen, FolderSearch } from "lucide-react";
 import { useMemo, useState } from "react";
-import { asApiError, post, useApi, type ApiError } from "../api/client";
+import { api, asApiError, post, useApi, type ApiError } from "../api/client";
 import type { Job, List, Manifest, SourceReport } from "../api/types";
 import { useI18n } from "../i18n";
 import { useLive } from "../live";
@@ -42,12 +42,14 @@ export function IngestDrawer({ onClose }: { onClose: () => void }) {
   const [numFrames, setNumFrames] = useState("");
 
   const [picking, setPicking] = useState(false);
+  const [folders, setFolders] = useState<string[]>([]);
   const [inspected, setInspected] = useState("");
   const [inspectedCalib, setInspectedCalib] = useState("");
 
   const inspect = async (target: string = path, calibDir: string = calib) => {
     setBusy(true);
     setError(null);
+    setFolders([]);
     setReport(null);
     try {
       localStorage.setItem(PATH_KEY, target);
@@ -87,7 +89,15 @@ export function IngestDrawer({ onClose }: { onClose: () => void }) {
         }
       }
     } catch (err) {
-      setError(asApiError(err));
+      const failure = asApiError(err);
+      if (!forCalib && failure.status === 409) {
+        try {
+          const uploads = await api<{ items: { path_abs: string; partial: boolean }[] }>("/api/sources/uploads");
+          const paths = uploads.items.filter((item) => !item.partial).map((item) => item.path_abs);
+          setFolders(paths);
+          if (!paths.length) setError(failure);
+        } catch (fallbackError) { setError(asApiError(fallbackError)); }
+      } else setError(failure);
     } finally {
       setPicking(false);
     }
@@ -183,6 +193,11 @@ export function IngestDrawer({ onClose }: { onClose: () => void }) {
           {t("ingest.action.inspect")}
         </button>
       </form>
+      {folders.length > 0 && <div className="row wrap">{folders.map((folder) => (
+        <button type="button" className="btn sm" key={folder} onClick={() => { setPath(folder); void inspect(folder); }}>
+          <FolderOpen size={15} />{folder}
+        </button>
+      ))}</div>}
       <UploadSource
         onUploaded={(uploaded) => {
           setPath(uploaded);
@@ -217,7 +232,13 @@ export function IngestDrawer({ onClose }: { onClose: () => void }) {
               <dd>{yesNo(report.has_cuboids, t)}</dd>
             </div>
           </dl>
-          {report.notes.map((note) => (
+          {report.candidates.map((candidate) => (
+            <button type="button" className="btn" key={candidate.path} disabled={busy}
+              onClick={() => { setPath(candidate.path); void inspect(candidate.path); }}>
+              <FolderOpen size={16} />{candidate.path} · {candidate.dataset}
+            </button>
+          ))}
+          {!report.candidates.length && report.notes.map((note) => (
             <Note key={note} kind={report.ingest_supported ? "info" : "warn"}>
               {note}
             </Note>

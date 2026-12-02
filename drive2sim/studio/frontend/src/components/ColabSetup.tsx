@@ -6,6 +6,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { api, asApiError, type ApiError } from "../api/client";
 import { useI18n } from "../i18n";
 import { ColabAccount } from "./ColabAccount";
+import { InstallColab } from "./ColabPrerequisites";
 import { ErrorBox, InfoTip } from "./ui";
 
 export interface ColabSetupStatus {
@@ -70,7 +71,7 @@ export function ColabSetup({ onStatus, needsSmpl }: { onStatus?: (status: ColabS
       {status && (
         <ul className="checks">
           <Check state={status.cli.installed ? "ok" : "bad"} label={t("colab.setup.cli")}>
-            {status.cli.installed ? `Colab CLI ${status.cli.version}` : <code>uv tool install google-colab-cli --with keyrings.alt</code>}
+            {status.cli.installed ? `Colab CLI ${status.cli.version}` : <InstallColab onDone={runCheck} />}
           </Check>
           <Check state={status.account.ok ? "ok" : "bad"} label={t("colab.setup.account")}>
             {status.account.ok ? t("colab.setup.signed_in") : (status.account.error ?? "–")}

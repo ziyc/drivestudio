@@ -390,7 +390,7 @@ def convert_range_image_to_point_cloud_flow(
     )
     for c in calibrations:
         range_image = range_images[c.name][ri_index]
-        range_image_flow = range_images_flow[c.name][ri_index]
+        flow_returns = range_images_flow.get(c.name, ())
         if len(c.beam_inclinations) == 0:  # pylint: disable=g-explicit-length-test
             beam_inclinations = range_image_utils.compute_inclination(
                 tf.constant([c.beam_inclination_min, c.beam_inclination_max]),
@@ -405,9 +405,14 @@ def convert_range_image_to_point_cloud_flow(
         range_image_tensor = tf.reshape(
             tf.convert_to_tensor(range_image.data), range_image.shape.dims
         )
-        range_image_flow_tensor = tf.reshape(
-            tf.convert_to_tensor(range_image_flow.data), range_image_flow.shape.dims
-        )
+        if ri_index < len(flow_returns):
+            flow = flow_returns[ri_index]
+            range_image_flow_tensor = tf.reshape(tf.convert_to_tensor(flow.data), flow.shape.dims)
+        else:
+            # No scene-flow annotation: retain geometry and mark class -1 (unknown).
+            zeros = tf.zeros_like(range_image_tensor[..., 0])
+            range_image_flow_tensor = tf.stack(
+                [zeros, zeros, zeros, -tf.ones_like(zeros)], axis=-1)
         pixel_pose_local = None
         frame_pose_local = None
         if c.name == dataset_pb2.LaserName.TOP:
