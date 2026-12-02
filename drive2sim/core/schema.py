@@ -2107,6 +2107,63 @@ class Trajectory(VersionedFile):
     poses: list[TrajectoryPose] = Field(min_length=1)
 
 
+class NovelCoverage(StrictModel):
+    """Phần ảnh cảnh Gaussian không phủ trong một lần render quỹ đạo mới.
+
+    Mục ``coverage`` của ``novel.json`` (CONTRACTS mục 8.1). "Trống" là độ phủ của splat
+    (alpha) < 0,5; "mỏng" là alpha < 0,9. Số đo mặt đất chỉ có với camera pinhole và khi ước
+    lượng được độ cao mặt đường; tính trên pixel nhìn xuống mặt đường trong vòng
+    ``ground_range_m`` mét. Mỗi số là trung bình hoặc phân vị 90 qua các khung.
+
+    Attributes:
+        frames: Số khung đã đo.
+        image_hole_frac: Tỉ lệ pixel trống của cả ảnh (kể cả trời).
+        image_hole_frac_p90: Phân vị 90 của ``image_hole_frac``.
+        ground_hole_frac: Tỉ lệ pixel mặt đất bị trống.
+        ground_hole_frac_p90: Phân vị 90 của ``ground_hole_frac``.
+        ground_thin_frac: Tỉ lệ pixel mặt đất có alpha < 0,9.
+        ground_thin_frac_p90: Phân vị 90 của ``ground_thin_frac``.
+        ground_range_m: Tầm tính mặt đất, mét; ``None`` khi không có số đo mặt đất.
+        assumed_road_height: ``True`` nếu độ cao mặt đường là giả định (camera cao 1,6 m) vì
+            renderer không trả độ sâu.
+    """
+
+    frames: int = Field(ge=0)
+    image_hole_frac: float = Field(ge=0, le=1)
+    image_hole_frac_p90: float = Field(ge=0, le=1)
+    ground_hole_frac: Optional[float] = Field(default=None, ge=0, le=1)
+    ground_hole_frac_p90: Optional[float] = Field(default=None, ge=0, le=1)
+    ground_thin_frac: Optional[float] = Field(default=None, ge=0, le=1)
+    ground_thin_frac_p90: Optional[float] = Field(default=None, ge=0, le=1)
+    ground_range_m: Optional[float] = Field(default=None, gt=0)
+    assumed_road_height: bool = False
+
+
+class NovelFixer(StrictModel):
+    """Kết quả vòng Fixer của một lần render quỹ đạo mới (mục ``fixer`` của ``novel.json``).
+
+    Attributes:
+        video: Tên file video đã vá trong thư mục render, thường ``novel_fixer.mp4``.
+        mode: ``full`` (dùng nguyên ảnh Fixer) hoặc ``holes`` (trộn theo alpha: chỉ thay chỗ splat
+            phủ ít).
+        dtype: Kiểu số Fixer đã chạy (``bf16``, ``fp16``, ``fp32``).
+        timestep: Bước nhiễu của diffusion một bước.
+        frames: Số khung đã vá.
+        seconds_per_image: Thời gian vá trung bình mỗi ảnh, giây.
+        mean_delta_hole: Thay đổi trung bình ``|Δ|`` (thang 0–1) ở pixel trống của video ra.
+        mean_delta_covered: Thay đổi trung bình ``|Δ|`` ở pixel đã phủ của video ra.
+    """
+
+    video: str
+    mode: Literal["full", "holes"]
+    dtype: Literal["bf16", "fp16", "fp32"]
+    timestep: int = Field(ge=1)
+    frames: int = Field(ge=1)
+    seconds_per_image: float = Field(ge=0)
+    mean_delta_hole: Optional[float] = Field(default=None, ge=0)
+    mean_delta_covered: Optional[float] = Field(default=None, ge=0)
+
+
 class NovelRender(StrictModel):
     """Schema của ``novel.json``: siêu dữ liệu một lần render quỹ đạo mới (CONTRACTS mục 8.1).
 
@@ -2128,6 +2185,9 @@ class NovelRender(StrictModel):
         peak_vram_mb: VRAM GPU cao nhất trong lần render, megabyte.
         synthetic_timeline: ``True`` nếu cảnh chưa có ``timestamps.txt`` nên dùng mốc giả nội bộ.
         warnings: Các cảnh báo phát sinh trong lần render.
+        coverage: Phần ảnh splat không phủ (``NovelCoverage``); ``None`` nếu renderer không trả
+            độ phủ.
+        fixer: Kết quả vòng Fixer (``NovelFixer``) khi chạy với ``fixer: true``.
     """
 
     render_id: str
@@ -2143,6 +2203,8 @@ class NovelRender(StrictModel):
     peak_vram_mb: int = Field(ge=0)
     synthetic_timeline: bool = False
     warnings: list[str] = []
+    coverage: Optional[NovelCoverage] = None
+    fixer: Optional[NovelFixer] = None
 
     @field_validator("render_id")
     @classmethod
