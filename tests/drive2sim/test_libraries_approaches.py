@@ -54,6 +54,8 @@ def test_catalog_and_install_plans(monkeypatch: pytest.MonkeyPatch) -> None:
     assert all(item["group"] in libraries.GROUPS for item in libraries.CATALOG)
     assert libraries.install_plan("renderers") == ("env", "main", 4)
     assert libraries.install_plan("env-nurec") == ("env", "nurec", 1)
+    assert libraries.install_plan("env-fixer") == ("env", "fixer", 1)
+    assert "env-fixer" in libraries.bulk_ids()
     monkeypatch.setattr(libraries, "pip_constraints", lambda python, path=None: Path("c.txt"))
     monkeypatch.setattr(libraries, "_has_pip", lambda python: True)
     # pip không đổi phiên bản gói đã có: chạy với file ràng buộc

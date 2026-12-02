@@ -4,10 +4,11 @@
 #   bash envs/install.sh                 # Linux có GPU NVIDIA: cài đủ; máy khác: chỉ Studio
 #   bash envs/install.sh --studio-only   # chỉ Studio + CLI (chạy run trên Kaggle, Colab)
 #   bash envs/install.sh --full --start  # cài đủ rồi bật Studio
+#   bash envs/install.sh --full --no-fixer  # cài đủ, trừ Fixer (~12 GB)
 #
 # Hai chế độ:
 # - full (Linux, GPU NVIDIA): venv Python 3.10, drive2sim, rồi `d2s libraries install --all`
-#   (môi trường chính bằng envs/install_main.sh, Instant NuRec, SDK dataset, công cụ), như nút
+#   (môi trường chính bằng envs/install_main.sh, Instant NuRec, Fixer, SDK dataset, công cụ), như nút
 #   "Cài tất cả" của Studio. Mất cỡ 1,5 giờ (build gsplat-geer, nvdiffrast, pytorch3d).
 # - studio (macOS, Linux không GPU): venv Python 3.11, drive2sim với Studio, Kaggle CLI, Colab CLI;
 #   quản lý cảnh, chạy run trên GPU của Kaggle, Colab, xem kết quả. Không train trên máy.
@@ -35,7 +36,8 @@ Tuỳ chọn:
   --studio-only     chỉ Studio + CLI
   --workdir DIR     thư mục làm việc (mặc định $WORKDIR)
   --port N          cổng Studio (mặc định $PORT)
-  --no-nurec        không cài Instant NuRec (chế độ full)
+  --no-nurec        không cài Instant NuRec và Fixer (chế độ full)
+  --no-fixer        không cài Fixer cho Instant NuRec (chế độ full; ~12 GB, tải weights 5,5 GB)
   --start           bật Studio sau khi cài
   --skip-tools      không cài, nâng cấp Kaggle CLI, Colab CLI
   --no-link         không tạo lệnh drive2sim-studio, d2s trong ~/.local/bin
@@ -48,7 +50,8 @@ while [ $# -gt 0 ]; do
     --studio-only) MODE=studio; shift ;;
     --workdir) WORKDIR="$2"; shift 2 ;;
     --port) PORT="$2"; shift 2 ;;
-    --no-nurec) SKIP="env-nurec"; shift ;;
+    --no-nurec) SKIP="$SKIP,env-nurec,env-fixer"; shift ;;
+    --no-fixer) SKIP="$SKIP,env-fixer"; shift ;;
     --start) START=1; shift ;;
     --skip-tools) TOOLS=0; shift ;;
     --no-link) LINK=0; shift ;;
@@ -114,9 +117,9 @@ fi
 
 mkdir -p "$WORKDIR"
 if [ "$MODE" = full ]; then
-  step "5 môi trường train, Instant NuRec, SDK dataset (d2s libraries install --all)"
+  step "5 môi trường train, Instant NuRec, Fixer, SDK dataset (d2s libraries install --all)"
   ARGS=(libraries install --all --workdir "$WORKDIR")
-  [ -n "$SKIP" ] && ARGS+=(--skip "$SKIP")
+  [ -n "$SKIP" ] && ARGS+=(--skip "${SKIP#,}")
   "$VENV/bin/d2s" "${ARGS[@]}" || {
     echo "một số mục cài lỗi: xem log ở $WORKDIR/logs/, sửa nguyên nhân rồi chạy lại lệnh này" >&2
     exit 1

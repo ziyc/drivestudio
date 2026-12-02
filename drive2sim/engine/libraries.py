@@ -61,6 +61,18 @@ CATALOG: list[dict] = [
         "size": "~7 GB", "minutes": 15,
     },
     {
+        "id": "env-fixer", "group": "Môi trường", "name": "Fixer (NVIDIA)",
+        "desc": "Mô hình diffusion một bước của NVIDIA vá ảnh render ở góc lệch làn cho vòng "
+        "Fixer của Instant NuRec (train.nurec_refine, fixer: true). Venv Python 3.10 riêng "
+        "(torch 2.6 + CUDA 12.6), mã nguồn chốt commit, weights pretrained_fixer.pkl.",
+        "links": [
+            ["GitHub", "https://github.com/nv-tlabs/Fixer"],
+            ["Hugging Face", "https://huggingface.co/nvidia/Fixer"],
+        ],
+        "check": ("fixer", None), "install": ("env", "fixer", 1),
+        "requires": ["env-nurec"], "size": "~12 GB", "minutes": 20,
+    },
+    {
         "id": "renderers", "group": "Huấn luyện",
         "name": "Renderer CUDA: gsplat-geer, nvdiffrast, pytorch3d",
         "desc": "Bắt buộc để train và chấm điểm (3DGS, 3DGUT, 3DGEER). Build từ mã nguồn với CUDA "
@@ -241,6 +253,14 @@ def item_status(item: dict) -> dict:
     if kind == "which":
         path = _which(value)
         return {"status": "ok" if path else "missing", "found": path}
+    if kind == "fixer":
+        from drive2sim.external.fixer import fixer_home, fixer_python
+
+        try:
+            return {"status": "ok", "found": str(fixer_python())}
+        except RuntimeError:
+            started = (fixer_home() / "venv").is_dir()
+            return {"status": "partial" if started else "missing", "found": None}
     if kind == "hf":
         cached = _hf_cached(value)
         return {"status": "ok" if cached else "missing", "found": "đã tải" if cached else None}

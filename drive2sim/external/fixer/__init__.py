@@ -33,7 +33,8 @@ def fixer_python() -> Path:
     weights = fixer_home() / "src" / "models" / "pretrained" / "pretrained_fixer.pkl"
     if not python.is_file() or not weights.is_file():
         raise RuntimeError(
-            f"chưa cài Fixer ở {fixer_home()}: chạy `bash envs/install_fixer.sh` (cần GPU NVIDIA)"
+            f"chưa cài Fixer ở {fixer_home()}: cài ở trang Thư viện của Studio (mục Fixer), "
+            "`d2s libraries install env-fixer` hoặc `bash envs/install_fixer.sh` (cần GPU NVIDIA)"
         )
     return python
 
