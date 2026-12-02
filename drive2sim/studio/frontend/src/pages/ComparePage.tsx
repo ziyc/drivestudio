@@ -703,7 +703,18 @@ function SideBySide({ rows }: { rows: ReportRow[] }) {
           />
         </div>
         <div className="row" style={{ gap: 6, marginLeft: "auto" }}>
-          <button className="btn" onClick={() => void merge()} disabled={merging || !chosen[0] || !chosen[1] || left === right}>
+          <button
+            className="btn"
+            onClick={() => void merge()}
+            disabled={merging || !chosen[0] || !chosen[1] || left === right}
+            title={
+              left === right
+                ? t("compare.merge.same_run")
+                : !chosen[0] || !chosen[1]
+                  ? t("compare.merge.missing_video")
+                  : undefined
+            }
+          >
             <Film size={16} />
             {t(merging ? "compare.merge.working" : "compare.merge.start")}
           </button>
