@@ -10,11 +10,11 @@ pytest.importorskip("omegaconf")
 from drive2sim.recon.data.base import lidar_source  # noqa: E402
 
 
-def test_aabb_keeps_quantile_input_bounded(monkeypatch):
+def test_aabb_keeps_quantile_input_bounded(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(lidar_source, "_AABB_MAX_POINTS", 8, raising=False)
     quantile = torch.quantile
 
-    def checked_quantile(points, *args, **kwargs):
+    def checked_quantile(points: torch.Tensor, *args: object, **kwargs: object) -> torch.Tensor:
         assert 0 < len(points) <= 8
         return quantile(points, *args, **kwargs)
 
@@ -30,7 +30,7 @@ def test_aabb_keeps_quantile_input_bounded(monkeypatch):
     assert bounds.tolist() == [3, 3, 3, 3, 3, 20]
 
 
-def test_dataset_model_settings_do_not_add_nodes():
+def test_dataset_model_settings_do_not_add_nodes() -> None:
     from omegaconf import OmegaConf
 
     from drive2sim.recon.tools.train import _merge_dataset_config
