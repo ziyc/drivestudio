@@ -1,9 +1,12 @@
 """Stage ``render.novel``: render video từ quỹ đạo camera tuỳ ý ở mức năng lực L2.
 
 File này chứa:
-- ``NovelParams``: tham số cho một lần render quỹ đạo mới (dời pose từ camera gốc hoặc đọc file
-  ``trajectory.json``, đổi mô hình camera, kích thước, đoạn khung, FPS).
+- ``NovelParams``: tham số cho một lần render quỹ đạo mới (dời pose từ camera gốc, preset
+  ``chase`` hoặc đọc file ``trajectory.json``, đổi mô hình camera, kích thước, đoạn khung, FPS,
+  vòng Fixer).
 - ``build_command``: dựng câu lệnh chạy tiến trình con ``drive2sim.sim.render_video``.
+- ``build_fixer_commands``: hai câu lệnh của vòng Fixer (vá ảnh, rồi trộn và ghi
+  ``novel_fixer.mp4``).
 - ``RenderNovelStage``: stage ``render.novel`` có ``keep_outputs = True``; mỗi lần chạy ghi vào
   thư mục con ``<output_dir>/<render_id>/`` gồm ``novel.mp4``, ``trajectory.json``, ``novel.json``
   và ``params.json`` để các lần render trước còn nguyên khi chạy lại.
@@ -18,7 +21,7 @@ import sys
 from pathlib import Path
 from typing import ClassVar, Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from drive2sim.core import files, identifiers
 from drive2sim.core.schema import NovelRender, RunRecord
@@ -34,6 +37,8 @@ VIDEO_FILE = "novel.mp4"
 TRAJECTORY_FILE = "trajectory.json"
 META_FILE = "novel.json"
 PARAMS_FILE = "params.json"
+FIXER_VIDEO_FILE = "novel_fixer.mp4"
+FIXER_DIR = "fixer_frames"  # ảnh trung gian của vòng Fixer: render/, alpha/, fixed/; xoá khi xong
 
 
 def find_cameras_json(run_dir: Path, record: Optional[RunRecord] = None) -> Path:
@@ -81,8 +86,17 @@ def validate_novel_params(
 
     Raises:
         ValueError: Nếu ``camera`` không thuộc split, ``trajectory_file`` thoát ra ngoài
-            ``workdir``, hoặc ``frames`` nằm ngoài ``0..F-1`` của ``cameras.json``.
+            ``workdir``, ``frames`` nằm ngoài ``0..F-1`` của ``cameras.json``, hoặc
+            ``fixer: true`` mà máy chưa cài Fixer.
     """
+    if params.fixer:
+        from drive2sim.external import fixer
+
+        try:
+            fixer.fixer_python()
+        except RuntimeError as error:
+            raise ValueError(str(error)) from None
+
     if params.camera is not None:
         split = workdir.load_split(record.scene_id, record.split_id)
         if params.camera not in split.cameras:
@@ -231,6 +245,14 @@ class NovelParams(BaseModel):
         height: Chiều cao ảnh đầu ra (pixel); ``None`` giữ nguyên camera nguồn.
         frames: Đoạn khung ``(đầu, cuối)`` theo chỉ số khung của run, tính cả hai đầu.
         fps: Số khung hình mỗi giây của file ``novel.mp4``.
+        preset: Quỹ đạo dựng sẵn thay cho offset; ``"chase"`` là camera bay sau xe kiểu
+            dashsplat (``drive2sim/sim/chase.py``), mặc định ảnh 1024×576, FOV dọc 50°.
+        fixer: Vá từng khung bằng Fixer rồi ghi thêm ``novel_fixer.mp4`` (cần
+            ``envs/install_fixer.sh`` và GPU NVIDIA).
+        fixer_mode: ``full`` dùng nguyên ảnh Fixer; ``holes`` trộn theo alpha, chỉ thay chỗ splat
+            phủ ít (giữ vạch kẻ đường, xe đã dựng).
+        fixer_dtype: Kiểu số của Fixer; ``auto`` dùng bf16 nếu GPU hỗ trợ, không thì thử fp16
+            rồi fp32 (T4 cần fp32).
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -249,6 +271,28 @@ class NovelParams(BaseModel):
     height: Optional[int] = Field(None, ge=64, le=2160)
     frames: Optional[tuple[int, int]] = None
     fps: float = Field(10.0, gt=0, le=60)
+    preset: Optional[Literal["chase"]] = None
+    fixer: bool = False
+    fixer_mode: Literal["full", "holes"] = "full"
+    fixer_dtype: Literal["auto", "bf16", "fp16", "fp32"] = "auto"
+
+    @model_validator(mode="after")
+    def _check_preset(self) -> "NovelParams":
+        """Không cho dùng ``preset`` cùng ``trajectory_file`` hay offset dời, xoay.
+
+        Raises:
+            ValueError: Nếu ``preset`` đi cùng ``trajectory_file`` hoặc offset khác 0.
+        """
+        if self.preset is None:
+            return self
+        if self.trajectory_file is not None:
+            raise ValueError("preset và trajectory_file không dùng cùng nhau")
+        offsets = (self.shift_right_m, self.shift_up_m, self.yaw_deg, self.pitch_deg)
+        if any(value != 0 for value in offsets):
+            raise ValueError(
+                "preset tự dựng pose; bỏ shift_right_m, shift_up_m, yaw_deg, pitch_deg"
+            )
+        return self
 
 
 def build_command(run_dir: Path, workdir: Path, params_file: Path, out_dir: Path) -> list[str]:
@@ -279,6 +323,30 @@ def build_command(run_dir: Path, workdir: Path, params_file: Path, out_dir: Path
     ]
 
 
+def build_fixer_commands(params: "NovelParams", render_dir: Path) -> list[list[str]]:
+    """Hai câu lệnh của vòng Fixer: vá ảnh (venv Fixer), rồi trộn, ghi ``novel_fixer.mp4``.
+
+    Args:
+        params: Tham số của lần render, có ``fixer: true``.
+        render_dir: Thư mục ``render.novel/<render_id>/`` đã có ``fixer_frames/render``.
+
+    Returns:
+        ``[lệnh Fixer, lệnh drive2sim.sim.novel_fixer]``.
+
+    Raises:
+        RuntimeError: Nếu Fixer chưa được cài (``envs/install_fixer.sh``).
+    """
+    from drive2sim.external import fixer
+
+    frames = render_dir / FIXER_DIR
+    patch = fixer.fixer_command(frames / "render", frames / "fixed", dtype=params.fixer_dtype)
+    finish = [
+        sys.executable, "-u", "-m", "drive2sim.sim.novel_fixer", "--dir", str(render_dir),
+        "--mode", params.fixer_mode,
+    ]  # fmt: skip
+    return [patch, finish]
+
+
 @register_stage("render.novel")
 class RenderNovelStage(Stage):
     """Render video quỹ đạo mới của một run qua ``Renderer`` L2 và giữ lại mọi lần render."""
@@ -296,6 +364,9 @@ class RenderNovelStage(Stage):
         self, ctx: StageContext, inputs: dict[str, Path], params: BaseModel
     ) -> dict[str, Path]:
         """Chạy ``drive2sim.sim.render_video`` trong tiến trình con cho một ``render_id``.
+
+        Khi ``fixer: true``, sau đó chạy ``build_fixer_commands`` (cùng file log) rồi xoá
+        ``fixer_frames/``.
 
         Log tiến trình con ghi vào ``<output_dir>/<render_id>/log.txt`` để xoá cùng lần render.
         Nếu tiến trình con lỗi hoặc bị huỷ, chép log sang ``<output_dir>/failed-<render_id>.log``
@@ -339,6 +410,13 @@ class RenderNovelStage(Stage):
                     )
             meta = files.load(render_dir / META_FILE, NovelRender)
             ctx.report_peak_vram(int(meta.peak_vram_mb))
+            if params.fixer:
+                ctx.progress(0.7, f"đang vá bằng Fixer ({params.render_id})")
+                for fixer_step in build_fixer_commands(params, render_dir):
+                    run_logged(fixer_step, render_log, should_stop=ctx.should_stop)
+                if not (render_dir / FIXER_VIDEO_FILE).is_file():
+                    raise RuntimeError(f"vòng Fixer xong nhưng thiếu {FIXER_VIDEO_FILE}")
+                shutil.rmtree(render_dir / FIXER_DIR, ignore_errors=True)
         except BaseException:
             if render_log.is_file():
                 try:

@@ -133,6 +133,27 @@ def register(
         "--frames", default=None, help="đoạn khung <đầu>,<cuối> tính cả hai đầu, ví dụ 0,50"
     )
     novel_p.add_argument("--fps", type=float, default=10.0, help="FPS của video đầu ra")
+    novel_p.add_argument(
+        "--preset",
+        choices=["chase"],
+        default=None,
+        help="quỹ đạo dựng sẵn: chase = camera bay sau xe kiểu dashsplat (mặc định 1024x576)",
+    )
+    novel_p.add_argument(
+        "--fixer", action="store_true", help="vá từng khung bằng Fixer, ghi thêm novel_fixer.mp4"
+    )
+    novel_p.add_argument(
+        "--fixer-mode",
+        choices=["full", "holes"],
+        default="full",
+        help="full: nguyên ảnh Fixer; holes: chỉ thay chỗ splat phủ ít (trộn theo alpha)",
+    )
+    novel_p.add_argument(
+        "--fixer-dtype",
+        choices=["auto", "bf16", "fp16", "fp32"],
+        default="auto",
+        help="kiểu số của Fixer; auto: bf16 nếu GPU hỗ trợ, không thì fp16 rồi fp32",
+    )
     novel_p.set_defaults(handler=render_novel)
 
     list_p = actions.add_parser(
@@ -170,24 +191,28 @@ def render_novel(args: argparse.Namespace) -> int:
     if args.trajectory is not None:
         trajectory_rel = _stage_trajectory_file(args.trajectory, run_dir, workdir, render_id)
 
-    # Truyền đủ mọi khoá của NovelParams để reset_stage không ghép nhầm tham số của lần trước.
-    params = NovelParams(
-        render_id=render_id,
-        name=args.name,
-        camera=args.camera,
-        shift_right_m=args.shift_right,
-        shift_up_m=args.shift_up,
-        yaw_deg=args.yaw,
-        pitch_deg=args.pitch,
-        trajectory_file=trajectory_rel,
-        model=args.model,
-        fov_deg=args.fov,
-        width=width,
-        height=height,
-        frames=frames,
-        fps=args.fps,
-    )
     try:
+        # Truyền đủ mọi khoá của NovelParams để reset_stage không ghép nhầm tham số lần trước.
+        params = NovelParams(
+            render_id=render_id,
+            name=args.name,
+            camera=args.camera,
+            shift_right_m=args.shift_right,
+            shift_up_m=args.shift_up,
+            yaw_deg=args.yaw,
+            pitch_deg=args.pitch,
+            trajectory_file=trajectory_rel,
+            model=args.model,
+            fov_deg=args.fov,
+            width=width,
+            height=height,
+            frames=frames,
+            fps=args.fps,
+            preset=args.preset,
+            fixer=args.fixer,
+            fixer_mode=args.fixer_mode,
+            fixer_dtype=args.fixer_dtype,
+        )
         validate_novel_params(run_dir, record, workdir, params)
     except ValueError as error:
         raise UsageError(str(error)) from None

@@ -189,6 +189,7 @@ trường của Studio hoặc các dataset khác (ARCHITECTURE mục 4.2, CONTRA
 
 **E. Tính năng theo mức của approach** (cần GPU CUDA)
 - L2: đặt quỹ đạo camera mới và render video; đổi mô hình camera khi render. Bản đầu (ARCHITECTURE mục 2.20): hộp "Render quỹ đạo mới" trên trang run chọn camera nguồn, dời sang phải hoặc lên (mét), xoay ngang hoặc dọc (độ), mô hình camera, góc nhìn, kích thước ảnh, đoạn khung và FPS; video hiện ở tab Video. Trong Xem 3D (Gói xem trước hoặc Cảnh tĩnh), chọn một quỹ đạo đã render để camera chạy theo các pose đã lưu; xe và người theo chỉ số khung cảnh, phát theo FPS của lần render. Viewer vẫn dùng phép chiếu phối cảnh, nên không bảo đảm ảnh giống video fisheye. Quỹ đạo vẽ tay trên bản đồ là việc sau.
+- L2, chase camera và Fixer (02/12/2026, ARCHITECTURE mục 2.20): hộp render có thêm lựa chọn quỹ đạo "Chase" (camera bay sau xe kiểu dashsplat, 1024×576) và "Vá bằng Fixer" (cả ảnh hoặc chỉ chỗ trống, chọn kiểu số cho GPU không có bf16); mỗi lần render hiện tỉ lệ mặt đất trống/mỏng, và phát được video gốc hoặc bản Fixer.
 - L3: danh sách actor; ẩn, xoá, thêm actor; sửa quỹ đạo actor trên bản đồ 2D; render lại.
 - L4: bật server gRPC; nối CARLA; xem đồng thời camera dựng lại và camera CARLA; chạy AD stack đơn giản theo vòng kín; xem quỹ đạo của agent và điểm số; phát lại một lượt chạy.
 

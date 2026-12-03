@@ -1,9 +1,12 @@
 """Tiến trình con render video quỹ đạo mới từ ``Renderer`` mức L2.
 
 File này chứa:
-- ``render_novel_video``: nạp ``Renderer`` qua ``load_renderer``, dựng hoặc đọc quỹ đạo, dựng
-  ``CameraSpec``, render từng khung và ghi nguyên tử ``novel.mp4``, ``trajectory.json``,
-  ``novel.json`` vào thư mục đích.
+- ``render_novel_video``: nạp ``Renderer`` qua ``load_renderer``, dựng hoặc đọc quỹ đạo (kể cả
+  ``preset: chase``), dựng ``CameraSpec``, render từng khung và ghi nguyên tử ``novel.mp4``,
+  ``trajectory.json``, ``novel.json`` vào thư mục đích; đo phần ảnh splat không phủ
+  (``coverage`` của ``novel.json``) và, khi ``fixer: true``, ghi ảnh render và alpha của từng
+  khung ra ``fixer_frames/`` cho vòng Fixer.
+- ``estimate_road``: độ cao mặt đường dưới camera nguồn ở mọi khung, từ ảnh độ sâu render ở cỡ nhỏ.
 - ``main``: điểm vào dòng lệnh ``python -m drive2sim.sim.render_video``.
 
 Stage ``render.novel`` (``drive2sim/stages/render/novel.py``) gọi module này bằng ``run_logged``
@@ -26,9 +29,12 @@ import numpy as np
 from drive2sim.core import files
 from drive2sim.core.schema import NovelRender, Trajectory
 from drive2sim.engine.workdir import Workdir
+from drive2sim.sim import chase
+from drive2sim.sim import coverage as coverage_mod
 from drive2sim.sim import trajectory as traj_mod
-from drive2sim.sim.renderer import CameraSpec, load_renderer
+from drive2sim.sim.renderer import CameraSpec, Renderer, load_renderer
 from drive2sim.stages.render.novel import (
+    FIXER_DIR,
     META_FILE,
     TRAJECTORY_FILE,
     VIDEO_FILE,
@@ -100,6 +106,58 @@ def _resolve_trajectory_path(workdir: Workdir, raw_path: str) -> Path:
     return target
 
 
+CHASE_SIZE = (1024, 576)  # cỡ làm việc của Fixer (16:9)
+ROAD_SAMPLES = 20  # số khung render độ sâu để ước lượng mặt đường
+ROAD_SAMPLE_WIDTH = 320  # chiều rộng ảnh độ sâu dùng để ước lượng mặt đường, pixel
+
+
+def timeline_hz(timeline_us: list[int], synthetic: bool) -> float:
+    """Tần số khung (khung/giây) của run; dòng thời gian giả hoặc quá ngắn thì 10 Hz."""
+    if synthetic or len(timeline_us) < 2:
+        return 10.0
+    steps = np.diff(np.asarray(timeline_us, dtype=np.float64))
+    steps = steps[steps > 0]
+    return float(1e6 / np.median(steps)) if len(steps) else 10.0
+
+
+def estimate_road(
+    renderer: Renderer, cameras_json: dict[str, Any], camera_id: str, up: np.ndarray
+) -> tuple[np.ndarray, bool]:
+    """Độ cao mặt đường (theo ``up``) dưới camera nguồn ở mọi khung của ``cameras.json``.
+
+    Render độ sâu của camera nguồn ở cỡ nhỏ (rộng ``ROAD_SAMPLE_WIDTH``) tại khoảng
+    ``ROAD_SAMPLES`` khung, lấy điểm của dải ảnh sát đáy (``chase.ground_points``) rồi
+    ``chase.road_heights``. Camera không phải pinhole hoặc renderer không trả độ sâu thì dùng giả
+    định camera cao 1,6 m.
+
+    Returns:
+        ``(độ cao float[F], có dùng giả định hay không)``.
+    """
+    recorded = traj_mod.recorded_poses(cameras_json, camera_id)
+    positions = np.stack([pose[:3, 3] for pose in recorded])
+    base = renderer.camera(camera_id)
+    if base.model != "opencv_pinhole":
+        return chase.road_heights(positions, {}, up)
+    width = min(base.width, ROAD_SAMPLE_WIDTH)
+    height = max(1, int(round(base.height * width / base.width)))
+    small = _apply_camera_overrides(base, None, width, height, None)
+    K = coverage_mod.pinhole_K(small.intrinsics, width, height)
+    if K is None:
+        return chase.road_heights(positions, {}, up)
+    samples: dict[int, np.ndarray] = {}
+    last = len(renderer.timeline_us) - 1
+    for index in range(0, len(recorded), max(1, len(recorded) // ROAD_SAMPLES)):
+        pose = recorded[index]
+        try:
+            out = renderer.render(
+                small, pose, pose, renderer.timeline_us[min(index, last)], outputs=("depth",)
+            )
+        except ValueError:
+            return chase.road_heights(positions, {}, up)
+        samples[index] = chase.ground_points(out["depth"], K, pose)
+    return chase.road_heights(positions, samples, up)
+
+
 def render_novel_video(
     run_dir: Path,
     workdir: Workdir,
@@ -133,6 +191,18 @@ def render_novel_video(
     camera_ids = getattr(renderer, "camera_ids", None)
     default_camera = camera_ids[0] if camera_ids else None
 
+    try:
+        cameras_json: Optional[dict[str, Any]] = json.loads(
+            _find_cameras_json(run_dir).read_text(encoding="utf-8")
+        )
+    except FileNotFoundError:
+        if not params.trajectory_file:
+            raise
+        cameras_json = None  # quỹ đạo từ file không cần cameras.json; bỏ số đo mặt đất
+    up = chase.up_axis(cameras_json) if cameras_json else None
+    road: Optional[np.ndarray] = None
+    assumed_road = False
+
     if params.trajectory_file:
         traj_path = _resolve_trajectory_path(workdir, params.trajectory_file)
         traj_data = json.loads(traj_path.read_text(encoding="utf-8"))
@@ -147,7 +217,7 @@ def render_novel_video(
             params.fov_deg if params.fov_deg is not None else cam_override.get("fov_deg")
         )
     else:
-        cameras_json = json.loads(_find_cameras_json(run_dir).read_text(encoding="utf-8"))
+        assert cameras_json is not None
         camera_id = params.camera or default_camera or cameras_json["cameras"][0]["name"]
         num_frames = len(renderer.timeline_us)
         if params.frames is not None:
@@ -171,6 +241,22 @@ def render_novel_video(
         width_override = params.width
         height_override = params.height
         fov_override = params.fov_deg
+        if params.preset == "chase":
+            # Pose chase dựng từ quỹ đạo camera nguồn (offset bằng 0) và độ cao mặt đường.
+            road, assumed_road = estimate_road(renderer, cameras_json, camera_id, up)
+            ground = np.asarray([road[frame] for frame, _ in poses])
+            hz = timeline_hz(renderer.timeline_us, renderer.synthetic_timeline)
+            poses = chase.chase_poses(poses, ground, up, hz)
+            model_override = params.model or "opencv_pinhole"
+            width_override = params.width or CHASE_SIZE[0]
+            height_override = params.height or CHASE_SIZE[1]
+            if fov_override is None:
+                fov_override = round(
+                    chase.horizontal_fov(
+                        chase.ChaseRig().vfov_deg, int(width_override), int(height_override)
+                    ),
+                    3,
+                )
 
     if not poses:
         raise ValueError("quỹ đạo không có khung nào để render")
@@ -181,6 +267,22 @@ def render_novel_video(
     cam_spec = _apply_camera_overrides(
         base_cam, model_override, width_override, height_override, fov_override
     )
+    if road is None and cameras_json is not None and up is not None:
+        try:
+            road, assumed_road = estimate_road(renderer, cameras_json, camera_id, up)
+        except KeyError:
+            road = None  # camera nguồn của file quỹ đạo không có trong cameras.json
+    K_cover = (
+        coverage_mod.pinhole_K(cam_spec.intrinsics, cam_spec.width, cam_spec.height)
+        if cam_spec.model == "opencv_pinhole" and road is not None
+        else None
+    )
+    outputs: tuple[str, ...] = ("rgb", "alpha")
+    coverage_rows: list[dict[str, float]] = []
+    fixer_dir = out_dir / FIXER_DIR
+    if params.fixer:
+        (fixer_dir / "render").mkdir(parents=True, exist_ok=True)
+        (fixer_dir / "alpha").mkdir(parents=True, exist_ok=True)
 
     # Đuôi .mp4 để ffmpeg/imageio nhận định dạng MP4 trước khi đổi tên nguyên tử sang novel.mp4.
     video_part = out_dir / "novel.part.mp4"
@@ -207,12 +309,39 @@ def render_novel_video(
             if torch.cuda.is_available() and device != "cpu":
                 torch.cuda.synchronize()
             started = time.perf_counter()
-            frame_out = renderer.render(cam_spec, pose, pose, timestamp_us, outputs=("rgb",))
+            try:
+                frame_out = renderer.render(cam_spec, pose, pose, timestamp_us, outputs=outputs)
+            except ValueError:
+                if outputs == ("rgb",):
+                    raise
+                # Renderer không trả alpha: bỏ số đo vùng trống, vẫn render ảnh.
+                if params.fixer and params.fixer_mode == "holes":
+                    raise ValueError("fixer_mode holes cần renderer trả alpha") from None
+                outputs = ("rgb",)
+                frame_out = renderer.render(cam_spec, pose, pose, timestamp_us, outputs=outputs)
             if torch.cuda.is_available() and device != "cpu":
                 torch.cuda.synchronize()
             elapsed_ms = (time.perf_counter() - started) * 1000.0
             render_times_ms.append(elapsed_ms)
-            writer.append_data(np.asarray(frame_out["rgb"], dtype=np.uint8))
+            rgb_frame = np.asarray(frame_out["rgb"], dtype=np.uint8)
+            writer.append_data(rgb_frame)
+            alpha = frame_out.get("alpha")
+            if alpha is not None:
+                ground = None
+                if K_cover is not None and road is not None and up is not None:
+                    road_height = float(road[min(frame, len(road) - 1)])
+                    ground = coverage_mod.ground_mask(
+                        pose, K_cover, cam_spec.width, cam_spec.height, road_height, up
+                    )
+                coverage_rows.append(coverage_mod.frame_coverage(alpha, ground))
+            if params.fixer:
+                name = f"{index - 1:05d}.png"
+                imageio.imwrite(fixer_dir / "render" / name, rgb_frame)
+                alpha_u8 = np.ones(rgb_frame.shape[:2]) if alpha is None else alpha
+                imageio.imwrite(
+                    fixer_dir / "alpha" / name,
+                    np.clip(np.round(np.asarray(alpha_u8) * 255), 0, 255).astype(np.uint8),
+                )
             if index == 1 or index == total or index % 10 == 0:
                 print(
                     f"[render.novel] khung {index}/{total} (frame={frame}, {elapsed_ms:.1f} ms)",
@@ -262,6 +391,11 @@ def render_novel_video(
         peak_vram_mb=peak_vram_mb,
         synthetic_timeline=bool(renderer.synthetic_timeline),
         warnings=renderer_warnings,
+        coverage=(
+            coverage_mod.summarize(coverage_rows, K_cover is not None, assumed_road)
+            if coverage_rows
+            else None
+        ),
     )
     files.dump(meta, out_dir / META_FILE)
     print(
