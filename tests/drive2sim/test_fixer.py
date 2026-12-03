@@ -126,3 +126,18 @@ def test_fixer_round_renders_fixes_packs_and_refines_again(
     assert (out / "fixer.json").is_file()
     assert not (out / "fixer_views" / "pseudo_views.npz").exists()
     assert not (out / "refine_base.json").exists()
+
+
+def test_fixer_command_with_dtype_uses_the_loop_without_compile(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path / "fixer"
+    (home / "venv" / "bin").mkdir(parents=True)
+    (home / "venv" / "bin" / "python").write_text("")
+    weights = home / "src" / "models" / "pretrained" / "pretrained_fixer.pkl"
+    weights.parent.mkdir(parents=True)
+    weights.write_bytes(b"x")
+    monkeypatch.setenv("D2S_FIXER_HOME", str(home))
+    command = fixer.fixer_command(tmp_path / "in", tmp_path / "out", dtype="auto")
+    assert command[command.index("--dtype") + 1] == "auto"
+    assert "--batch_size" not in command

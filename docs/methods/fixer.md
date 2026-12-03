@@ -70,11 +70,34 @@ tính ở pixel đã phủ và ảnh thật vẫn chiếm phần lớn. Mức t�
 nên chưa kết luận; vùng người giảm 0,43 dB (ít pixel người, dễ dao động). Cần chạy lại không
 Fixer bằng cùng mã để tách phần do train lại.
 
+## Fixer cho `render.novel` (02/12/2026)
+
+`render.novel` có `fixer: true` (CLI `--fixer`, ô "Vá bằng Fixer" trên Studio): ghi ảnh render và
+alpha từng khung ra `fixer_frames/`, Fixer vá ảnh, rồi `python -m drive2sim.sim.novel_fixer` trộn
+và ghi `novel_fixer.mp4` cạnh `novel.mp4`, thêm mục `fixer` vào `novel.json`. `fixer_mode: holes`
+trộn `alpha · render + (1 − alpha) · Fixer`: chỗ splat phủ kín giữ nguyên, nên vạch kẻ đường và xe
+đã dựng không bị vẽ lại.
+
+`fixer_dtype` (mặc định `auto`) chạy `run_fixer.py --dtype`: vòng lặp gọi
+`load_and_compile_model(compile=False)` và `process_single_image` của script gốc, vì script gốc cố
+định bf16 và `torch.compile`, không chạy được trên GPU không có bf16 (Kaggle T4, sm_75). `auto`
+dùng bf16 nếu GPU hỗ trợ, không thì fp16 rồi fp32 khi ảnh ra phẳng; `fixer_run.json` ghi các lần
+thử. Lệnh của `train.nurec_refine` không đổi (không truyền `--dtype`).
+
+Đo trên Kaggle T4 (02/12/2026, ngoài repo, chase view 1024×576 của W1 `182d` và A3 `67b7`):
+fp16 ra ảnh đen, fp32 chạy 1,5–1,6 s/ảnh, VRAM đỉnh 3,3 GB. |Δ| trung bình ở pixel trống/đã phủ:
+0,082/0,028 (W1), 0,132/0,037 (A3). Fixer dọn nhoè rõ trên đường cao tốc nhưng vẽ lại vạch kẻ
+đường, biến ruộng thành hoa văn ô lưới, xe thành khối trơn, và chỉ tô xám chỗ trống lớn. Cài trên
+Kaggle cần hai chỗ khác `envs/install_fixer.sh`: `uv pip install --python <venv>` (chỉ đặt
+`VIRTUAL_ENV` thì gói không vào venv), và cài `megatron-core==0.10.0` bằng pip của venv (uv bản
+mới từ chối giải nén sdist vì trong tar có thư mục tên `pytorch:24.01`). Chưa chạy vòng Fixer của
+`render.novel` trong repo trên GPU.
+
 ## Giới hạn
 
 - Fixer có thể vẽ sai nội dung: điểm có Fixer phải ghi riêng, bảng xếp hạng benchmark dùng điểm
   không Fixer.
 - Ảnh pinhole KITTI-360 (1408×376) bị kéo về 1024×576 rồi kéo lại khi vá: méo tỉ lệ, chưa thử
   thêm viền.
-- Chỉ có đường NuRec; approach train theo cảnh (OmniRe, PVG...) chưa có vòng Fixer.
+- Với approach train theo cảnh (OmniRe, PVG...), Fixer chỉ vá video `render.novel`, chưa đưa ảnh vá vào tối ưu như vòng của NuRec.
 - Weights theo NVIDIA Open Model License; mã Fixer Apache-2.0.

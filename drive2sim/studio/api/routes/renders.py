@@ -81,7 +81,8 @@ def get_renders(run_id: str, request: Request) -> dict:
         request: Request chứa workdir của Studio.
 
     Returns:
-        Danh sách ``items`` và ``total``; mỗi mục có ``video_url``, ``trajectory_url``.
+        Danh sách ``items`` và ``total``; mỗi mục có ``video_url``, ``trajectory_url`` và, khi có
+        vòng Fixer, ``fixer_video_url``.
     """
     state = state_of(request)
     run_dir, _ = _load(request, run_id)
@@ -93,13 +94,15 @@ def get_renders(run_id: str, request: Request) -> dict:
         rel = state.workdir.relative(video_path)
         trajectory_path = stage_dir / meta.render_id / TRAJECTORY_FILE
         trajectory_rel = state.workdir.relative(trajectory_path)
-        items.append(
-            {
-                **meta.model_dump(mode="json"),
-                "video_url": f"/files/{rel}",
-                "trajectory_url": f"/files/{trajectory_rel}",
-            }
-        )
+        item = {
+            **meta.model_dump(mode="json"),
+            "video_url": f"/files/{rel}",
+            "trajectory_url": f"/files/{trajectory_rel}",
+        }
+        if meta.fixer is not None:
+            fixer_path = stage_dir / meta.render_id / meta.fixer.video
+            item["fixer_video_url"] = f"/files/{state.workdir.relative(fixer_path)}"
+        items.append(item)
     return {"items": items, "total": len(items)}
 
 

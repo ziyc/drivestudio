@@ -40,6 +40,8 @@ from drive2sim.core.schema import (
     BenchmarkFile,
     EnvRecord,
     Manifest,
+    NovelCoverage,
+    NovelFixer,
     NovelRender,
     RunRecord,
     Summary,
@@ -232,10 +234,31 @@ def write_demo_trajectory(run_dir: Path) -> None:
             render_ms_mean=0,
             peak_vram_mb=0,
             synthetic_timeline=True,
+            coverage=NovelCoverage(
+                frames=len(poses),
+                image_hole_frac=0.18,
+                image_hole_frac_p90=0.22,
+                ground_hole_frac=0.04,
+                ground_hole_frac_p90=0.06,
+                ground_thin_frac=0.2,
+                ground_thin_frac_p90=0.27,
+                ground_range_m=40.0,
+            ),
+            fixer=NovelFixer(
+                video="novel_fixer.mp4",
+                mode="holes",
+                dtype="fp32",
+                timestep=250,
+                frames=len(poses),
+                seconds_per_image=1.5,
+                mean_delta_hole=0.08,
+                mean_delta_covered=0.01,
+            ),
         ),
         output / "novel.json",
     )
     write_video(output / "novel.mp4", seconds=2)
+    write_video(output / "novel_fixer.mp4", seconds=2)
 
 
 def car(color: tuple[float, float, float]) -> list[tuple[float, ...]]:
