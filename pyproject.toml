@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "drive2sim"
-version = "0.6.0"
+version = "0.6.1"
 description = "Driving-scene reconstruction for simulation, built on DriveStudio"
 readme = "README.md"
 requires-python = ">=3.9"
