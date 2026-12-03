@@ -59,6 +59,11 @@ from drive2sim.ingest.images import read_image_size
 from drive2sim.ingest.manifest import frame_indices, outdated_message, outdated_output_version
 
 _SHOWN_FRAMES = 10
+_LIDAR_FLOATS_DEFAULT = 4
+_LIDAR_FLOATS = {"waymo": 14, "pandaset": 5, "nuplan": 6}
+"""Số float32 mỗi điểm trong ``lidar/*.bin`` theo dataset, như loader đọc (recon/data/loaders):
+Waymo của DriveStudio ghi gốc tia, điểm, flow... 14 số; PandaSet 5; nuPlan 6; còn lại x, y, z,
+cường độ (4)."""
 _SAMPLE_LIMIT = 200
 _SE3_TOL = 5e-2
 _POSE_JUMP_MIN_M = 5.0
@@ -470,17 +475,20 @@ def validate_scene(scene_dir: Path, manifest: Manifest) -> ValidationReport:
         if missing:
             checks.append(_check("lidar.missing", "warning", "thiếu LiDAR", missing=missing))
         sampled_lidar = _sample_indices(lidar_present)
+        floats = _LIDAR_FLOATS.get(manifest.source.dataset, _LIDAR_FLOATS_DEFAULT)
+        point_bytes = 4 * floats
         bad_lidar = [
             frame
             for frame in sampled_lidar
-            if (scene_dir / "lidar" / f"{frame:03d}.bin").stat().st_size % 16 != 0
+            if (scene_dir / "lidar" / f"{frame:03d}.bin").stat().st_size % point_bytes != 0
         ]
         if bad_lidar:
             checks.append(
                 _check(
                     "lidar.invalid",
                     "error",
-                    "file LiDAR .bin có kích thước không chia hết cho 16 byte (4 float32)",
+                    f"file LiDAR .bin có kích thước không chia hết cho {point_bytes} byte "
+                    f"({floats} float32 mỗi điểm với {manifest.source.dataset})",
                     missing=bad_lidar,
                 )
             )
