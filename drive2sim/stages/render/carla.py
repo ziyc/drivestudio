@@ -110,6 +110,18 @@ def carla_root() -> Path:
     return Path(os.environ.get(CARLA_ROOT_ENV, DEFAULT_CARLA_ROOT)).expanduser()
 
 
+def carla_script(root: Path) -> Path:
+    """``CarlaUnreal.sh`` của bản CARLA ở ``root``.
+
+    Gói ``CARLA_1.0.tar.gz`` để launcher ở ``Linux/CarlaUnreal.sh``, bản cũ để ngay ở gốc. Trả
+    file có thật; không có thì trả đường dẫn ở gốc để báo lỗi.
+    """
+    for script in (root / CARLA_SCRIPT, root / "Linux" / CARLA_SCRIPT):
+        if script.is_file():
+            return script
+    return root / CARLA_SCRIPT
+
+
 def carla_python() -> Path:
     """Python có gói ``carla`` (``D2S_CARLA_PYTHON`` hoặc mặc định)."""
     return Path(os.environ.get(CARLA_PYTHON_ENV, DEFAULT_CARLA_PYTHON)).expanduser()
@@ -302,10 +314,10 @@ def start_carla(
 ) -> subprocess.Popen:
     """Bật ``CarlaUnreal.sh -RenderOffScreen`` trên ``gpu``, chờ cổng ``port`` mở."""
     command = [
-        str(root / CARLA_SCRIPT), "-RenderOffScreen", "-nosound",
+        str(carla_script(root)), "-RenderOffScreen", "-nosound",
         f"-carla-rpc-port={port}", f"-graphicsadapter={gpu}",
     ]  # fmt: skip
-    process = _spawn(command, root, {"CUDA_VISIBLE_DEVICES": str(gpu)}, log)
+    process = _spawn(command, carla_script(root).parent, {"CUDA_VISIBLE_DEVICES": str(gpu)}, log)
     try:
         wait_until(lambda: port_open(port), process, CARLA_START_S, "CARLA", log, should_stop)
         time.sleep(CARLA_SETTLE_S)
@@ -386,8 +398,11 @@ class RenderCarlaStage(Stage):
         """
         assert isinstance(params, CarlaParams)
         root, python = carla_root(), carla_python()
-        if not (root / CARLA_SCRIPT).is_file():
-            raise RuntimeError(f"không thấy CARLA 1.0 ở {root}: đặt {CARLA_ROOT_ENV}")
+        if not carla_script(root).is_file():
+            raise RuntimeError(
+                f"không thấy CARLA 1.0 ở {root}: cài mục env-carla ở trang Thư viện"
+                f" (d2s libraries install env-carla) hoặc đặt {CARLA_ROOT_ENV}"
+            )
         if not python.is_file():
             raise RuntimeError(
                 f"không thấy Python có gói carla ở {python}: đặt {CARLA_PYTHON_ENV}"

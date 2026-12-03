@@ -56,6 +56,8 @@ def test_catalog_and_install_plans(monkeypatch: pytest.MonkeyPatch) -> None:
     assert libraries.install_plan("env-nurec") == ("env", "nurec", 1)
     assert libraries.install_plan("env-fixer") == ("env", "fixer", 1)
     assert "env-fixer" in libraries.bulk_ids()
+    assert libraries.install_plan("env-carla") == ("env", "carla", 1)
+    assert "env-carla" in libraries.bulk_ids()
     monkeypatch.setattr(libraries, "pip_constraints", lambda python, path=None: Path("c.txt"))
     monkeypatch.setattr(libraries, "_has_pip", lambda python: True)
     # pip không đổi phiên bản gói đã có: chạy với file ràng buộc
@@ -130,3 +132,21 @@ def test_libraries_routes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> No
             "sdk-kitti", ["py", "-m", "pip", "install", "-c", "c.txt", "pykitti"],
         )  # fmt: skip
         assert client.post("/api/libraries/node/install").status_code == 400
+
+
+def test_carla_status_finds_both_layouts(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    from drive2sim.stages.render import carla as carla_stage
+
+    root, python = tmp_path / "carla", tmp_path / "venv" / "bin" / "python"
+    monkeypatch.setenv(carla_stage.CARLA_ROOT_ENV, str(root))
+    monkeypatch.setenv(carla_stage.CARLA_PYTHON_ENV, str(python))
+    item = next(i for i in libraries.CATALOG if i["id"] == "env-carla")
+    assert libraries.item_status(item)["status"] == "missing"
+    # gói CARLA_1.0.tar.gz để launcher trong Linux/
+    (root / "Linux").mkdir(parents=True)
+    (root / "Linux" / carla_stage.CARLA_SCRIPT).write_text("")
+    assert carla_stage.carla_script(root) == root / "Linux" / carla_stage.CARLA_SCRIPT
+    assert libraries.item_status(item)["status"] == "partial"
+    python.parent.mkdir(parents=True)
+    python.write_text("")
+    assert libraries.item_status(item) == {"status": "ok", "found": str(root)}

@@ -40,6 +40,7 @@ Tuỳ chọn:
   --studio-only       chỉ Studio + CLI (chạy run trên Kaggle, Colab)
   --no-nurec          không cài Instant NuRec (và Fixer)
   --no-fixer          không cài Fixer cho Instant NuRec (~12 GB)
+  --no-carla          không cài CARLA 1.0 (~40 GB)
   --workdir DIR       thư mục làm việc (mặc định ~/drive2sim-work)
   --port N            cổng Studio (mặc định 8765)
   --ref REF           tag hoặc nhánh của mã nguồn (mặc định v${VERSION}; main là bản mới nhất)
@@ -65,6 +66,7 @@ function parse(argv) {
     else if (flag === "--studio-only") opts.mode = "studio";
     else if (flag === "--no-nurec") opts.noNurec = true;
     else if (flag === "--no-fixer") opts.noFixer = true;
+    else if (flag === "--no-carla") opts.noCarla = true;
     else if (flag === "--start") opts.start = true;
     else if (flag === "--workdir") opts.workdir = value();
     else if (flag === "--port") opts.port = value();
@@ -161,6 +163,7 @@ async function install(opts) {
     if (opts.mode === "studio") args.push("--studio-only");
     if (opts.noNurec) args.push("--no-nurec");
     if (opts.noFixer) args.push("--no-fixer");
+    if (opts.noCarla) args.push("--no-carla");
     if (opts.workdir) args.push("--workdir", opts.workdir);
     code = run("bash", args);
   }

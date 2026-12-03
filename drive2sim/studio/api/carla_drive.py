@@ -96,8 +96,11 @@ class CarlaDrive:
             except RuntimeError as error:
                 raise CarlaDriveError(str(error)) from None
         root, python = carla_stage.carla_root(), carla_stage.carla_python()
-        if not (root / carla_stage.CARLA_SCRIPT).is_file():
-            raise CarlaDriveError(f"không thấy CARLA 1.0 ở {root} ({carla_stage.CARLA_ROOT_ENV})")
+        if not carla_stage.carla_script(root).is_file():
+            raise CarlaDriveError(
+                f"không thấy CARLA 1.0 ở {root}: cài mục CARLA 1.0 ở trang Thư viện"
+                f" ({carla_stage.CARLA_ROOT_ENV})"
+            )
         if not python.is_file():
             raise CarlaDriveError(
                 f"không thấy Python có gói carla ở {python} ({carla_stage.CARLA_PYTHON_ENV})"

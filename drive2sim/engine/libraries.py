@@ -73,6 +73,18 @@ CATALOG: list[dict] = [
         "requires": ["env-nurec"], "size": "~12 GB", "minutes": 20,
     },
     {
+        "id": "env-carla", "group": "Môi trường", "name": "CARLA 1.0",
+        "desc": "Simulator CARLA 1.0 (Unreal Engine 5) cho stage render.carla và trang Lái thử: "
+        "gói Linux ~14 GB tải từ carlasim.com, venv ~/venvs/carla có gói carla, grpcio, "
+        "protobuf 5. Cần Linux có GPU NVIDIA.",
+        "links": [
+            ["GitHub", "https://github.com/carla-simulator/carla/releases/tag/1.0"],
+            ["Tài liệu", "https://carla-ue5.readthedocs.io/en/latest/"],
+        ],
+        "check": ("carla", None), "install": ("env", "carla", 1),
+        "size": "~40 GB", "minutes": 40,
+    },
+    {
         "id": "renderers", "group": "Huấn luyện",
         "name": "Renderer CUDA: gsplat-geer, nvdiffrast, pytorch3d",
         "desc": "Bắt buộc để train và chấm điểm (3DGS, 3DGUT, 3DGEER). Build từ mã nguồn với CUDA "
@@ -261,6 +273,13 @@ def item_status(item: dict) -> dict:
         except RuntimeError:
             started = (fixer_home() / "venv").is_dir()
             return {"status": "partial" if started else "missing", "found": None}
+    if kind == "carla":
+        from drive2sim.stages.render.carla import carla_python, carla_root, carla_script
+
+        root = carla_root()
+        have = [carla_script(root).is_file(), carla_python().is_file()]
+        status = "ok" if all(have) else "partial" if any(have) or root.is_dir() else "missing"
+        return {"status": status, "found": str(root) if have[0] else None}
     if kind == "hf":
         cached = _hf_cached(value)
         return {"status": "ok" if cached else "missing", "found": "đã tải" if cached else None}

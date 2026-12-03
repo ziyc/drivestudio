@@ -44,10 +44,17 @@ SCRIPTS = {
     "nurec": "envs/install_nurec.sh",
     "xsim": "envs/install_xsim.sh",
     "fixer": "envs/install_fixer.sh",
+    "carla": "envs/install_carla.sh",
 }
 # Python mà Studio phải chạy bằng: môi trường chính cài vào chính Python đó (envs/main.yml);
 # NuRec dựng venv riêng bằng uv, nên Python của Studio chỉ chạy script cài.
-PYTHON: dict[str, Optional[tuple]] = {"main": (3, 10), "nurec": None, "xsim": None, "fixer": None}
+PYTHON: dict[str, Optional[tuple]] = {
+    "main": (3, 10),
+    "nurec": None,
+    "xsim": None,
+    "fixer": None,
+    "carla": None,
+}
 STEP = re.compile(r"^=== \d\d:\d\d:\d\d (\d+)/(\d+) (.*)$")
 LOG_TAIL = 6000
 

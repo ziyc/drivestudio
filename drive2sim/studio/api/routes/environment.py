@@ -71,7 +71,7 @@ class InstallBody(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    env: Literal["main", "nurec", "xsim", "fixer"] = "main"
+    env: Literal["main", "nurec", "xsim", "fixer", "carla"] = "main"
     from_step: int = Field(1, ge=1, le=20)
 
 

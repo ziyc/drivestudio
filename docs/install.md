@@ -7,7 +7,7 @@ Linux, macOS, và script cho Windows. Cả ba tạo venv riêng trong `~/.drive2
 
 | Máy | Cài được gì | Chế độ |
 |---|---|---|
-| Linux có GPU NVIDIA | Đủ: Studio, CLI, môi trường train (PyTorch 2.4.1 + CUDA 12.1, gsplat-geer, nvdiffrast, pytorch3d), Instant NuRec, Fixer, SDK dataset | `full` (mặc định khi có `nvidia-smi`) |
+| Linux có GPU NVIDIA | Đủ: Studio, CLI, môi trường train (PyTorch 2.4.1 + CUDA 12.1, gsplat-geer, nvdiffrast, pytorch3d), Instant NuRec, Fixer, CARLA 1.0, SDK dataset | `full` (mặc định khi có `nvidia-smi`) |
 | Linux không GPU, macOS | Studio + CLI: quản lý cảnh, nạp cảnh PHENIKAA ngay trên máy (extra `ingest`: numpy, OpenCV, SciPy, laspy), chạy run trên GPU của Kaggle, Colab, xem kết quả, so sánh | `studio` |
 | Windows | Như macOS. Muốn train trên máy có GPU NVIDIA: cài WSL2 (Ubuntu) rồi dùng cách Linux bên trong WSL | `studio` |
 
@@ -25,7 +25,7 @@ npx github:thaianh20021/drive2sim status
 npx github:thaianh20021/drive2sim stop
 ```
 
-Tuỳ chọn hay dùng: `--studio-only`, `--full`, `--no-nurec`, `--no-fixer`, `--workdir <thư mục>`,
+Tuỳ chọn hay dùng: `--studio-only`, `--full`, `--no-nurec`, `--no-fixer`, `--no-carla`, `--workdir <thư mục>`,
 `--port <cổng>`, `--start` (bật Studio ngay sau khi cài), `--ref main` (bản mới nhất thay vì bản
 phát hành), `--src <thư mục>` (dùng mã nguồn có sẵn, không tải). Xem đủ: `--help`.
 
@@ -52,13 +52,15 @@ bash envs/install.sh --studio-only
 bash envs/install.sh --full --start
 ```
 
-Tuỳ chọn khác: `--workdir`, `--port`, `--no-nurec`, `--no-fixer`, `--skip-tools` (không cài, nâng cấp Kaggle
+Tuỳ chọn khác: `--workdir`, `--port`, `--no-nurec`, `--no-fixer`, `--no-carla`, `--skip-tools` (không cài, nâng cấp Kaggle
 CLI, Colab CLI), `--no-link` (không tạo lệnh trong `~/.local/bin`). Biến `D2S_HOME` đổi chỗ đặt venv.
 
 Chế độ `full` gọi `d2s libraries install --all`, giống nút **Cài tất cả** ở trang Thư viện của
 Studio: môi trường chính bằng `envs/install_main.sh`, Instant NuRec bằng `envs/install_nurec.sh`,
 Fixer cho vòng vá ảnh của NuRec bằng `envs/install_fixer.sh` (venv riêng, tải weights `nvidia/Fixer`
-khoảng 5,5 GB; bỏ bằng `--no-fixer`), rồi các SDK dataset và công cụ. Mục lỗi không dừng cả lượt; sửa nguyên nhân rồi chạy lại lệnh, các
+khoảng 5,5 GB; bỏ bằng `--no-fixer`), CARLA 1.0 cho Lái thử và `render.carla` bằng
+`envs/install_carla.sh` (gói Linux ~14 GB từ carlasim.com vào `~/opt/carla`, giải nén ~40 GB, venv
+`~/venvs/carla`; bỏ bằng `--no-carla`), rồi các SDK dataset và công cụ. Mục lỗi không dừng cả lượt; sửa nguyên nhân rồi chạy lại lệnh, các
 mục đã có được bỏ qua và môi trường chính cài tiếp từ bước lỗi.
 
 ## Windows
