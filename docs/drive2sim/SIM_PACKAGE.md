@@ -1,7 +1,10 @@
 # Gói cảnh mô phỏng: đưa mọi method vào CARLA bằng một định dạng chung (đề xuất)
 
-Trạng thái: **bước 1 và 2a xong** (03/12/2026): đề xuất và đánh giá ở đây; `PackageScene` +
-`sensorsim --package` đọc gói 0.2 (mục 6.1). Tài liệu này là bước 1 của việc "converter cho
+Trạng thái (03/12/2026): **bước 1, 2a xong; 2b một phần; 2c đã có code, chưa chạy trên run PVG
+thật**. `PackageScene` + `sensorsim --package` đọc gói 0.2 và 0.3 (mục 6.1, 6.2); gói 0.3 hiện có
+`timeline.json`, `render_mode`/`near_plane`/`far_plane` và nền PVG (`temporal/`), đã vào
+`CONTRACTS.md` mục 7. Phần còn lại của 2b (`cameras` có ống kính, `ground.json`, dựng
+`scene.usdz` từ gói) và `bezier/`, `deform/` vẫn là bản nháp ở mục 4. Tài liệu này là bước 1 của việc "converter cho
 các method để đưa vào CARLA": phân tích hiện trạng, chọn phương án, đặc tả định dạng và đánh giá
 từng method. Khi implement, phần định dạng chuyển vào `CONTRACTS.md` mục 7 (kèm schema trong
 `drive2sim/core/schema.py`) và quyết định thành `ARCHITECTURE.md` mục 2.21, trong cùng commit với
@@ -45,7 +48,8 @@ Hạn chế của gói xem trước nếu dùng thẳng cho CARLA:
 2. `cameras.json` chỉ có `K` và `c2w`, thiếu mô hình ống kính và hệ số méo (fisheye, F-theta).
 3. PVG, DeformableGS: `export_preview.py` ghi node `Background` ở **vị trí gốc**, không áp thời
    gian, nên mọi Gaussian động chồng lên nhau trong `background.spz`; `omitted` không ghi điều này
-   (lỗi có từ trước, chưa sửa).
+   (lỗi có từ trước). Từ gói 0.3: PVG có `temporal/background.npz` để server tính lại; DeformableGS
+   ghi `background_deformation` trong `omitted` (vẫn chưa xuất được mạng biến dạng).
 4. BezierGS: vật động bị xấp xỉ thành xe cứng (Kabsch), mất chuyển động không cứng
    (`bezier_nonrigid_motion`).
 5. `DeformableNodes` (vật biến dạng của OmniRe) chỉ có hộp (`box_only_actors`).
@@ -99,7 +103,7 @@ export.preview/
 }
 ```
 
-- `render_mode` (`default` | `ut` | `geer`), `near_plane`, `far_plane`: lấy từ `render` trong
+- `render_mode` (`default` | `ut` | `geer`), `near_plane`, `far_plane`: lấy từ `trainer.render` trong
   `config.yaml` của stage train. Server vẽ bằng đúng các giá trị này; thiếu thì `default`, 0,1 m,
   1e10 (mặt cắt gần sai làm lệch ảnh mắt cá khoảng 5 dB, mục 6.1).
 - `background_motion`: `static` | `pvg` | `deform`. Server và trang Xem 3D dựa vào trường này để
@@ -191,14 +195,28 @@ Kiểm chứng bắt buộc trước khi coi một exporter là xong:
 - Đường gRPC: server nạp gói trong 1 s, trả ảnh PNG đúng cảnh cho `render_rgb` (lần đầu 664 ms vì
   khởi động CUDA). Chưa nối vào stage `render.carla` và trang Lái thử (bước 4).
 
+### 6.2 Kết quả bước 2b (một phần) và 2c (03/12/2026)
+
+- Xuất lại run `d8df` bằng exporter 0.3: `preview.json` tự ghi `render_mode: ut`, `near_plane`
+  0,1 (trước phải sửa tay gói để đo ở mục 6.1), `timeline.json` 120 mốc từ `timestamps.txt` của
+  cảnh; `PackageScene` kiểm số mốc khớp quỹ đạo trong `scene.usdz`. Đo lại như mục 6.1, không sửa
+  tay: pinhole 37,25 và 37,29 dB, mắt cá 38,82 và 39,29 dB, giống bước 2a.
+- Lúc làm phát hiện thêm: exporter đọc `render.antialiased` ở gốc `config.yaml` (cấu hình quay
+  video) thay cho `trainer.render.antialiased` nên `antialiased` luôn `false`. Mọi config hiện có
+  đều `false` nên chưa sai ảnh; đã sửa cùng lúc.
+- PVG: test CPU cho exporter (tham số thời gian đúng thứ tự Gaussian sau khi lọc độ mờ) và cho
+  `pvg_background` (vị trí, độ mờ, ngưỡng 0,05 so với công thức của `pvg.py`). **Chưa chạy trên
+  run PVG thật**: máy lab chưa có run PVG nào còn checkpoint; cần train một run PVG rồi đo như mục
+  6.1 (ngưỡng 37 dB).
+
 ## 7. Kế hoạch
 
 | Bước | Nội dung | Ước tính |
 |---|---|---|
 | 1 | Tài liệu này | Xong |
 | 2a | `PackageScene` + `--package` cho nền tĩnh, xe, người (gói 0.2 sẵn có của OmniRe, Street GS); đo khớp ảnh với `--run` | Xong (mục 6.1); người SMPL mới test CPU, chưa đo trên run OmniRe |
-| 2b | Gói 0.3: `timeline`, `cameras`, `ground`; dựng `scene.usdz` từ gói | 1–2 ngày |
-| 2c | PVG (`temporal/`) và sửa lỗi ghi nền ở vị trí gốc (mục 2, hạn chế 3) | 1–2 ngày |
+| 2b | Gói 0.3: `timeline`, `cameras`, `ground`; dựng `scene.usdz` từ gói | `timeline`, cách vẽ: xong (mục 6.2); `cameras` có ống kính, `ground`, dựng usdz: còn lại |
+| 2c | PVG (`temporal/`) và sửa lỗi ghi nền ở vị trí gốc (mục 2, hạn chế 3) | Code và test CPU xong; chờ run PVG thật để đo |
 | 3 | NuRec, MCGS vào gói; BezierGS chính xác; DeformableGS (đo tốc độ trước) | 3–5 ngày |
 | 4 | Studio: trang Lái thử nhận run có gói của mọi approach; `get_dynamic_objects` | 1–2 ngày |
 

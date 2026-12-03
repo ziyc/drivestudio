@@ -447,6 +447,7 @@ class FakeContext:
         self.output_dir = output_dir
         self.scene = Scene("nuscenes_scene-0061", output_dir, Manifest.model_validate(MANIFEST))
         self.split = Split.model_validate(SPLIT)
+        self.workdir = output_dir
         self.events: list[tuple[float, str]] = []
 
     def progress(self, fraction: float, message: str = "") -> None:
@@ -646,6 +647,9 @@ def test_preview_stage_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> N
     }
     assert (output_dir / "cameras.json").is_file()
     assert commands[0][commands[0].index("--source_run") + 1] == "runs/s/omnire/r1"
+    # mốc thời gian đọc từ thư mục cảnh thật trong data/ (timeline.json của gói 0.3)
+    scene_dir = commands[0][commands[0].index("--scene_dir") + 1]
+    assert Path(scene_dir) == output_dir / "data" / "nuscenes_scene-0061"
     with pytest.raises(ValueError):
         stage.run(FakeContext(output_dir), {"model": tmp_path / "m"}, params)
 

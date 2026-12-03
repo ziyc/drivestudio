@@ -202,3 +202,77 @@ def test_sensorsim_sources_are_exclusive() -> None:
 
     with pytest.raises(SystemExit):
         sensorsim.main(["--usdz", "s.usdz", "--ply", "a.ply", "--package", "p"])
+
+
+def pvg_temporal(count: int, betas: list) -> dict:
+    return {
+        "taus": torch.zeros(count),
+        "betas": torch.tensor(betas),
+        "velocity": torch.tensor([[1.0, 0.0, 0.0]] * count),
+        "cycle_length": 0.2,
+        "time_interval": 0.02,
+    }
+
+
+def test_pvg_background_moves_fades_and_drops() -> None:
+    temporal = pvg_temporal(2, [1.0, 0.01])
+    placed = package_scene.pvg_background(splats([[0.0, 0, 0], [0.0, 0, 0]]), temporal, frame=2)
+    # t = 2 · 0,02 = 0,04 s; a = 2π / 0,2; dời sin(0,04 · a) / a theo vận tốc
+    a = 2 * math.pi / 0.2
+    assert len(placed.means) == 1  # β = 0,01: hệ số sống exp(−8) < 0,05, bị bỏ
+    assert placed.means[0, 0] == pytest.approx(math.sin(0.04 * a) / a, abs=1e-6)
+    assert placed.opacities[0] == pytest.approx(0.9 * math.exp(-0.5 * 0.04**2), abs=1e-6)
+
+
+def make_pvg(package: Path, frames: int = 3) -> None:
+    """Đổi gói của ``write_package`` thành gói 0.3 có nền PVG và ``timeline.json``."""
+    (package / "temporal").mkdir()
+    np.savez(
+        package / "temporal" / "background.npz",
+        taus=np.zeros(3, np.float32),
+        betas=np.full(3, 10.0, np.float32),
+        velocity=np.tile(np.float32([0, 0, 1]), (3, 1)),
+        cycle_length=np.float32(0.2),
+        time_interval=np.float32(0.02),
+    )
+    stamps = [1_000_000 + 100_000 * i for i in range(frames)]
+    (package / "timeline.json").write_text(json.dumps({"timestamps_us": stamps}))
+    preview = json.loads((package / "preview.json").read_text())
+    preview.update(
+        schema_version="d2s-preview/0.3",
+        background_motion="pvg",
+        temporal={"background": "temporal/background.npz"},
+        timeline="timeline.json",
+        render_mode="ut",
+    )
+    (package / "preview.json").write_text(json.dumps(preview))
+
+
+def test_package_scene_moves_pvg_background_by_frame(tmp_path: Path) -> None:
+    usdz, package = write_package(tmp_path)
+    make_pvg(package)
+    scene = PackageScene(usdz, package, device="cpu")
+    assert scene.render_mode == "ut"
+    assert torch.allclose(scene.gaussians_at(0).means[:3], scene.background.means)
+    lifted = scene.gaussians_at(2).means[:3, 2] - scene.background.means[:, 2]
+    a = 2 * math.pi / 0.2
+    assert torch.allclose(lifted, torch.full((3,), math.sin(0.04 * a) / a), atol=1e-5)
+
+
+def test_package_scene_rejects_mismatched_pvg_or_timeline(tmp_path: Path) -> None:
+    usdz, package = write_package(tmp_path)
+    make_pvg(package, frames=5)
+    with pytest.raises(ValueError, match="cùng một run"):
+        PackageScene(usdz, package, device="cpu")
+    stamps = {"timestamps_us": [1_000_000 + 100_000 * i for i in range(3)]}
+    (package / "timeline.json").write_text(json.dumps(stamps))
+    np.savez(
+        package / "temporal" / "background.npz",
+        taus=np.zeros(2, np.float32),
+        betas=np.ones(2, np.float32),
+        velocity=np.zeros((2, 3), np.float32),
+        cycle_length=np.float32(0.2),
+        time_interval=np.float32(0.02),
+    )
+    with pytest.raises(ValueError, match="xuất lại gói"):
+        PackageScene(usdz, package, device="cpu")

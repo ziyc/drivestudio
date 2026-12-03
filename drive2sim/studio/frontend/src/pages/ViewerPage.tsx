@@ -50,7 +50,7 @@ const SPLAT_SOURCES: Source[] = ["preview", "ply", "file"];
 // Tốc độ phát, khung dữ liệu mỗi giây: nuScenes trong DriveStudio khoảng 10 khung mỗi giây.
 const PLAYBACK_FPS = 10;
 /** Phiên bản gói xem trước mà code xuất hiện tại ghi (``export_preview.SCHEMA_VERSION``). */
-const PREVIEW_SCHEMA = "d2s-preview/0.2";
+const PREVIEW_SCHEMA = "d2s-preview/0.3";
 /** Chờ xuất lại gói tối đa bao lâu, hỏi lại mỗi bao lâu (ms). */
 const REEXPORT_TIMEOUT_MS = 10 * 60 * 1000;
 const REEXPORT_POLL_MS = 3000;

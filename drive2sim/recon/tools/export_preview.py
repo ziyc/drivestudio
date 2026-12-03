@@ -16,15 +16,22 @@ và phần động, để trình duyệt tự đặt phần động theo khung (
   như ``SMPLNodes.transform_means_and_quats``);
 - ``sky_cube.jpg``: cubemap trời (``EnvLight``), 6 mặt xếp 3 cột × 2 hàng;
 - ``color_affine.bin``: ma trận chỉnh màu 3×4 của từng ảnh (camera, khung) (``AffineTransform``);
-- ``preview.json``: gói có gì và thiếu gì.
+- ``timeline.json``: mốc thời gian (micro giây) của từng khung, đọc từ ``timestamps.txt`` của cảnh
+  (``--scene_dir``); cảnh chỉ có mốc giả 10 Hz thì không ghi;
+- ``temporal/background.npz``: tham số thời gian của nền PVG (``PeriodicVibrationGaussians``),
+  theo đúng thứ tự Gaussian trong ``background.spz``, để server sensorsim tính lại nền ở từng khung;
+- ``preview.json``: gói có gì và thiếu gì, cùng cách vẽ của model (``render_mode``,
+  ``near_plane``, ``far_plane`` từ ``config.yaml`` của run).
 
 Vật biến dạng (``DeformableNodes``) chưa có Gaussian trong gói, chỉ được liệt kê trong
 ``box_only_actors``: chuyển động của chúng do một mạng nơ-ron tính, trình duyệt không chạy lại.
+Nền của DeformableGS cũng do mạng nơ-ron dời theo thời gian; gói chỉ có nền ở vị trí gốc và ghi
+``background_deformation`` trong ``omitted`` (docs/drive2sim/SIM_PACKAGE.md mục 2).
 Màu theo góc nhìn (SH bậc cao) của xe giữ trong hệ của xe; viewer xoay cả đối tượng nên không cần
 xoay SH.
 
     python -m drive2sim.recon.tools.export_preview --ckpt <log_dir>/checkpoint_final.pth \\
-        --out <dir> --source_run runs/<scene>/<approach>/<run_id>
+        --out <dir> --source_run runs/<scene>/<approach>/<run_id> [--scene_dir data/<scene>]
 
 Chưa chạy thật: cần checkpoint thật và PyTorch.
 """
@@ -32,6 +39,8 @@ Chưa chạy thật: cần checkpoint thật và PyTorch.
 import argparse
 import json
 import os
+from pathlib import Path
+from typing import Optional
 
 import numpy as np
 import torch
@@ -45,9 +54,16 @@ from drive2sim.recon.tools.export_ply import (
     up_axis_from_cameras,
 )
 from drive2sim.recon.tools.spz import write_spz
+from drive2sim.sim.renderer import scene_timeline
 
-SCHEMA_VERSION = "d2s-preview/0.2"
+SCHEMA_VERSION = "d2s-preview/0.3"
 SKY_FILE = "sky_cube.jpg"
+TIMELINE_FILE = "timeline.json"
+TEMPORAL_BACKGROUND_FILE = "temporal/background.npz"
+# Giá trị mặc định của ``render`` trong config DriveStudio (mọi config trong drive2sim/configs).
+DEFAULT_RENDER_MODE = "default"
+DEFAULT_NEAR_PLANE = 0.1
+DEFAULT_FAR_PLANE = 1e10
 AFFINE_FILE = "color_affine.bin"
 NUM_BONES = 24  # khớp của SMPL
 SKIN_BONES = 4  # Spark giữ tối đa 4 xương mỗi Gaussian
@@ -266,14 +282,102 @@ def _export_color_affine(state: dict, out: str, num_frames: int, num_cameras: in
     return AFFINE_FILE
 
 
-def _antialiased(ckpt: str) -> bool:
-    """Model có train với chế độ chống răng cưa của gsplat không (``render.antialiased``)."""
+def _load_config(ckpt: str) -> dict:
+    """Đọc ``config.yaml`` của run cạnh checkpoint; trả ``{}`` nếu không có file."""
     path = os.path.join(os.path.dirname(ckpt), "config.yaml")
     if not os.path.isfile(path):
-        return False
+        return {}
     with open(path) as file:
-        config = yaml.safe_load(file) or {}
-    return bool((config.get("render") or {}).get("antialiased", False))
+        return yaml.safe_load(file) or {}
+
+
+def _render_settings(config: dict) -> dict:
+    """Lấy cách vẽ của model trong ``config.yaml``: chống răng cưa, kiểu rasterize, mặt cắt.
+
+    Đọc ``trainer.render`` (``render_cfg`` của trainer), không phải ``render`` ở gốc file (cấu hình
+    quay video). Bản trước 0.3 đọc nhầm ``render.antialiased`` ở gốc nên luôn ghi ``false``.
+
+    Server sensorsim cần đúng các giá trị này để ảnh từ gói khớp ảnh của run: mặt cắt gần 0,01 m
+    (mặc định gsplat) thay cho 0,1 m của config làm lệch ảnh mắt cá khoảng 5 dB (SIM_PACKAGE mục
+    6.1). ``render_mode`` là ``default``, ``ut`` (3DGUT) hoặc ``geer`` (3DGEER).
+
+    Args:
+        config: Nội dung ``config.yaml`` của run (có thể rỗng).
+
+    Returns:
+        ``{"antialiased", "render_mode", "near_plane", "far_plane"}``; thiếu thì lấy mặc định của
+        DriveStudio.
+    """
+    render = (config.get("trainer") or {}).get("render") or {}
+    return {
+        "antialiased": bool(render.get("antialiased", False)),
+        "render_mode": str(render.get("render_mode", DEFAULT_RENDER_MODE)),
+        "near_plane": float(render.get("near_plane", DEFAULT_NEAR_PLANE)),
+        "far_plane": float(render.get("far_plane", DEFAULT_FAR_PLANE)),
+    }
+
+
+def _export_timeline(config: dict, scene_dir: str, num_frames: int, out: str) -> Optional[str]:
+    """Ghi ``timeline.json`` (mốc micro giây của từng khung run) nếu cảnh có mốc thật.
+
+    Mốc lấy giống renderer L2 (``scene_timeline`` với ``data.start_timestep`` của run), nên khung
+    ``i`` của gói ứng với đúng mốc mà Studio và server dùng (CONTRACTS mục 8). Cảnh không có
+    ``timestamps.txt`` chỉ có mốc giả 10 Hz: không ghi file, như mục 8.1.
+
+    Args:
+        config: Nội dung ``config.yaml`` của run.
+        scene_dir: Thư mục ``data/<cảnh>/``; rỗng là không biết cảnh, không ghi.
+        num_frames: Số khung của run.
+        out: Thư mục gói.
+
+    Returns:
+        ``TIMELINE_FILE`` nếu đã ghi, ``None`` nếu không.
+    """
+    if not scene_dir or num_frames <= 0:
+        return None
+    start = int((config.get("data") or {}).get("start_timestep", 0))
+    stamps, synthetic = scene_timeline(Path(scene_dir), start, num_frames)
+    if synthetic:
+        return None
+    with open(os.path.join(out, TIMELINE_FILE), "w") as file:
+        json.dump({"timestamps_us": stamps}, file)
+    return TIMELINE_FILE
+
+
+def _export_pvg_background(state: dict, keep: torch.Tensor, config: dict, out: str) -> str:
+    """Ghi tham số thời gian của nền PVG cho đúng các Gaussian trong ``background.spz``.
+
+    PVG dời mỗi Gaussian theo thời gian ``t``: ``vị trí = μ + v·sin(2π(t−τ)/T)/(2π/T)``,
+    ``độ mờ = o·exp(−(t−τ)²/(2β²))``, bỏ Gaussian có ``exp(−(t−τ)²/(2β²)) ≤ 0,05``
+    (``PeriodicVibrationGaussians.get_gaussians``). Trainer đặt ``normalized_timestamps =
+    linspace(0, 1, F)`` và ``t = normalized · time_interval · (F − 1)``, nên khung ``i`` có
+    ``t = i · time_interval``; file ghi ``time_interval`` để server tính lại.
+
+    Args:
+        state: ``state_dict`` của node ``Background`` (có ``_taus``, ``_betas``, ``_velocity``).
+        keep: Mặt nạ Gaussian đã ghi vào ``background.spz`` (cùng thứ tự).
+        config: Nội dung ``config.yaml`` của run, lấy ``cycle_length`` và ``time_interval``.
+        out: Thư mục gói.
+
+    Returns:
+        ``TEMPORAL_BACKGROUND_FILE``.
+
+    Raises:
+        KeyError: Nếu ``config.yaml`` thiếu ``model.Background.ctrl.cycle_length`` hoặc
+            ``time_interval``: không đoán, vì sai chu kỳ thì nền đặt sai chỗ.
+    """
+    ctrl = config["model"]["Background"]["ctrl"]
+    path = os.path.join(out, TEMPORAL_BACKGROUND_FILE)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    np.savez(
+        path,
+        taus=state["_taus"].float()[keep, 0].numpy(),
+        betas=torch.exp(state["_betas"].float()[keep, 0]).numpy(),
+        velocity=state["_velocity"].float()[keep].numpy(),
+        cycle_length=np.float32(ctrl["cycle_length"]),
+        time_interval=np.float32(ctrl["time_interval"]),
+    )
+    return TEMPORAL_BACKGROUND_FILE
 
 
 def main() -> None:
@@ -283,18 +387,24 @@ def main() -> None:
     parser.add_argument("--out", required=True)
     parser.add_argument("--source_run", required=True)
     parser.add_argument("--min_opacity", type=float, default=0.005)
+    parser.add_argument("--scene_dir", default="", help="data/<cảnh>/, để đọc timestamps.txt")
     args = parser.parse_args()
     os.makedirs(os.path.join(args.out, "actors"), exist_ok=True)
     # Checkpoint do chính stage train của tool ghi ra, không phải file của bên thứ ba.
     models = torch.load(args.ckpt, map_location="cpu", weights_only=False)["models"]
     print("các node trong checkpoint:", list(models))
 
+    config = _load_config(args.ckpt)
     up = up_axis_from_cameras(os.path.join(os.path.dirname(args.ckpt), CAMERAS_FILE))
     background = gaussians_from_state(models["Background"])
-    write_spz(
-        _filter(background, _visible(background, args.min_opacity)),
-        os.path.join(args.out, "background.spz"),
-    )
+    background_keep = _visible(background, args.min_opacity)
+    write_spz(_filter(background, background_keep), os.path.join(args.out, "background.spz"))
+    background_motion, temporal = "static", {}
+    if "_taus" in models["Background"]:
+        temporal["background"] = _export_pvg_background(
+            models["Background"], background_keep, config, args.out
+        )
+        background_motion = "pvg"
     sh_degree = int(round((background["f_rest"].shape[1] // 3 + 1) ** 0.5)) - 1
 
     rigid_actors: list[str] = []
@@ -328,11 +438,15 @@ def main() -> None:
         _, humans = _export_humans(models["SMPLNodes"], args.out, args.min_opacity)
     sky = _export_sky(models["Sky"], args.out) if "base" in models.get("Sky", {}) else None
     affine = None
+    cams: list[dict] = []
     cameras_path = os.path.join(os.path.dirname(args.ckpt), CAMERAS_FILE)
-    if "embedding.weight" in models.get("Affine", {}) and os.path.isfile(cameras_path):
+    if os.path.isfile(cameras_path):
         with open(cameras_path) as file:
             cams = json.load(file)["cameras"]
-        affine = _export_color_affine(models["Affine"], args.out, len(cams[0]["c2w"]), len(cams))
+    num_frames = len(cams[0]["c2w"]) if cams else len(poses)
+    if "embedding.weight" in models.get("Affine", {}) and cams:
+        affine = _export_color_affine(models["Affine"], args.out, num_frames, len(cams))
+    timeline = _export_timeline(config, args.scene_dir, num_frames, args.out)
 
     box_only: list[str] = []
     omitted = ["fisheye"] + ([] if sky else ["sky"]) + ([] if affine else ["per_camera_color"])
@@ -342,6 +456,8 @@ def main() -> None:
         omitted.append("DeformableNodes")
     if has_bezier:
         omitted.append("bezier_nonrigid_motion")
+    if any(key.startswith("deform_network.") for key in models["Background"]):
+        omitted.append("background_deformation")  # DeformableGS: nền chỉ ở vị trí gốc
 
     with open(os.path.join(args.out, "actor_poses.json"), "w") as file:
         json.dump({"track_ids": track_ids, "T_object_world": poses}, file)
@@ -351,7 +467,10 @@ def main() -> None:
         "sh_degree": sh_degree,
         "splat_format": "spz",
         "up_axis": up,
-        "antialiased": _antialiased(args.ckpt),
+        **_render_settings(config),
+        "timeline": timeline,
+        "background_motion": background_motion,
+        "temporal": temporal,
         "rigid_actors": rigid_actors,
         "humans": humans,
         "sky": sky,

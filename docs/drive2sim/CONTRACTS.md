@@ -726,6 +726,8 @@ runs/.../<run_id>/d2s/stages/export.preview/
 ├── human_poses.json             # vị trí của từng người theo khung
 ├── sky_cube.jpg                 # cubemap trời của model, nếu có
 ├── color_affine.bin             # ma trận chỉnh màu 3×4 của từng ảnh (khung, camera), nếu có
+├── timeline.json                # mốc thời gian của từng khung (từ 0.3), nếu cảnh có mốc thật
+├── temporal/background.npz      # tham số thời gian của nền PVG (từ 0.3), nếu có
 └── cameras.json                 # chép từ stage train, nếu có
 ```
 
@@ -743,12 +745,18 @@ runs/.../<run_id>/d2s/stages/export.preview/
 
 ```json
 {
-  "schema_version": "d2s-preview/0.2",
+  "schema_version": "d2s-preview/0.3",
   "source_run": "runs/nuscenes_scene-0061/omnire/20261112-081000-omnire-a1b2",
   "sh_degree": 3,
   "splat_format": "spz",
   "up_axis": "-y",
   "antialiased": false,
+  "render_mode": "default",
+  "near_plane": 0.1,
+  "far_plane": 10000000000.0,
+  "timeline": "timeline.json",
+  "background_motion": "static",
+  "temporal": {},
   "rigid_actors": ["rigid_0000", "rigid_0001"],
   "humans": ["smpl_0000"],
   "sky": "sky_cube.jpg",
@@ -758,9 +766,14 @@ runs/.../<run_id>/d2s/stages/export.preview/
 }
 ```
 
-- `splat_format`: đuôi file Gaussian (`spz`; gói 0.1 cũ không có trường này, coi là `ply`). `antialiased`: `render.antialiased` trong `config.yaml` của stage train; trang Xem 3D đặt `preBlurAmount` 0,3 và `blurAmount` 0 của Spark khi model train không chống răng cưa (như gsplat cộng 0,3 vào kích thước đốm mà không bù độ đục), ngược lại thì `blurAmount` 0,3. `humans`, `sky`: người và trời có trong gói.
+- `splat_format`: đuôi file Gaussian (`spz`; gói 0.1 cũ không có trường này, coi là `ply`). `antialiased`: `trainer.render.antialiased` trong `config.yaml` của stage train (gói trước 0.3 đọc nhầm `render.antialiased` ở gốc nên luôn `false`; mọi config hiện có đều `false`); trang Xem 3D đặt `preBlurAmount` 0,3 và `blurAmount` 0 của Spark khi model train không chống răng cưa (như gsplat cộng 0,3 vào kích thước đốm mà không bù độ đục), ngược lại thì `blurAmount` 0,3. `humans`, `sky`: người và trời có trong gói.
 - `box_only_actors`: actor chưa có Gaussian trong gói (vật biến dạng: chuyển động do mạng nơ-ron tính, trình duyệt không chạy lại); chưa hiện trong viewer.
-- `omitted`: những phần của model không có trong gói.
+- `omitted`: những phần của model không có trong gói. Nền DeformableGS (mạng nơ-ron dời nền theo thời gian) chỉ có ở vị trí gốc và ghi `background_deformation`.
+- Từ bản 0.3 (để server sensorsim vẽ cảnh từ gói, `docs/drive2sim/SIM_PACKAGE.md`):
+  - `render_mode` (`default` | `ut` | `geer`), `near_plane`, `far_plane`: `trainer.render` trong `config.yaml` của stage train, thiếu thì `default`, 0,1 m, 1e10 như DriveStudio. Server vẽ đúng các giá trị này (mặt cắt gần 0,01 m của gsplat làm ảnh mắt cá lệch khoảng 5 dB).
+  - `timeline.json`: `{"timestamps_us": [F số]}`, mốc của từng khung run như `timeline_us` của renderer (mục 8: `timestamps.txt` của cảnh từ `data.start_timestep`). Cảnh chỉ có mốc giả 10 Hz thì không ghi, `timeline` là `null`.
+  - `background_motion`: `static`, hoặc `pvg` khi nền là `PeriodicVibrationGaussians`. Khi đó `temporal.background` trỏ tới `temporal/background.npz`: `taus [N]`, `betas [N]` (đã `exp`), `velocity [N,3]` theo đúng thứ tự Gaussian trong `background.spz`, và số `cycle_length` (T), `time_interval`. Ở khung `i`: `t = i · time_interval` (trainer đặt `normalized_timestamps = linspace(0, 1, F)`), vị trí `μ + v·sin(2π(t−τ)/T)/(2π/T)`, độ mờ `o·m` với `m = exp(−(t−τ)²/(2β²))`, bỏ Gaussian có `m ≤ 0,05`. Trang Xem 3D chưa dùng các file này (vẽ nền ở vị trí gốc).
+  - Gói 0.2 vẫn đọc được: thiếu trường thì lấy mặc định ở trên.
 
 ## 8. Interface theo mức năng lực
 

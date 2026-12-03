@@ -125,7 +125,7 @@ SCHEMA_VERSIONS: dict[str, str] = {
     "run": "d2s-run/0.4",
     "summary": "d2s-summary/0.8",
     "env": "d2s-env/0.3",
-    "preview": "d2s-preview/0.2",
+    "preview": "d2s-preview/0.3",
     "trajectory": "d2s-trajectory/0.1",
     "job": "d2s-job/0.1",
     "result": "d2s-result/0.1",
@@ -1445,6 +1445,16 @@ class Preview(VersionedFile):
             biết.
         antialiased: Model train với chế độ chống răng cưa của gsplat không; viewer chọn cách làm
             mờ splat theo đó.
+        render_mode: Kiểu rasterize của model (từ bản 0.3): ``default``, ``ut`` (3DGUT) hoặc
+            ``geer`` (3DGEER); server sensorsim vẽ đúng kiểu này.
+        near_plane: Mặt cắt gần (m) model dùng khi vẽ (từ bản 0.3).
+        far_plane: Mặt cắt xa (m) model dùng khi vẽ (từ bản 0.3).
+        timeline: Tên file mốc thời gian của từng khung trong gói (từ bản 0.3), ``None`` nếu cảnh
+            chỉ có mốc giả 10 Hz hoặc gói cũ.
+        background_motion: Nền có đổi theo thời gian không (từ bản 0.3): ``static``, hoặc
+            ``pvg`` (vị trí, độ mờ tính theo công thức từ file trong ``temporal``).
+        temporal: Tên file tham số thời gian theo phần cảnh, ví dụ
+            ``{"background": "temporal/background.npz"}`` (từ bản 0.3).
         rigid_actors: ``track_id`` của các xe có Gaussian riêng.
         humans: ``track_id`` của các người có Gaussian và skin trong gói.
         sky: Tên file cubemap trời trong gói, ``None`` nếu model không có trời.
@@ -1460,6 +1470,12 @@ class Preview(VersionedFile):
     splat_format: Literal["ply", "spz"] = "ply"
     up_axis: Optional[str] = None
     antialiased: bool = False
+    render_mode: Literal["default", "ut", "geer"] = "default"
+    near_plane: float = Field(default=0.1, gt=0)
+    far_plane: float = Field(default=1e10, gt=0)
+    timeline: Optional[str] = None
+    background_motion: Literal["static", "pvg"] = "static"
+    temporal: dict[str, str] = {}
     rigid_actors: list[str] = []
     humans: list[str] = []
     sky: Optional[str] = None

@@ -3,8 +3,10 @@
 Stage này chạy ``drive2sim/recon/tools/export_preview.py`` trên ``checkpoint_final.pth`` của
 stage train và ghi gói theo CONTRACTS mục 7: ``background.spz``, ``actors/<track_id>.spz``,
 ``actor_poses.json``, người (``humans/``, ``human_bones.bin``, ``human_poses.json``), trời
-(``sky_cube.jpg``), ``preview.json``. Studio mở gói ở trang xem 3D, phát lại xe theo khung;
-máy xem chỉ cần WebGL2, không cần GPU CUDA (ARCHITECTURE mục 2.13).
+(``sky_cube.jpg``), mốc thời gian (``timeline.json``), nền theo thời gian của PVG
+(``temporal/``), ``preview.json``. Studio mở gói ở trang xem 3D, phát lại xe theo khung; máy xem
+chỉ cần WebGL2, không cần GPU CUDA (ARCHITECTURE mục 2.13). Server sensorsim dùng cùng gói để đưa
+cảnh vào CARLA (``sensorsim --package``, docs/drive2sim/SIM_PACKAGE.md).
 
 File này chứa:
 - ``ExportPreviewParams``: tham số của stage.
@@ -18,7 +20,7 @@ Studio. Chưa chạy thật: cần checkpoint thật và PyTorch.
 
 import sys
 from pathlib import Path
-from typing import ClassVar
+from typing import ClassVar, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -26,6 +28,7 @@ from drive2sim.core import files
 from drive2sim.core.schema import Preview
 from drive2sim.engine.registry import register_stage
 from drive2sim.engine.stage import Stage, StageContext
+from drive2sim.engine.workdir import Workdir
 from drive2sim.stages.commands import LOG_FILE, copy_cameras, run_logged
 from drive2sim.stages.train.drivestudio import FINAL_CHECKPOINT
 
@@ -45,7 +48,11 @@ class ExportPreviewParams(BaseModel):
 
 
 def build_command(
-    params: ExportPreviewParams, model_dir: Path, output_dir: Path, source_run: str
+    params: ExportPreviewParams,
+    model_dir: Path,
+    output_dir: Path,
+    source_run: str,
+    scene_dir: Optional[Path] = None,
 ) -> list[str]:
     """Dựng câu lệnh ``python -m drive2sim.recon.tools.export_preview``.
 
@@ -54,6 +61,8 @@ def build_command(
         model_dir: Thư mục kết quả của stage train, chứa ``checkpoint_final.pth``.
         output_dir: Thư mục kết quả của stage này.
         source_run: Thư mục run, tương đối với thư mục làm việc; ghi vào ``preview.json``.
+        scene_dir: Thư mục ``data/<cảnh>/`` để đọc ``timestamps.txt`` cho ``timeline.json``;
+            ``None`` là không ghi mốc thời gian.
 
     Returns:
         Câu lệnh dạng danh sách.
@@ -70,14 +79,14 @@ def build_command(
         source_run,
         "--min_opacity",
         str(params.min_opacity),
-    ]
+    ] + (["--scene_dir", str(scene_dir)] if scene_dir is not None else [])
 
 
 @register_stage("export.preview")
 class ExportPreviewStage(Stage):
     """Xuất checkpoint cuối của run ra gói xem trước cho Spark."""
 
-    version: ClassVar[str] = "0.2.0"
+    version: ClassVar[str] = "0.3.0"
     cacheable: ClassVar[bool] = False
     uses_lidar: ClassVar[bool] = False
     inputs: ClassVar[dict[str, str]] = {"model": "model"}
@@ -103,7 +112,9 @@ class ExportPreviewStage(Stage):
         assert isinstance(params, ExportPreviewParams)
         run_dir = ctx.output_dir.parents[2]  # <run>/d2s/stages/export.preview
         source_run = Path(*run_dir.parts[-4:]).as_posix()  # runs/<cảnh>/<approach>/<run_id>
-        command = build_command(params, inputs["model"], ctx.output_dir, source_run)
+        # Thư mục cảnh thật trong data/, không dùng ctx.scene.root (có thể là cảnh ảo của run).
+        scene_dir = Workdir(ctx.workdir).scene_dir(ctx.scene.scene_id)
+        command = build_command(params, inputs["model"], ctx.output_dir, source_run, scene_dir)
         run_logged(command, ctx.output_dir / LOG_FILE, should_stop=ctx.should_stop)
         if not (ctx.output_dir / PREVIEW_FILE).is_file():
             raise RuntimeError(f"export_preview.py xong nhưng không có {PREVIEW_FILE}")

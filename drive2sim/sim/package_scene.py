@@ -8,9 +8,12 @@ nhìn như ``spherical_harmonics`` của node (kẹp ``[0, 1]``), cộng trời
 ``rgb + sky × (1 − alpha)`` (cubemap ``sky_cube.jpg``), rồi nhân ma trận chỉnh màu của ảnh
 (khung, camera) trong ``color_affine.bin``. Thiết kế: ``docs/drive2sim/SIM_PACKAGE.md``.
 
-Gói 0.2 chưa có mốc thời gian: dòng thời gian lấy từ quỹ đạo rig trong ``scene.usdz`` (mỗi khung
-của run một pose, cùng thứ tự khung với ``actor_poses.json``). Chưa làm: vật biến dạng
-(``box_only_actors``), chuyển động không cứng của BezierGS (đã bị gói bỏ), camera F-theta.
+Dòng thời gian lấy từ quỹ đạo rig trong ``scene.usdz`` (mỗi khung của run một pose, cùng thứ tự
+khung với ``actor_poses.json``); gói 0.3 có ``timeline.json`` thì số khung phải khớp. Nền PVG
+(gói 0.3, ``background_motion: pvg``) được dời và làm mờ theo thời gian của khung bằng công thức
+của ``PeriodicVibrationGaussians`` (``pvg_background``). Chưa làm: vật biến dạng
+(``box_only_actors``), nền DeformableGS, chuyển động không cứng của BezierGS (đã bị gói bỏ),
+camera F-theta.
 
 Chạy trong Python của CARLA (``~/venvs/carla``: torch, gsplat của môi trường chính). Các hàm toán
 (đặt xe, uốn người, tra cubemap, tia camera) chỉ cần torch, test được trên CPU.
@@ -33,7 +36,9 @@ from drive2sim.sim import carla_scene
 log = logging.getLogger("drive2sim.package_scene")
 
 PREVIEW_FILE = "preview.json"
-SUPPORTED_SCHEMAS = ("d2s-preview/0.2",)
+SUPPORTED_SCHEMAS = ("d2s-preview/0.2", "d2s-preview/0.3")
+# PVG bỏ Gaussian có hệ số sống exp(−(t−τ)²/(2β²)) không lớn hơn ngưỡng này (get_gaussians)
+PVG_MARGINAL_MIN = 0.05
 SKIN_BONES = 4
 DEFAULT_NEAR_PLANE = 0.1
 DEFAULT_FAR_PLANE = 1e10
@@ -226,6 +231,62 @@ def nearest_frame(timeline_us: list[int], timestamp_us: Optional[int]) -> int:
     return int(np.abs(np.asarray(timeline_us, dtype=np.int64) - int(timestamp_us)).argmin())
 
 
+def pvg_background(splats: Splats, temporal: dict, frame: int) -> Splats:
+    """Đặt nền PVG ở khung ``frame``: dời vị trí, giảm độ mờ, bỏ Gaussian đã "chết".
+
+    Tính như ``PeriodicVibrationGaussians.get_gaussians`` khi không train (không làm mượn thời
+    gian): ``t = frame · time_interval``, ``a = 2π / T``, vị trí ``μ + v · sin((t − τ) · a) / a``,
+    hệ số sống ``m = exp(−(t − τ)² / (2β²))``, độ mờ ``o · m``, chỉ giữ Gaussian có
+    ``m > 0,05``. Màu SH giữ nguyên; server tính hướng nhìn từ vị trí mới như DriveStudio.
+
+    Args:
+        splats: Nền đọc từ ``background.spz`` (độ mờ đã qua sigmoid).
+        temporal: Tensor ``taus [N]``, ``betas [N]`` (đã ``exp``), ``velocity [N, 3]`` cùng thứ tự
+            với ``splats``, và số ``cycle_length`` (T), ``time_interval``.
+        frame: Chỉ số khung của run, từ 0.
+
+    Returns:
+        ``Splats`` của nền ở khung đó, chỉ gồm các Gaussian còn sống.
+    """
+    import torch
+
+    t = frame * float(temporal["time_interval"])
+    a = 2 * np.pi / float(temporal["cycle_length"])
+    dt = t - temporal["taus"]
+    means = splats.means + temporal["velocity"] * (torch.sin(dt * a) / a)[:, None]
+    marginal = torch.exp(-0.5 * dt**2 / temporal["betas"] ** 2)
+    keep = marginal > PVG_MARGINAL_MIN
+    return Splats(
+        means[keep],
+        splats.quats[keep],
+        splats.scales[keep],
+        (splats.opacities * marginal)[keep],
+        splats.sh[keep],
+    )
+
+
+def _load_temporal(path: Path, count: int, device: str) -> dict:
+    """Đọc ``temporal/background.npz`` của gói thành tensor; kiểm số Gaussian khớp nền.
+
+    Raises:
+        ValueError: Nếu số Gaussian trong file khác số Gaussian của ``background.spz``.
+    """
+    import torch
+
+    with np.load(path) as raw:
+        temporal = {
+            key: torch.as_tensor(raw[key], dtype=torch.float32, device=device)
+            for key in ("taus", "betas", "velocity")
+        }
+        temporal["cycle_length"] = float(raw["cycle_length"])
+        temporal["time_interval"] = float(raw["time_interval"])
+    if len(temporal["taus"]) != count:
+        raise ValueError(
+            f"{path.name} có {len(temporal['taus'])} Gaussian, nền có {count}: xuất lại gói"
+        )
+    return temporal
+
+
 def _pose(rows: Optional[list]) -> Optional[np.ndarray]:
     return None if rows is None else np.asarray(rows, dtype=np.float64).reshape(4, 4)
 
@@ -267,6 +328,13 @@ class PackageScene:
         self.far_plane = float(self.preview.get("far_plane", DEFAULT_FAR_PLANE))
 
         self.background = load_splats(package / "background.spz", device)
+        self.background_temporal: Optional[dict] = None
+        if self.preview.get("background_motion", "static") == "pvg":
+            self.background_temporal = _load_temporal(
+                package / self.preview["temporal"]["background"],
+                len(self.background.means),
+                device,
+            )
         self.actors: dict[str, Splats] = {
             name: load_splats(package / "actors" / f"{name}.spz", device)
             for name in self.preview.get("rigid_actors", [])
@@ -309,16 +377,20 @@ class PackageScene:
             self.color_affine = raw.reshape(-1, len(self.camera_order), 3, 4)
 
         frames = len(next(iter(self.actor_poses.values()), [])) or len(self.timeline_us)
-        if self.actor_poses and frames != len(self.timeline_us):
+        if self.preview.get("timeline"):
+            stamps = json.loads((package / self.preview["timeline"]).read_text())
+            frames = len(stamps["timestamps_us"])
+        if frames != len(self.timeline_us):
             raise ValueError(
                 f"gói có {frames} khung nhưng quỹ đạo trong {usdz.name} có "
                 f"{len(self.timeline_us)} mốc: usdz và gói phải từ cùng một run"
             )
         count = len(self.background.means) + sum(len(s.means) for s in self.actors.values())
         log.info(
-            "nạp gói %s: %d Gaussian, %d xe, %d người, trời %s, chỉnh màu %s trong %.1f s",
+            "nạp gói %s: %d Gaussian, nền %s, %d xe, %d người, trời %s, chỉnh màu %s trong %.1f s",
             package,
             count,
+            self.preview.get("background_motion", "static"),
             len(self.actors),
             len(self.humans),
             "có" if self.sky is not None else "không",
@@ -342,7 +414,10 @@ class PackageScene:
         """Mọi Gaussian ở khung ``frame``: nền, xe có mặt, người có mặt."""
         import torch
 
-        parts = [self.background]
+        background = self.background
+        if self.background_temporal is not None:
+            background = pvg_background(background, self.background_temporal, frame)
+        parts = [background]
         for name, splats in self.actors.items():
             pose = self.actor_poses.get(name, [None])[frame]
             if pose is None:
@@ -357,7 +432,7 @@ class PackageScene:
             means, quats = place_skinned(splats, skin, bones, offset)
             parts.append(Splats(means, quats, splats.scales, splats.opacities, splats.sh))
         if len(parts) == 1:
-            return self.background
+            return background
         return Splats(*(torch.cat([getattr(p, f) for p in parts]) for f in Splats.__annotations__))
 
     def render(

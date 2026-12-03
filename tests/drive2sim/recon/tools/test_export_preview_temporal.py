@@ -1,0 +1,96 @@
+"""Kiểm tra phần gói xem trước 0.3 của ``export_preview``: mốc thời gian, cách vẽ, nền PVG.
+
+Dùng checkpoint giả nhỏ (CPU) của PVG: nền có ``_taus``, ``_betas``, ``_velocity``; một Gaussian
+mờ bị bỏ để kiểm tra tham số thời gian ghi đúng thứ tự Gaussian trong ``background.spz``.
+"""
+
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+np = pytest.importorskip("numpy")
+torch = pytest.importorskip("torch")
+yaml = pytest.importorskip("yaml")
+
+from drive2sim.recon.tools import export_preview  # noqa: E402
+
+NUM_FRAMES = 4
+
+
+def _pvg_checkpoint(model_dir: Path) -> Path:
+    """Ghi checkpoint PVG 3 Gaussian (giữa gần trong suốt), ``config.yaml``, ``cameras.json``."""
+    background = {
+        "_means": torch.tensor([[0.0, 0, 0], [1.0, 0, 0], [2.0, 0, 0]]),
+        "_scales": torch.full((3, 3), -3.0),
+        "_quats": torch.tensor([[1.0, 0, 0, 0]]).repeat(3, 1),
+        "_features_dc": torch.rand(3, 3),
+        "_features_rest": torch.zeros(3, 3, 3),
+        "_opacities": torch.tensor([[2.0], [-10.0], [2.0]]),
+        "_taus": torch.tensor([[0.0], [0.5], [0.04]]),
+        "_betas": torch.log(torch.tensor([[0.2], [0.3], [0.1]])),
+        "_velocity": torch.tensor([[1.0, 0, 0], [0, 1.0, 0], [0, 0, 1.0]]),
+    }
+    model_dir.mkdir(parents=True)
+    ckpt = model_dir / "checkpoint_final.pth"
+    torch.save({"models": {"Background": background}, "step": 1}, ckpt)
+    config = {
+        "data": {"start_timestep": 2},
+        "trainer": {"render": {"render_mode": "ut", "near_plane": 0.2, "antialiased": True}},
+        "render": {"fps": 10},  # cấu hình quay video, không phải cách vẽ của model
+        "model": {"Background": {"ctrl": {"cycle_length": 0.2, "time_interval": 0.02}}},
+    }
+    (model_dir / "config.yaml").write_text(yaml.safe_dump(config))
+    camera = {"name": "front", "c2w": [np.eye(4).tolist()] * NUM_FRAMES}
+    (model_dir / "cameras.json").write_text(json.dumps({"cameras": [camera]}))
+    return ckpt
+
+
+def _run(ckpt: Path, out: Path, scene_dir: Path, monkeypatch: pytest.MonkeyPatch) -> dict:
+    argv = ["x", "--ckpt", str(ckpt), "--out", str(out), "--source_run", "runs/s/pvg/r"]
+    monkeypatch.setattr(sys, "argv", argv + ["--scene_dir", str(scene_dir)])
+    export_preview.main()
+    return json.loads((out / "preview.json").read_text())
+
+
+def test_preview_writes_pvg_temporal_in_background_order(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ckpt = _pvg_checkpoint(tmp_path / "model")
+    preview = _run(ckpt, tmp_path / "out", tmp_path / "scene", monkeypatch)
+    assert preview["schema_version"] == "d2s-preview/0.3"
+    assert preview["background_motion"] == "pvg"
+    assert preview["temporal"] == {"background": "temporal/background.npz"}
+    with np.load(tmp_path / "out" / "temporal" / "background.npz") as temporal:
+        # Gaussian giữa bị bỏ vì quá mờ: còn Gaussian 0 và 2, đúng thứ tự
+        assert temporal["taus"].tolist() == pytest.approx([0.0, 0.04])
+        assert temporal["betas"].tolist() == pytest.approx([0.2, 0.1])
+        assert temporal["velocity"].tolist() == [[1.0, 0, 0], [0, 0, 1.0]]
+        assert float(temporal["cycle_length"]) == pytest.approx(0.2)
+        assert float(temporal["time_interval"]) == pytest.approx(0.02)
+
+
+def test_preview_records_render_settings_and_timeline(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ckpt = _pvg_checkpoint(tmp_path / "model")
+    scene_dir = tmp_path / "scene"
+    scene_dir.mkdir()
+    (scene_dir / "timestamps.txt").write_text("\n".join(str(100 + 7 * i) for i in range(8)))
+    preview = _run(ckpt, tmp_path / "out", scene_dir, monkeypatch)
+    assert preview["render_mode"] == "ut" and preview["antialiased"] is True
+    assert preview["near_plane"] == pytest.approx(0.2)
+    assert preview["far_plane"] == pytest.approx(1e10)  # thiếu trong config: mặc định DriveStudio
+    assert preview["timeline"] == "timeline.json"
+    timeline = json.loads((tmp_path / "out" / "timeline.json").read_text())
+    assert timeline == {"timestamps_us": [114, 121, 128, 135]}  # bắt đầu từ start_timestep 2
+
+
+def test_preview_without_timestamps_has_no_timeline(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ckpt = _pvg_checkpoint(tmp_path / "model")
+    preview = _run(ckpt, tmp_path / "out", tmp_path / "missing", monkeypatch)
+    assert preview["timeline"] is None
+    assert not (tmp_path / "out" / "timeline.json").exists()
