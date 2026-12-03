@@ -1,0 +1,204 @@
+"""Cảnh từ gói xem trước cho server sensorsim: đặt xe, uốn người, trời, tia camera, nạp gói."""
+
+import json
+import math
+import zipfile
+from pathlib import Path
+
+import pytest
+
+np = pytest.importorskip("numpy")
+torch = pytest.importorskip("torch")
+
+from drive2sim.recon.tools.spz import write_spz  # noqa: E402
+from drive2sim.sim import carla_scene, package_scene  # noqa: E402
+from drive2sim.sim.package_scene import (  # noqa: E402
+    PackageScene,
+    Splats,
+    camera_rays,
+    cube_lookup,
+    matrix_to_quat,
+    nearest_frame,
+    place_rigid,
+    place_skinned,
+    quat_multiply,
+)
+
+
+def rot_z(deg: float) -> np.ndarray:
+    c, s = math.cos(math.radians(deg)), math.sin(math.radians(deg))
+    return np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]], dtype=np.float64)
+
+
+def splats(means: list) -> Splats:
+    n = len(means)
+    return Splats(
+        means=torch.tensor(means, dtype=torch.float32),
+        quats=torch.tensor([[1.0, 0.0, 0.0, 0.0]] * n),
+        scales=torch.full((n, 3), 0.1),
+        opacities=torch.full((n,), 0.9),
+        sh=torch.zeros(n, 1, 3),
+    )
+
+
+def test_matrix_to_quat_and_multiply() -> None:
+    q = matrix_to_quat(torch.tensor(rot_z(90), dtype=torch.float32))
+    assert torch.allclose(q, torch.tensor([math.sqrt(0.5), 0, 0, math.sqrt(0.5)]), atol=1e-5)
+    twice = quat_multiply(q, q)  # 180° quanh z
+    assert torch.allclose(twice.abs(), torch.tensor([0.0, 0.0, 0.0, 1.0]), atol=1e-5)
+    # ma trận hơi lệch trực chuẩn (blend xương) vẫn ra quaternion đơn vị
+    noisy = torch.tensor(rot_z(30) * 0.97, dtype=torch.float32)
+    assert torch.isclose(matrix_to_quat(noisy).norm(), torch.tensor(1.0), atol=1e-5)
+
+
+def test_place_rigid_rotates_and_translates() -> None:
+    pose = np.eye(4)
+    pose[:3, :3] = rot_z(90)
+    pose[:3, 3] = [10.0, 0.0, 1.0]
+    means, quats = place_rigid(splats([[1.0, 0.0, 0.0]]), pose)
+    assert torch.allclose(means, torch.tensor([[10.0, 1.0, 1.0]]), atol=1e-5)
+    assert torch.allclose(
+        quats[0], torch.tensor([math.sqrt(0.5), 0, 0, math.sqrt(0.5)]), atol=1e-5
+    )
+
+
+def test_place_skinned_blends_bones_then_offsets() -> None:
+    bones = np.zeros((package_scene.NUM_BONES, 12), dtype=np.float32)
+    bones[:, [0, 4, 8]] = 1.0  # mọi xương là đơn vị
+    rotation = rot_z(90)
+    bones[3, :9] = rotation.T.reshape(-1)  # xương 3: 3 cột của phần xoay
+    bones[3, 9:] = [0.0, 0.0, 2.0]
+    skin = np.array(
+        [[255 | (3 << 8), 0, 0, 0], [128 | (3 << 8), 127 | (0 << 8), 0, 0]], dtype="<u2"
+    )
+    offset = np.eye(4)
+    offset[:3, 3] = [5.0, 0.0, 0.0]
+    means, _ = place_skinned(splats([[1.0, 0.0, 0.0], [1.0, 0.0, 0.0]]), skin, bones, offset)
+    assert torch.allclose(means[0], torch.tensor([5.0, 1.0, 2.0]), atol=1e-5)
+    w = 128 / 255
+    expected = w * np.array([0.0, 1.0, 2.0]) + (127 / 255) * np.array([1.0, 0.0, 0.0])
+    assert torch.allclose(
+        means[1], torch.tensor(expected + [5.0, 0, 0], dtype=torch.float32), atol=1e-4
+    )
+
+
+def test_cube_lookup_picks_face_and_side() -> None:
+    size = 4
+    atlas = torch.zeros(2 * size, 3 * size, 3)
+    for i in range(6):  # mỗi mặt một màu đỏ = i / 10
+        r, c = i // 3, i % 3
+        atlas[r * size : (r + 1) * size, c * size : (c + 1) * size, 0] = i / 10
+    face4 = atlas[size:, size : 2 * size]
+    face4[:, size // 2 :, 2] = 1.0  # nửa phải (s lớn) của mặt +z OpenGL có màu xanh
+    dirs = torch.tensor(
+        [
+            [1.0, 0.0, 0.0],  # world +x → OpenGL +x: mặt 0
+            [0.0, 0.0, 1.0],  # world +z → OpenGL +y: mặt 2
+            [0.0, 1.0, 0.0],  # world +y → OpenGL -z: mặt 5
+            [0.0, -1.0, 0.0],  # world -y → OpenGL +z: mặt 4
+            [0.6, -1.0, 0.0],  # mặt 4, s = (x/|z| + 1) / 2 = 0,8: nửa phải
+        ]
+    )
+    out = cube_lookup(atlas, dirs)
+    assert torch.allclose(out[:4, 0], torch.tensor([0.0, 0.2, 0.5, 0.4]), atol=1e-5)
+    assert out[4, 2] == pytest.approx(1.0) and out[3, 2] < 1.0
+
+
+def test_camera_rays_mask_fisheye_beyond_90_degrees() -> None:
+    k = np.array([[100.0, 0, 50.0], [0, 100.0, 40.0], [0, 0, 1]])
+    rays, valid = camera_rays(k, np.zeros(4), "pinhole", 100, 80, "cpu")
+    assert rays.shape == (80, 100, 3) and bool(valid.all())
+    expected = torch.nn.functional.normalize(torch.tensor([-0.005, -0.005, 1.0]), dim=0)
+    assert torch.allclose(rays[39, 49], expected, atol=1e-5)  # tâm pixel lệch tâm ảnh nửa pixel
+    # fisheye đẳng cự (hệ số 0): pixel cách tâm 100·θ ứng với góc θ; quá 90° là không hợp lệ
+    rays, valid = camera_rays(k, np.zeros(4), "fisheye", 400, 80, "cpu")
+    col = int(50 + 100 * 1.2 - 0.5)
+    assert math.acos(float(rays[40, col, 2])) == pytest.approx(1.2, abs=0.01)
+    assert bool(valid[40, col]) and not bool(valid[40, int(50 + 100 * 1.7)])
+
+
+def test_nearest_frame() -> None:
+    assert nearest_frame([100, 200, 300], 260) == 2
+    assert nearest_frame([100, 200, 300], None) == 0
+    assert nearest_frame([100, 200, 300], 10) == 0
+
+
+def write_package(root: Path, frames: int = 3) -> tuple[Path, Path]:
+    """Gói 0.2 nhỏ (nền 3 Gaussian, một xe có mặt 2 khung đầu) và scene.usdz cùng số khung."""
+    package = root / "export.preview"
+    (package / "actors").mkdir(parents=True)
+
+    def gaussians(means: list) -> dict:
+        n = len(means)
+        return {
+            "means": np.array(means, dtype=np.float64),
+            "scales": np.full((n, 3), math.log(0.2)),
+            "quats": np.tile([1.0, 0.0, 0.0, 0.0], (n, 1)),
+            "f_dc": np.zeros((n, 3)),
+            "f_rest": np.zeros((n, 9)),
+            "opac": np.full((n, 1), 2.0),
+        }
+
+    write_spz(gaussians([[0, 0, 0], [1, 0, 0], [0, 1, 0]]), str(package / "background.spz"))
+    write_spz(gaussians([[0.5, 0, 0]]), str(package / "actors" / "rigid_0000.spz"))
+    pose = np.eye(4)
+    pose[:3, 3] = [10.0, 0.0, 0.0]
+    poses = [[pose.reshape(-1).tolist()] for _ in range(frames - 1)] + [[None]]
+    (package / "actor_poses.json").write_text(
+        json.dumps({"track_ids": ["rigid_0000"], "T_object_world": poses})
+    )
+    preview = {
+        "schema_version": "d2s-preview/0.2",
+        "source_run": "runs/x",
+        "sh_degree": 1,
+        "splat_format": "spz",
+        "up_axis": "+z",
+        "antialiased": False,
+        "rigid_actors": ["rigid_0000"],
+        "humans": [],
+        "sky": None,
+        "color_affine": None,
+        "box_only_actors": [],
+        "omitted": ["fisheye"],
+    }
+    (package / "preview.json").write_text(json.dumps(preview))
+    usdz = root / "scene.usdz"
+    with zipfile.ZipFile(usdz, "w") as z:
+        z.writestr(
+            carla_scene.CAMERAS_FILE,
+            json.dumps({"cameras": {"front": {"resolution": [64, 48], "K": np.eye(3).tolist(),
+                                              "radial": [0, 0, 0, 0], "model": "pinhole"}}}),
+        )  # fmt: skip
+        stamps = [1_000_000 + 100_000 * i for i in range(frames)]
+        trajectory = {"T_rig_worlds": [np.eye(4).tolist()] * frames,
+                      "T_rig_world_timestamps_us": stamps}  # fmt: skip
+        z.writestr("rig_trajectories.json", json.dumps({"rig_trajectories": [trajectory]}))
+        z.writestr("data_info.json", json.dumps({"sequence_id": "scene-x"}))
+    return usdz, package
+
+
+def test_package_scene_places_actors_by_frame(tmp_path: Path) -> None:
+    usdz, package = write_package(tmp_path)
+    scene = PackageScene(usdz, package, device="cpu")
+    assert scene.scene_id == "scene-x" and list(scene.cameras) == ["front"]
+    g0 = scene.gaussians_at(nearest_frame(scene.timeline_us, 1_000_000))
+    assert len(g0.means) == 4
+    assert torch.allclose(g0.means[-1], torch.tensor([10.5, 0.0, 0.0]), atol=1e-3)
+    assert len(scene.gaussians_at(2).means) == 3  # xe vắng mặt ở khung cuối
+    assert g0.sh.shape == (4, 4, 3)  # SH bậc 1: 4 hệ số
+
+
+def test_package_scene_rejects_mismatched_run(tmp_path: Path) -> None:
+    usdz, package = write_package(tmp_path)
+    poses = json.loads((package / "actor_poses.json").read_text())
+    poses["T_object_world"].append(poses["T_object_world"][0])
+    (package / "actor_poses.json").write_text(json.dumps(poses))
+    with pytest.raises(ValueError, match="cùng một run"):
+        PackageScene(usdz, package, device="cpu")
+
+
+def test_sensorsim_sources_are_exclusive() -> None:
+    from drive2sim.sim.server import sensorsim
+
+    with pytest.raises(SystemExit):
+        sensorsim.main(["--usdz", "s.usdz", "--ply", "a.ply", "--package", "p"])

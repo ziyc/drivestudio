@@ -1,0 +1,210 @@
+# Gói cảnh mô phỏng: đưa mọi method vào CARLA bằng một định dạng chung (đề xuất)
+
+Trạng thái: **bước 1 và 2a xong** (03/12/2026): đề xuất và đánh giá ở đây; `PackageScene` +
+`sensorsim --package` đọc gói 0.2 (mục 6.1). Tài liệu này là bước 1 của việc "converter cho
+các method để đưa vào CARLA": phân tích hiện trạng, chọn phương án, đặc tả định dạng và đánh giá
+từng method. Khi implement, phần định dạng chuyển vào `CONTRACTS.md` mục 7 (kèm schema trong
+`drive2sim/core/schema.py`) và quyết định thành `ARCHITECTURE.md` mục 2.21, trong cùng commit với
+code (AGENTS.md mục 2).
+
+## 1. Vấn đề
+
+Server `SensorsimService` (`drive2sim/sim/server/sensorsim.py`, ARCHITECTURE mục 2.14) hiện có hai
+nguồn ảnh, mỗi nguồn chỉ hợp với một nhóm method:
+
+| Nguồn | Method dùng được | Cách render | Hạn chế |
+|---|---|---|---|
+| `--ply` (`Scene`) | Instant NuRec, hybrid | Một PLY tĩnh, gsplat | Không có vật động, không trời |
+| `--run` (`RendererScene`, `sim/carla_drivestudio.py`) | Approach có `Renderer` L2: OmniRe, Street GS | Nạp cả run DriveStudio, gọi `Renderer.render` ở mốc thời gian của yêu cầu | Cần môi trường DriveStudio đầy đủ trong venv CARLA; approach L1 bị chặn (`RendererUnavailableError`) |
+
+Mức năng lực trong `drive2sim/approaches/*.yaml`: L2 chỉ có `omnire`, `streetgs`; còn lại L1
+(`pvg`, `deformablegs`, `beziergs`, `nurec`, `mcgs`, `xsim`). Kết quả: PVG, DeformableGS,
+BezierGS, 3DGS và MCGS-SLAM chưa vào được CARLA, và mỗi method mới phải thêm đường riêng vào server.
+
+## 2. Hiện trạng đã có để dùng lại
+
+- **Gói xem trước** (`export.preview`, `d2s-preview/0.2`, CONTRACTS mục 7,
+  `drive2sim/recon/tools/export_preview.py`) đã tách cảnh dòng DriveStudio thành phần độc lập với
+  model: `background.spz`, `actors/<track_id>.spz` + `actor_poses.json` (pose 4x4 từng khung),
+  `humans/<track_id>.spz` + `.skin` + `human_bones.bin` + `human_poses.json` (người SMPL uốn bằng
+  4 xương mỗi Gaussian, không cần file SMPL), `sky_cube.jpg`, `color_affine.bin`, `cameras.json`.
+  Đã đo trên run `f8a6`: nền 388.408 Gaussian, SPZ 8,7 MB (PLY 96,3 MB); skinning dual quaternion
+  lệch trung bình 4 mm so với OmniRe; ảnh trang Xem 3D vẽ từ gói bằng Spark so với ảnh renderer
+  gốc chỉ đạt 28,61 dB, 28,83 dB khi áp chỉnh màu. Khoảng lệch này đến từ cách vẽ của Spark, nên
+  server CARLA phải vẽ gói bằng gsplat như renderer gốc, và phải đo lại độ khớp (mục 6).
+- **Dựng file cảnh cho CARLA** (`sim/carla_scene.py`): `scene.usdz` gồm `drive2sim_cameras.json`,
+  `rig_trajectories.json`, `map.xodr` (đường bám quỹ đạo, làn 3,5 m), độ cao rig đo từ Gaussian
+  nền (`estimate_rig_height` trong `carla_drivestudio.py`).
+- **Server** đã tách giao diện cảnh: `Scene.render(world_from_camera, k, radial, model, width,
+  height, timestamp_us, camera_id)` và `RendererScene` cùng chữ ký; thêm một loại cảnh mới không phải
+  sửa phần gRPC.
+
+Hạn chế của gói xem trước nếu dùng thẳng cho CARLA:
+
+1. Không có thời gian thật: khung chỉ là chỉ số (`actor_poses.json`), không có `timestamp_us`.
+2. `cameras.json` chỉ có `K` và `c2w`, thiếu mô hình ống kính và hệ số méo (fisheye, F-theta).
+3. PVG, DeformableGS: `export_preview.py` ghi node `Background` ở **vị trí gốc**, không áp thời
+   gian, nên mọi Gaussian động chồng lên nhau trong `background.spz`; `omitted` không ghi điều này
+   (lỗi có từ trước, chưa sửa).
+4. BezierGS: vật động bị xấp xỉ thành xe cứng (Kabsch), mất chuyển động không cứng
+   (`bezier_nonrigid_motion`).
+5. `DeformableNodes` (vật biến dạng của OmniRe) chỉ có hộp (`box_only_actors`).
+
+## 3. Phương án
+
+| Phương án | Cách làm | Ưu điểm | Nhược điểm |
+|---|---|---|---|
+| A. Không đổi | Giữ `--ply` và `--run` | Không tốn công | 5 method không vào CARLA; mỗi method mới sửa server |
+| B. Thêm `Renderer` L2 cho từng approach L1 | Viết renderer bọc trainer cho PVG, DeformableGS, BezierGS | Ảnh đúng như model; dùng lại `--run` | Server vẫn kéo cả DriveStudio; không giúp method ngoài dòng DriveStudio (MCGS, 3DGS ngoài); mỗi method một renderer |
+| **C. Gói cảnh chung (đề xuất)** | Mở rộng gói xem trước thành định dạng mô phỏng; mỗi method một exporter; server có loại cảnh `--package` | Một server cho mọi method; server chỉ cần torch + gsplat; trang Xem 3D và CARLA dùng chung gói; gói mang đi được (máy khác, AlpaSim) | Phần động của DeformableGS cần chạy MLP trên server; phải kiểm chứng ảnh từ gói khớp ảnh từ model |
+| D. Nhập vào Unreal | Plugin vẽ Gaussian trong UE5 của CARLA 1.0, mesh va chạm từ Gaussian | Cảnh nằm trong engine: cảm biến, va chạm của CARLA dùng được | Khó nhất; plugin và cách dựng mesh chưa kiểm tra; vật động vẫn cần cơ chế riêng |
+
+Kết luận theo AGENTS.md mục 2.1: **C là cải tiến** (một đường thay hai, mở thêm 5 method, server
+nhẹ hơn), cái giá là công viết exporter và bước kiểm chứng ở mục 6. C không loại trừ D: gói cảnh
+là đầu vào tự nhiên cho D sau này. B không cần nữa khi có C; `--run` giữ lại làm chuẩn để so ảnh.
+
+## 4. Định dạng: gói xem trước 0.3 (bản nháp)
+
+Gói vẫn do `export.preview` ghi, cùng thư mục, thêm trường và file; gói 0.2 vẫn đọc được (thiếu
+phần mới thì server coi như cảnh không có thời gian thật). Phần thêm so với 0.2:
+
+```
+export.preview/
+├── ... (như 0.2)
+├── timeline.json                # mốc thời gian của từng khung
+├── cameras.json                 # thêm mô hình ống kính và hệ số méo
+├── ground.json                  # độ cao mặt đường dọc quỹ đạo (cho rig CARLA và map.xodr)
+├── temporal/background.npz      # tham số thời gian của Gaussian nền (PVG), nếu có
+├── bezier/<track_id>.npz        # control point Bézier của vật động (BezierGS), nếu có
+└── deform/background.pt         # trọng số MLP biến dạng + bbox (DeformableGS), nếu có
+```
+
+`preview.json` thêm:
+
+```json
+{
+  "schema_version": "d2s-preview/0.3",
+  "frame": "drivestudio_world",
+  "timeline": "timeline.json",
+  "ground": "ground.json",
+  "background_motion": "pvg",
+  "temporal": {"background": "temporal/background.npz"},
+  "bezier_actors": ["bezier_0000"],
+  "deform": null,
+  "source_approach": "pvg",
+  "render_mode": "ut",
+  "near_plane": 0.1,
+  "far_plane": 10000000000.0,
+  "omitted": ["fisheye"]
+}
+```
+
+- `render_mode` (`default` | `ut` | `geer`), `near_plane`, `far_plane`: lấy từ `render` trong
+  `config.yaml` của stage train. Server vẽ bằng đúng các giá trị này; thiếu thì `default`, 0,1 m,
+  1e10 (mặt cắt gần sai làm lệch ảnh mắt cá khoảng 5 dB, mục 6.1).
+- `background_motion`: `static` | `pvg` | `deform`. Server và trang Xem 3D dựa vào trường này để
+  biết nền có đổi theo thời gian không.
+- `timeline.json`: `{"timestamps_us": [F số]}` lấy từ `timeline_us` của renderer (CONTRACTS
+  mục 8); cảnh dùng mốc giả 10 Hz thì ghi `"synthetic": true` và không ghi mốc giả ra file (như
+  mục 8.1), server tự dùng `khung × 100000`.
+- `cameras.json`: mỗi camera thêm `model` (`opencv_pinhole` | `opencv_fisheye` | `ftheta`) và
+  `distortion` theo đúng `intrinsics` của manifest (CONTRACTS mục 2.2).
+- `ground.json`: `{"rig_height_m", "samples": [[khung, độ cao mặt đường dưới rig]]}` đo bằng
+  `estimate_rig_height`; hiện đo một lần lúc dựng `scene.usdz`.
+- `temporal/background.npz` (PVG): mảng theo đúng thứ tự Gaussian trong `background.spz`:
+  `taus [N]`, `betas [N]` (đã `exp`), `velocity [N,3]`, và vô hướng `cycle_length`,
+  `time_scale`, cùng bảng `normalized_timestamps [F]` của model. Server tính lại như
+  `PeriodicVibrationGaussians.temporal_means` và `temporal_opacities`
+  (`drive2sim/recon/models/gaussians/pvg.py`): vị trí `μ + v·sin(2π(t−τ)/T)/(2π/T)`, độ mờ
+  `o·exp(−(t−τ)²/(2β²))`, bỏ Gaussian có `exp(−(t−τ)²/(2β²)) ≤ 0,05` như `filter_mask`. Không cần
+  mạng nơ-ron; thêm 20 byte mỗi Gaussian ở float32 (ước tính, chưa đo).
+- `bezier/<track_id>.npz` (BezierGS): `control_points [N,K,3]`, `traj_control_points [K,3]`,
+  `time_control_points [K,1]`, khoảng khung xuất hiện. Server tính đúng như `BezierNodes`, thay cho
+  xấp xỉ xe cứng của 0.2 (vẫn ghi `actors/` + `actor_poses.json` cho trang Xem 3D).
+- `deform/background.pt` (DeformableGS): `state_dict` của `DeformNetwork` (D=8, W=256: khoảng 0,5
+  triệu tham số, 2 MB), `bbox`, `scene_scale`, `normalized_timestamps`. Server chạy MLP trên mọi
+  Gaussian nền mỗi khung, như `DeformableGaussians.get_deformation`.
+
+## 5. Đánh giá từng method
+
+| Method | Exporter | Phần bị mất | Server phải làm | Độ khó |
+|---|---|---|---|---|
+| Instant NuRec, hybrid | Chép PLY sau `export.nurec_ply` vào `background`, thêm `timeline`, `cameras`, `ground` từ clip NCore | Trời (`*.sky.npz` chưa dùng) | Như `--ply` | Dễ |
+| 3DGS (`vanilla`) | `export.preview` như hiện tại | Không | Cảnh tĩnh | Dễ |
+| Street GS | `export.preview` hiện tại + phần 0.3 | Không | Ghép nền + xe theo pose | Vừa |
+| OmniRe | Như Street GS, cộng người SMPL | `DeformableNodes` (chỉ có hộp) | Thêm skinning 4 xương cho người | Vừa |
+| PVG | Sửa `export_preview.py`: ghi `temporal/background.npz`, `background_motion: pvg` | Không (công thức tường minh) | Tính vị trí, độ mờ theo `t` mỗi yêu cầu | Vừa |
+| BezierGS | Thêm `bezier/*.npz` | Không | Tính Bézier mỗi yêu cầu | Vừa |
+| DeformableGS | Ghi `deform/background.pt` | Không | Chạy MLP 8×256 trên mọi Gaussian nền mỗi khung | Khó (tốc độ) |
+| MCGS-SLAM | Đổi `3dgs_final.ply` sang hệ cảnh bằng phép căn của `eval.mcgs`, rồi như NuRec | Không | Cảnh tĩnh | Dễ, nhưng bản đồ vẫn sai tỷ lệ (ATE 78,6 m ở Waymo cao tốc) |
+
+Ước tính chi phí của DeformableGS (chưa đo): khoảng 1 triệu FLOP mỗi Gaussian mỗi khung (8 lớp
+256×256), nên 1 triệu Gaussian là khoảng 1 TFLOP mỗi khung, vài chục ms trên RTX 6000 Ada. Phương
+án khác là nướng sẵn vị trí từng khung chỉ cho Gaussian có biến dạng lớn; cần đo phân bố biến dạng
+trước khi chọn.
+
+## 6. Server và kiểm chứng
+
+- Loại cảnh mới `PackageScene` trong `drive2sim/sim/` (một file), cùng chữ ký `render` với `Scene`;
+  cờ `sensorsim --package <thư mục export.preview>`. Mỗi yêu cầu: đổi `frame_start_us` sang khung gần
+  nhất (như `Renderer`, CONTRACTS mục 8), dựng tập Gaussian ở thời điểm đó (nền tĩnh hoặc theo
+  `background_motion`, xe nhân pose, người uốn xương, vật Bézier), một lần `gsplat.rasterization`,
+  ghép trời từ `sky_cube.jpg` theo `rgb + sky × (1 − alpha)`, áp `color_affine` nếu có.
+- `scene.usdz` dựng từ gói (`cameras.json`, `timeline.json`, `ground.json`), dùng lại
+  `carla_scene.py`; không cần nạp dataset như `--build-usdz` của `--run`.
+- `get_dynamic_objects`: trả xe, người của gói theo `actor_poses.json`, `human_poses.json` (hiện
+  trả rỗng). Đây là bước đầu cho đồng bộ vật thể giữa ảnh và vật lý CARLA (slide 33, đề xuất 03).
+
+Kiểm chứng bắt buộc trước khi coi một exporter là xong:
+
+1. **Khớp ảnh:** cùng camera, cùng khung test, ảnh từ gói so với ảnh `Renderer` L2 (OmniRe,
+   Street GS) hoặc ảnh `eval` của run (approach L1): PSNR giữa hai ảnh ≥ 37 dB ở mọi camera (chốt
+   03/12/2026 sau lần đo ở mục 6.1, giữ SPZ), và PSNR so với ảnh thật chênh ≤ 0,1 dB.
+2. **Tốc độ:** ms mỗi ảnh ở độ phân giải camera trước, so với `--run` (Street GS khoảng 0,4 s mỗi
+   ảnh, slide 30) và `--ply`.
+3. **Dung lượng gói** và VRAM của server.
+4. **Lái thử** trên trang Lái thử của Studio, hết quỹ đạo.
+
+### 6.1 Kết quả bước 2a (03/12/2026)
+
+`drive2sim/sim/package_scene.py`, `sensorsim --package`; test CPU
+`tests/drive2sim/sim/test_package_scene.py`. Run Street GS `d8df` (KITTI-360 0002, 120 khung,
+3DGUT, 2 pinhole 704×188 + 2 mắt cá 700×700, 1.053.279 Gaussian, 2 xe), 8 khung × 4 camera, ảnh
+`--package` so với ảnh `--run` ở cùng pose, RTX 6000 Ada:
+
+| | Pinhole | Mắt cá |
+|---|---|---|
+| PSNR gói so với `--run` (SPZ) | 37,3 dB (thấp nhất 32,8) | 38,8–39,3 dB (thấp nhất 37,0) |
+| PSNR khi thay SPZ và JPEG trời bằng giá trị gốc của checkpoint | 39,9 dB | 42,7–43,4 dB |
+| Mỗi ảnh, `--run` → `--package` | 16 ms → 3,8 ms | 32 ms → 5,8 ms |
+| Nạp cảnh | 3,4 s → 0,7 s | |
+
+- Lần đo đầu mắt cá chỉ 10 dB: gói vẽ cả ngoài vùng hợp lệ của ống kính. Sửa bằng
+  `camera_model_rays` của repo (mask dưới 90°, như camera ảo của renderer gốc), lên 35,7 dB; khớp
+  `near_plane` 0,1 m của config (gsplat mặc định 0,01 m) lên 38,8–39,3 dB.
+- Phần lệch còn lại của pinhole tập trung ở vùng xa giữa ảnh (quanh điểm tụ của đường), chưa rõ
+  nguyên nhân; nghi chỗ đặt xe ở xa, cần đo riêng phần xe.
+- Lượng tử hoá của SPZ (log scale bước 1/16, SH 4–5 bit) và JPEG trời làm mất 2,6 dB (pinhole) đến
+  4 dB (mắt cá). Quyết định (03/12/2026): giữ SPZ, chốt ngưỡng khớp ảnh 37 dB thay vì thêm file
+  không lượng tử (khoảng 10 lần dung lượng); ảnh không phân biệt được bằng mắt. Gói so với ảnh
+  thật chưa đo.
+- Đường gRPC: server nạp gói trong 1 s, trả ảnh PNG đúng cảnh cho `render_rgb` (lần đầu 664 ms vì
+  khởi động CUDA). Chưa nối vào stage `render.carla` và trang Lái thử (bước 4).
+
+## 7. Kế hoạch
+
+| Bước | Nội dung | Ước tính |
+|---|---|---|
+| 1 | Tài liệu này | Xong |
+| 2a | `PackageScene` + `--package` cho nền tĩnh, xe, người (gói 0.2 sẵn có của OmniRe, Street GS); đo khớp ảnh với `--run` | Xong (mục 6.1); người SMPL mới test CPU, chưa đo trên run OmniRe |
+| 2b | Gói 0.3: `timeline`, `cameras`, `ground`; dựng `scene.usdz` từ gói | 1–2 ngày |
+| 2c | PVG (`temporal/`) và sửa lỗi ghi nền ở vị trí gốc (mục 2, hạn chế 3) | 1–2 ngày |
+| 3 | NuRec, MCGS vào gói; BezierGS chính xác; DeformableGS (đo tốc độ trước) | 3–5 ngày |
+| 4 | Studio: trang Lái thử nhận run có gói của mọi approach; `get_dynamic_objects` | 1–2 ngày |
+
+## 8. Câu hỏi mở
+
+1. `scene.usdz` của NuRec có chỗ cho vật động không, để CARLA tự hiện hộp của xe trong gói (chưa
+   kiểm tra).
+2. Có plugin vẽ Gaussian trong UE5 nào chạy được với CARLA 1.0 (phương án D; chưa kiểm tra).
+3. Gói có nên mang LiDAR mô phỏng sau này không (hiện server trả `UNIMPLEMENTED`).

@@ -4,6 +4,8 @@
         [--host 127.0.0.1] [--carla-root ~/opt/carla/Carla-1.0-Linux-Shipping] [--gpu 0]
     python -m drive2sim.sim.server.sensorsim --usdz scene.usdz --run RUN_DIR --workdir WORKDIR
         [--build-usdz] [--rig-height 1.65] [--no-objects] [...]
+    python -m drive2sim.sim.server.sensorsim --usdz scene.usdz
+        --package RUN_DIR/d2s/stages/export.preview
 
 Thay cho container NRE (``nvcr.io/nvidia/nre/nre-ga``) mà ví dụ NuRec của CARLA 1.0 tự bật: CARLA
 giữ map, xe và đồng hồ; mỗi tick nó gửi pose camera (``sensor_pose``: camera → world, trục OpenCV)
@@ -18,6 +20,9 @@ và thông số ống kính, server render PLY Gaussian bằng gsplat rồi tr�
   nạp run một lần, render bằng ``Renderer.render`` ở mốc ``frame_start_us`` của yêu cầu (xe,
   người của run ở vị trí của mốc đó); ``--build-usdz`` dựng luôn ``scene.usdz`` từ run trước khi
   phục vụ (``drive2sim.sim.carla_drivestudio``), khỏi nạp run hai lần.
+- ``--package`` (thay ``--ply``): gói xem trước ``export.preview`` của một run (nền, xe, người,
+  trời, chỉnh màu), vẽ bằng gsplat mà không nạp DriveStudio (``drive2sim.sim.package_scene``,
+  ``docs/drive2sim/SIM_PACKAGE.md``); ``--usdz`` phải dựng sẵn từ cùng run.
 
 Làm: ``render_rgb``, ``batch_render_rgb`` (ảnh ``RGB_UINT8_PLANAR``, PNG hoặc JPEG),
 ``get_version``, ``get_available_scenes``, ``get_available_cameras``,
@@ -421,6 +426,9 @@ def main(argv: list[str] | None = None) -> int:
     source = p.add_mutually_exclusive_group(required=True)
     source.add_argument("--ply", type=Path, help="PLY Instant NuRec (cảnh tĩnh)")
     source.add_argument("--run", type=Path, help="run có Renderer L2 (OmniRe, Street GS...)")
+    source.add_argument(
+        "--package", type=Path, help="gói xem trước export.preview (không cần DriveStudio)"
+    )
     p.add_argument("--workdir", type=Path, help="thư mục làm việc của run (cần với --run)")
     p.add_argument(
         "--build-usdz", action="store_true", help="với --run: dựng --usdz từ run trước khi phục vụ"
@@ -446,6 +454,12 @@ def main(argv: list[str] | None = None) -> int:
     protos = load_protos(a.carla_root)
     if a.run is not None:
         scene = load_run_scene(a)
+    elif a.package is not None:
+        from drive2sim.sim.package_scene import PackageScene
+
+        if not a.usdz.is_file():
+            raise SystemExit(f"không thấy {a.usdz}: dựng bằng --run --build-usdz của cùng run")
+        scene = PackageScene(a.usdz, a.package, "cuda")
     else:
         scene = Scene(a.usdz, a.ply, "cuda")
     stop_event = threading.Event()
