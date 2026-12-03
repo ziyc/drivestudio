@@ -373,6 +373,16 @@ Route, thân, lỗi và sự kiện SSE quy định ở CONTRACTS mục 11; API 
 
 **Cách làm đã chọn.** Bản build (`drive2sim/studio/frontend/dist/`, có font IBM Plex Mono kèm bộ chữ tiếng Việt, giấy phép SIL OFL 1.1) được commit và đóng gói theo package, nên người dùng không cần Node.js. Kiểu TypeScript của các file trong CONTRACTS sinh tự động bằng `npm run types` (gọi `d2s schema export`) vào `src/api/generated/`. Không dùng thư viện router hay biểu đồ: điều hướng bằng hash URL, biểu đồ vẽ bằng SVG. Phụ thuộc: `react`, `react-dom`, font, `lucide-react` (icon), và cho trang xem 3D `three` cùng `@sparkjsdev/spark` (mục 2.13). Trang xem 3D nạp lười: gói của nó khoảng 3,3 MB (Spark kèm WASM) chỉ tải khi mở trang đó, JS chính khoảng 753 KB (gzip 216 KB ở bản build 01/12/2026). Server trả `Cache-Control: no-cache` cho `index.html`, nên bản build mới có hiệu lực ngay; file trong `assets/` mang hash nên vẫn được cache. Giao diện workspace dùng font hệ thống cho nội dung và IBM Plex Mono đóng gói cho mã/log; màu indigo, nền xám lạnh, đường phân cách mảnh. `styles.css` giữ widget camera, video, biểu đồ; `workspace.css` đặt token sáng/tối và bố cục chung theo gallery v2.
 
+**Bộ giao diện và chế độ màu (02/12/2026).** Nút Giao diện trên toolbar mở hai lựa chọn độc
+lập: bộ Classic (xanh ngọc/vàng, mặc định) hoặc Workspace (CSS indigo từ snapshot `b4d86da`),
+và chế độ sáng/tối/theo hệ thống. `components/AppearanceMenu.tsx` quản lý lựa chọn;
+`workspace-theme.css` giới hạn toàn bộ CSS snapshot dưới `data-appearance="workspace"` để
+Classic giữ nguyên. `appearance.css` dùng chung cho popup và logo; không nhập logo của
+snapshot. Lựa chọn cũ `d2s.theme` được giữ, bộ mới lưu ở `d2s.appearance`; áp dụng trước khi
+React mount để tránh nháy bộ mặc định. Đổi bộ chỉ thay giao diện, không remount trang hoặc
+đổi cấu hình run. Ưu điểm là giữ được cả hai cách trình bày; đổi lại phải đóng gói thêm CSS
+và kiểm tra hai bộ với từng chế độ màu. Không thêm thư viện UI hoặc API.
+
 **Bố cục (01/12/2026).** Sidebar 216 px chia dữ liệu/thí nghiệm, phân tích, không gian 3D và tiện ích hệ thống. Có thể thu gọn; trên màn hẹp giữ icon với tên truy cập. Tổng quan, danh sách run, cảnh và run chi tiết có inspector theo ngữ cảnh; inspector chuyển xuống dưới trên màn hẹp. Toolbar có breadcrumb, tìm nhanh, hoạt động, trợ lý, theme và ngôn ngữ. Tab chi tiết lưu trong query `tab` của hash URL. Nạp dữ liệu phân nguồn server/upload/Drive; giữ báo cáo probe và xác nhận quy ước. `ReadinessList.tsx` hiển thị đánh giá theo cảnh, không thay thế `/check` theo split. `ChunkedResults.tsx` hiển thị kết quả chunked của engine, không tính lại hoặc xếp hạng metric.
 
 **Lý do và đánh đổi.** Dùng lại component, router hash và API hiện có để thay bố cục theo đối tượng mà không thay pipeline, schema hoặc thêm thư viện UI. Inspector giảm diện tích bảng trên desktop; đổi lại xem được ngữ cảnh mà không rời trang và có nút đóng ở danh sách run. Form dài vẫn là một trang để sửa nhanh, với bản tóm tắt bên phải; màn hẹp xếp một cột. Không lấy số liệu, giới hạn phần cứng hay thuật toán từ ảnh mockup.

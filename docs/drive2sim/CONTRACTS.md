@@ -1120,6 +1120,13 @@ Quy tắc chung:
 - File kế thừa từ DriveStudio (`drive2sim/recon/`, config method cũ, `docs/datasets/`) giữ comment tiếng Anh cho tới khi được sửa tới; phần sửa mới viết tiếng Việt.
 - Studio có hai ngôn ngữ, mặc định tiếng Việt, chuyển sang tiếng Anh bằng nút trên giao diện; lựa chọn lưu trong trình duyệt. Chuỗi giao diện đặt trong `drive2sim/studio/frontend/src/locales/vi.json` và `en.json`, khoá dạng `<màn hình>.<thành phần>.<tên>` (`runs.table.status`); không viết chuỗi cứng trong component. Thông báo từ API (`error.message`) đi thẳng ra giao diện và chỉ có tiếng Việt; `error.code` là khoá để giao diện tra bản dịch khi đang ở tiếng Anh.
 
+- Lựa chọn trình bày lưu trong localStorage: `d2s.appearance` nhận `classic` (mặc định) hoặc
+  `workspace`; `d2s.theme` nhận `system` (mặc định), `light`, `dark`. Hai lựa chọn độc lập;
+  khóa `d2s.theme` cũ tiếp tục dùng được. Giá trị lạ hoặc storage bị chặn thì dùng mặc định.
+  Frontend đặt `data-appearance` trên `<html>`; `data-theme` chỉ có khi chọn sáng hoặc tối,
+  chế độ hệ thống bỏ thuộc tính này và theo `prefers-color-scheme`. Đây là trạng thái UI,
+  không gửi API và không ghi vào config/run.
+
 ## 11. API của Studio
 
 FastAPI phục vụ REST và Server-Sent Events, chỉ nghe trên `127.0.0.1` (`ARCHITECTURE.md` mục 2.10). API chỉ là một lớp mỏng trên engine: mọi lệnh CLI ở mục 10.4 có một route tương ứng, cùng bước kiểm tra, cùng mã lỗi.

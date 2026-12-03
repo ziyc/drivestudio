@@ -1478,5 +1478,15 @@
   "workspace.advanced": "Tuỳ chỉnh nâng cao",
   "workspace.run.context": "Thông tin và cấu hình",
   "workspace.progress.details": "Chi tiết tiến trình",
-  "workspace.demo.short": "Mẫu"
+  "workspace.demo.short": "Mẫu",
+  "appearance.title": "Giao diện",
+  "appearance.design": "Bộ giao diện",
+  "appearance.mode": "Chế độ hiển thị",
+  "appearance.classic": "Classic",
+  "appearance.classic.hint": "Xanh ngọc, panel có viền",
+  "appearance.workspace": "Workspace",
+  "appearance.workspace.hint": "Indigo, bố cục gọn",
+  "appearance.light": "Sáng",
+  "appearance.dark": "Tối",
+  "appearance.system": "Hệ thống"
 }

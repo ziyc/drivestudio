@@ -139,6 +139,11 @@ Yêu cầu riêng cho chế độ Colab:
 
 Studio là giao diện web chạy trên máy đang dùng. Nhóm A–D chỉ cần approach đạt L1. Trừ viewer 3DGS ở chế độ chính, nhóm A–D không cần GPU CUDA.
 
+**Chọn giao diện.** Nút Giao diện mở lựa chọn bộ Classic hoặc Workspace; mỗi bộ có chế độ
+Sáng, Tối và Theo hệ thống độc lập với lựa chọn bộ. Studio nhớ cả hai trong trình duyệt,
+giữ chế độ sáng/tối đã lưu từ bản cũ và dùng cùng logo Classic hiện tại ở mọi bộ. Đổi giao
+diện không thay dữ liệu hoặc cấu hình thí nghiệm.
+
 **Bố cục workspace.** Giao diện theo gallery v2: sidebar theo nhóm công việc, toolbar thống nhất,
 nền trung tính và inspector theo đối tượng; sáng/tối, tiếng Việt/Anh, sử dụng được bằng bàn phím.
 Inspector chuyển xuống dưới ở màn hẹp. Tổng quan ưu tiên việc cần chú ý và run đang chạy.

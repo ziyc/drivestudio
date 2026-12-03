@@ -15,8 +15,13 @@ import { App } from "./App";
 import { ToastProvider } from "./components/ui";
 import { I18nProvider } from "./i18n";
 import { LiveProvider } from "./live";
+import { initializeAppearance } from "./components/AppearanceMenu";
 import "./styles.css";
 import "./workspace.css";
+import "./workspace-theme.css";
+import "./appearance.css";
+
+initializeAppearance();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
