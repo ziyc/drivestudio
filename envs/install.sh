@@ -5,7 +5,7 @@
 #   bash envs/install.sh --studio-only   # chỉ Studio + CLI (chạy run trên Kaggle, Colab)
 #   bash envs/install.sh --full --start  # cài đủ rồi bật Studio
 #   bash envs/install.sh --full --no-fixer  # cài đủ, trừ Fixer (~12 GB)
-#   bash envs/install.sh --full --no-carla  # cài đủ, trừ CARLA 1.0 (~40 GB)
+#   bash envs/install.sh --full --no-carla  # cài đủ, trừ CARLA 1.0 (~15 GB)
 #
 # Hai chế độ:
 # - full (Linux, GPU NVIDIA): venv Python 3.10, drive2sim, rồi `d2s libraries install --all`
@@ -39,7 +39,7 @@ Tuỳ chọn:
   --port N          cổng Studio (mặc định $PORT)
   --no-nurec        không cài Instant NuRec và Fixer (chế độ full)
   --no-fixer        không cài Fixer cho Instant NuRec (chế độ full; ~12 GB, tải weights 5,5 GB)
-  --no-carla        không cài CARLA 1.0 (chế độ full; gói ~14 GB, giải nén ~40 GB)
+  --no-carla        không cài CARLA 1.0 (chế độ full; gói ~14 GB, giải nén ~15 GB)
   --start           bật Studio sau khi cài
   --skip-tools      không cài, nâng cấp Kaggle CLI, Colab CLI
   --no-link         không tạo lệnh drive2sim-studio, d2s trong ~/.local/bin

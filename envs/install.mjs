@@ -40,7 +40,7 @@ Tuỳ chọn:
   --studio-only       chỉ Studio + CLI (chạy run trên Kaggle, Colab)
   --no-nurec          không cài Instant NuRec (và Fixer)
   --no-fixer          không cài Fixer cho Instant NuRec (~12 GB)
-  --no-carla          không cài CARLA 1.0 (~40 GB)
+  --no-carla          không cài CARLA 1.0 (~15 GB)
   --workdir DIR       thư mục làm việc (mặc định ~/drive2sim-work)
   --port N            cổng Studio (mặc định 8765)
   --ref REF           tag hoặc nhánh của mã nguồn (mặc định v${VERSION}; main là bản mới nhất)

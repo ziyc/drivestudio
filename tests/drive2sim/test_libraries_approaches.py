@@ -149,4 +149,6 @@ def test_carla_status_finds_both_layouts(monkeypatch: pytest.MonkeyPatch, tmp_pa
     assert libraries.item_status(item)["status"] == "partial"
     python.parent.mkdir(parents=True)
     python.write_text("")
+    assert libraries.item_status(item)["status"] == "partial"  # thiếu stub NuRec
+    (root / "PythonAPI" / "examples" / "nvidia" / "nurec" / "nre").mkdir(parents=True)
     assert libraries.item_status(item) == {"status": "ok", "found": str(root)}

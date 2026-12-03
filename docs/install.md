@@ -59,7 +59,7 @@ Chế độ `full` gọi `d2s libraries install --all`, giống nút **Cài tấ
 Studio: môi trường chính bằng `envs/install_main.sh`, Instant NuRec bằng `envs/install_nurec.sh`,
 Fixer cho vòng vá ảnh của NuRec bằng `envs/install_fixer.sh` (venv riêng, tải weights `nvidia/Fixer`
 khoảng 5,5 GB; bỏ bằng `--no-fixer`), CARLA 1.0 cho Lái thử và `render.carla` bằng
-`envs/install_carla.sh` (gói Linux ~14 GB từ carlasim.com vào `~/opt/carla`, giải nén ~40 GB, venv
+`envs/install_carla.sh` (gói Linux ~14 GB từ carlasim.com vào `~/opt/carla`, giải nén ~15 GB, venv
 `~/venvs/carla`; bỏ bằng `--no-carla`), rồi các SDK dataset và công cụ. Mục lỗi không dừng cả lượt; sửa nguyên nhân rồi chạy lại lệnh, các
 mục đã có được bỏ qua và môi trường chính cài tiếp từ bước lỗi.
 

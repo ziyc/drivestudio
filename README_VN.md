@@ -91,17 +91,17 @@ hình. Không có Node.js: `bash envs/install.sh` (Linux, macOS) hoặc
 Colab. Chi tiết: [docs/install.md](docs/install.md); gói cài cho từng hệ điều hành ở trang
 [Releases](https://github.com/thaianh20021/drive2sim/releases). Các bước cài tay bên dưới vẫn dùng được.
 
-**Gói cài (v0.6.1).** Tải gói cho hệ điều hành của bạn ở trang
-[Releases](https://github.com/thaianh20021/drive2sim/releases/tag/v0.6.1), giải nén rồi chạy bộ
+**Gói cài (v0.6.2).** Tải gói cho hệ điều hành của bạn ở trang
+[Releases](https://github.com/thaianh20021/drive2sim/releases/tag/v0.6.2), giải nén rồi chạy bộ
 cài bên trong. Không cần git.
 
 | Hệ điều hành | Gói | Cài |
 |---|---|---|
-| Linux | [drive2sim-v0.6.1-linux.tar.gz](https://github.com/thaianh20021/drive2sim/releases/download/v0.6.1/drive2sim-v0.6.1-linux.tar.gz) (57 MB, kèm submodule) | `tar -xzf drive2sim-v0.6.1-linux.tar.gz && bash drive2sim-v0.6.1/envs/install.sh` |
-| macOS | [drive2sim-v0.6.1-macos.tar.gz](https://github.com/thaianh20021/drive2sim/releases/download/v0.6.1/drive2sim-v0.6.1-macos.tar.gz) (4,8 MB) | `tar -xzf drive2sim-v0.6.1-macos.tar.gz && bash drive2sim-v0.6.1/envs/install.sh` |
-| Windows | [drive2sim-v0.6.1-windows.zip](https://github.com/thaianh20021/drive2sim/releases/download/v0.6.1/drive2sim-v0.6.1-windows.zip) (5.5 MB) | Giải nén, rồi trong PowerShell: `powershell -ExecutionPolicy Bypass -File drive2sim-v0.6.1\envs\install.ps1` |
+| Linux | [drive2sim-v0.6.2-linux.tar.gz](https://github.com/thaianh20021/drive2sim/releases/download/v0.6.2/drive2sim-v0.6.2-linux.tar.gz) (57 MB, kèm submodule) | `tar -xzf drive2sim-v0.6.2-linux.tar.gz && bash drive2sim-v0.6.2/envs/install.sh` |
+| macOS | [drive2sim-v0.6.2-macos.tar.gz](https://github.com/thaianh20021/drive2sim/releases/download/v0.6.2/drive2sim-v0.6.2-macos.tar.gz) (4,8 MB) | `tar -xzf drive2sim-v0.6.2-macos.tar.gz && bash drive2sim-v0.6.2/envs/install.sh` |
+| Windows | [drive2sim-v0.6.2-windows.zip](https://github.com/thaianh20021/drive2sim/releases/download/v0.6.2/drive2sim-v0.6.2-windows.zip) (5.5 MB) | Giải nén, rồi trong PowerShell: `powershell -ExecutionPolicy Bypass -File drive2sim-v0.6.2\envs\install.ps1` |
 
-Mã kiểm tra: [SHA256SUMS.txt](https://github.com/thaianh20021/drive2sim/releases/download/v0.6.1/SHA256SUMS.txt). Cài xong bật Studio bằng `drive2sim-studio`
+Mã kiểm tra: [SHA256SUMS.txt](https://github.com/thaianh20021/drive2sim/releases/download/v0.6.2/SHA256SUMS.txt). Cài xong bật Studio bằng `drive2sim-studio`
 rồi mở <http://127.0.0.1:8765>.
 
 Tải mã nguồn trước. Các lệnh bên dưới được chạy từ thư mục `drive2sim` vừa tải:

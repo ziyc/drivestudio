@@ -82,7 +82,7 @@ CATALOG: list[dict] = [
             ["Tài liệu", "https://carla-ue5.readthedocs.io/en/latest/"],
         ],
         "check": ("carla", None), "install": ("env", "carla", 1),
-        "size": "~40 GB", "minutes": 40,
+        "size": "~15 GB", "minutes": 30,
     },
     {
         "id": "renderers", "group": "Huấn luyện",
@@ -277,7 +277,8 @@ def item_status(item: dict) -> dict:
         from drive2sim.stages.render.carla import carla_python, carla_root, carla_script
 
         root = carla_root()
-        have = [carla_script(root).is_file(), carla_python().is_file()]
+        stubs = root / "PythonAPI" / "examples" / "nvidia" / "nurec" / "nre"
+        have = [carla_script(root).is_file(), carla_python().is_file(), stubs.is_dir()]
         status = "ok" if all(have) else "partial" if any(have) or root.is_dir() else "missing"
         return {"status": status, "found": str(root) if have[0] else None}
     if kind == "hf":
