@@ -350,6 +350,7 @@ def write_usdz(
     shoulder: float = 1.5,
     step: float = 2.0,
     producer: str = "drive2sim carla_scene.py",
+    road_map: Optional[dict] = None,
 ) -> dict:
     """Ghi ``scene.usdz``.
 
@@ -367,9 +368,13 @@ def write_usdz(
         shoulder: Bề rộng lề (m).
         step: Khoảng cách điểm của đường trên bản đồ (m).
         producer: Ghi vào ``data_info.json``.
+        road_map: Bản đồ làn ở hệ world (``map_lanes.json`` của gói, CONTRACTS mục 2.3); có thì
+            ``map.xodr`` là mạng làn của bản đồ (``opendrive_lanes``), không thì là con đường
+            một làn bám quỹ đạo như trước (``lane_width``, ``shoulder``, ``step``).
 
     Returns:
-        Thống kê: số camera, số pose, chiều dài đường (m).
+        Thống kê: số camera, số pose, chiều dài quỹ đạo (m), ``map`` (``lanes`` hoặc
+        ``trajectory``) và, khi dựng từ bản đồ, số road, làn, đoạn nối, junction.
     """
     rig_world = np.asarray(rig_world, dtype=np.float64)
     ground_rig_world = rig_world @ translate(0.0, 0.0, -rig_height)
@@ -405,12 +410,25 @@ def write_usdz(
         "producer": producer,
     }
     road = resample_path(ground_rig_world[:, :3, 3], step)
+    map_stats: dict = {"map": "trajectory"}
+    if road_map is not None:
+        from drive2sim.sim.opendrive_lanes import road_map_opendrive
+
+        xodr, lane_stats = road_map_opendrive(road_map, ground_rig_world[:, :3, 3], scene_id)
+        map_stats = {"map": "lanes", **lane_stats}
+    else:
+        xodr = opendrive(road, scene_id, lane_width, shoulder)
     out.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
-        z.writestr("map.xodr", opendrive(road, scene_id, lane_width, shoulder))
+        z.writestr("map.xodr", xodr)
         z.writestr("rig_trajectories.json", json.dumps(rig_trajectories))
         z.writestr("sequence_tracks.json", json.dumps(tracks or empty_tracks()))
         z.writestr("data_info.json", json.dumps(data_info, indent=2))
         z.writestr(CAMERAS_FILE, json.dumps({"scene_id": scene_id, "cameras": exact}, indent=2))
     length = float(np.linalg.norm(np.diff(road[:, :2], axis=0), axis=1).sum())
-    return {"cameras": len(cameras), "poses": len(stamps_us), "road_m": round(length, 1)}
+    return {
+        "cameras": len(cameras),
+        "poses": len(stamps_us),
+        "road_m": round(length, 1),
+        **map_stats,
+    }

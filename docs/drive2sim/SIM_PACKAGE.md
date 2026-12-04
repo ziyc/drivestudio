@@ -36,7 +36,8 @@ BezierGS, 3DGS và MCGS-SLAM chưa vào được CARLA, và mỗi method mới p
   gốc chỉ đạt 28,61 dB, 28,83 dB khi áp chỉnh màu. Khoảng lệch này đến từ cách vẽ của Spark, nên
   server CARLA phải vẽ gói bằng gsplat như renderer gốc, và phải đo lại độ khớp (mục 6).
 - **Dựng file cảnh cho CARLA** (`sim/carla_scene.py`): `scene.usdz` gồm `drive2sim_cameras.json`,
-  `rig_trajectories.json`, `map.xodr` (đường bám quỹ đạo, làn 3,5 m), độ cao rig đo từ Gaussian
+  `rig_trajectories.json`, `map.xodr` (đường bám quỹ đạo, làn 3,5 m; cảnh có HD map thì là mạng
+  làn của bản đồ, mục 6.5), độ cao rig đo từ Gaussian
   nền (`estimate_rig_height` trong `carla_drivestudio.py`).
 - **Server** đã tách giao diện cảnh: `Scene.render(world_from_camera, k, radial, model, width,
   height, timestamp_us, camera_id)` và `RendererScene` cùng chữ ký; thêm một loại cảnh mới không phải
@@ -286,6 +287,37 @@ là L1; code không đổi):
   `render_rgb` (lần đầu 722 ms, khởi động CUDA).
 - Gói xuất trước bước này (thiếu `model` trong `cameras.json`) báo lỗi "xuất lại gói" khi
   `--build-usdz`; vẫn phục vụ được với `--usdz` dựng sẵn.
+
+### 6.5 Mạng làn từ HD map (04/12/2026)
+
+Trước đây `map.xodr` là một con đường hai làn bám quỹ đạo, nên CARLA chỉ có mặt đường ở chỗ xe
+gốc đi qua. Cảnh nuPlan có HD map (làn, nhóm làn, đoạn nối qua ngã tư), nên ingest ghi
+`map/lanes.json` (CONTRACTS mục 2.3), `export.preview` đổi sang hệ world của run và cắt 50 m quanh
+quỹ đạo (`map_lanes.json`), `sim/opendrive_lanes.py` dựng `map.xodr` từ đó.
+
+- **CARLA 1.0 treo khi làn giữa (`lane id="0"`) không có `roadMark`**: `generate_opendrive_world`
+  không trả về (đã chờ 15 phút), trong khi `carla.Map` phía client đọc cùng file trong 0,01 s.
+  Tìm bằng cách chia nhỏ: một road dựng bằng `carla_scene.opendrive` chạy được, cùng road đó viết
+  lại không có `roadMark` ở làn giữa thì treo, thêm lại thì chạy. Code luôn ghi `roadMark` cho làn
+  giữa; test kiểm.
+- Đo trên dữ liệu thật: 20 s đầu của log `2021.06.14.18.33.41_veh-35` (Las Vegas) và
+  `2021.10.05.07.10.04_veh-52` (Singapore), chạy `nuplan.read_lanes` → `road_map.to_run_world`,
+  `crop_near` → `road_map_opendrive` rồi mở trong CARLA, 20 xe Traffic Manager chạy 20 s với 30%
+  đổi làn ngẫu nhiên. Đọc bản đồ 0,7–1,7 s; CARLA dựng mesh 2,1 s (bằng con đường bám quỹ đạo).
+
+  | | Mỗi làn một road (nguyên mẫu) | Las Vegas | Singapore |
+  |---|---|---|---|
+  | Road / road nhiều làn / junction | 106 / 0 / 7 | 74 / 6 / 8 | 33 / 7 / 6 |
+  | Waypoint 2 m có làn lái bên cạnh | 0 | 454 | 315 |
+  | Lần đổi làn của Traffic Manager | 0 | 17 | 17 |
+  | Điểm quỹ đạo ego nằm trên làn lái, đúng hướng | 100/100 | 10/10 | 11/11 |
+
+  Gộp làn cùng nhóm thành một road nhiều làn là điều kiện để Traffic Manager đổi làn (CARLA chỉ
+  đổi làn trong một road).
+- Phần lớn xe Traffic Manager bị huỷ trong 20–30 s (12–16 trên 20 xe; con đường bám quỹ đạo cũng
+  5 trên 20). Đoán là xe chạy hết đường ở mép vùng cắt rồi rơi khỏi mesh; **chưa kiểm tra**.
+- Chưa chạy trên cảnh nuPlan đã train (cần ảnh, LiDAR của cảnh); độ cao làn lấy theo mặt đường
+  gần nhất dọc quỹ đạo, chưa so với Gaussian ở xa quỹ đạo.
 
 ## 7. Kế hoạch
 
