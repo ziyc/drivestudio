@@ -57,6 +57,7 @@ data/<scene_id>/
 ├── reports/rig.json            # sơ đồ camera, quỹ đạo xe (mục 3.3)
 ├── reports/lidar_check.json    # LiDAR chiếu lên ảnh: số liệu (mục 3.4)
 ├── reports/lidar_overlay/      # ảnh LiDAR chồng lên ảnh, <khung>_<camera>.jpg (mục 3.4)
+├── map/lanes.json              # làn của HD map quanh quỹ đạo (mục 2.3), nếu dataset có (nuPlan)
 └── kaggle_scene.json            # chỉ có khi cảnh ingest trên Kaggle (mục 9.4)
 ```
 
@@ -113,6 +114,31 @@ available:
 - Thay đổi từ `0.1`: bỏ phần `ncore` (dữ liệu chuẩn không còn là NCore); file `0.x` không đọc được nữa.
 - `cameras[].model` ghi đúng mô hình trong nguồn, nên có thể là `ideal_pinhole` (với nguồn NCore); approach chỉ khai báo nhận ba mô hình chuẩn (mục 10.3), và `ideal_pinhole` được coi là `opencv_pinhole` với hệ số méo bằng 0. Mỗi camera ghi mô hình riêng; một cảnh có thể có cả camera pinhole lẫn mắt cá (KITTI-360). `track` của cảnh là `fisheye` khi có ít nhất một camera thuộc track fisheye. Engine vẫn kiểm từng camera của split với mô hình approach nhận (mục 4.2), nên approach chỉ vẽ pinhole bị khoá trên split có camera mắt cá.
 - Các giá trị trong ví dụ chỉ minh hoạ định dạng.
+
+### 2.3 `map/lanes.json`: bản đồ làn
+
+Làn đường của HD map do dataset cung cấp, quanh quỹ đạo của cảnh. Server CARLA dựng mạng đường (`map.xodr`) từ đây thay cho con đường một làn bám quỹ đạo (mục 7, `docs/drive2sim/SIM_PACKAGE.md` mục 7). Không bắt buộc; hiện chỉ nuPlan ghi (`drive2sim/ingest/maps/nuplan.py`): `scene ingest` ghi khi nguồn có `maps/` cạnh `nuplan-v1.1/`, cảnh có trước hoặc bản đồ tải sau thì ghi bằng `d2s scene map <scene_id> --source <thư mục gốc>`.
+
+```json
+{
+  "schema_version": "d2s-map/0.1",
+  "source": "nuplan",
+  "map_version": "us-nv-las-vegas-strip/9.15.1915",
+  "frame": "ego_pose",
+  "lanes": [
+    {"id": "63084", "group": "65621", "centerline": [[664453.8, 3996436.6], [664455.7, 3996436.6]], "width": 3.46},
+    {"id": "63085", "group": "65621", "centerline": [[664453.8, 3996433.1], [664455.7, 3996433.1]], "width": 3.46}
+  ],
+  "connectors": [
+    {"id": "63905", "from_lane": "63084", "to_lane": "67164", "intersection": "59988", "centerline": [[664455.7, 3996436.6], [664470.2, 3996440.0]], "width": 3.5}
+  ]
+}
+```
+
+- `frame`: `ego_pose` là hệ của `ego_pose/<khung>.txt` trong cảnh (nuPlan: UTM theo mã EPSG ở cột `ego_pose.epsg` của log, mét); `world` là hệ world của run (bản trong gói, mục 7). Điểm là `[x, y]` (bản đồ không có độ cao).
+- `lanes[].centerline`: tâm làn theo chiều xe chạy. `group`: các làn cùng chiều cạnh nhau (nuPlan `lane_group_fid`); CARLA dựng mỗi nhóm thành một road nhiều làn. `width`: bề rộng (m). `speed_limit` (m/s, không bắt buộc) chỉ ghi khi bản đồ có số đúng.
+- `connectors[]`: đoạn nối từ cuối làn `from_lane` sang đầu làn `to_lane` (nuPlan `lane_connectors`), `intersection` là ngã tư chứa nó nếu có.
+- nuPlan: tâm từ `baseline_paths`, chiếu từ kinh độ, vĩ độ sang UTM bằng công thức Krüger (`ingest/maps/projection.py`, không cần pyproj); bề rộng là diện tích polygon (`lanes_polygons`, `gen_lane_connectors_scaled_width_polygons`) chia chiều dài tâm, giới hạn 2,5–6 m. Trường `width` (12) và `max_speed` (25) của `lanes_polygons` không dùng: mọi làn của Las Vegas, Singapore, Boston đều ghi đúng hai số đó, trong khi bề rộng đo từ polygon là 3,5–4,6 m (đo 04/12/2026). Giữ làn có điểm cách quỹ đạo của cảnh không quá 100 m.
 
 ## 3. Split và báo cáo kiểm tra
 
@@ -730,6 +756,7 @@ runs/.../<run_id>/d2s/stages/export.preview/
 ├── timeline.json                # mốc thời gian của từng khung (từ 0.3), nếu cảnh có mốc thật
 ├── boxes.json                   # box và pose box từng khung của xe, người (từ 0.3), nếu có
 ├── temporal/background.npz      # tham số thời gian của nền PVG (từ 0.3), nếu có
+├── map_lanes.json               # bản đồ làn quanh quỹ đạo, hệ world (mục 2.3), nếu cảnh có
 └── cameras.json                 # chép từ stage train, nếu có
 ```
 
@@ -781,6 +808,7 @@ runs/.../<run_id>/d2s/stages/export.preview/
   - `sky_raw`: `sky_cube.npz` chứa mảng `atlas` float16 cùng bố cục 3 cột × 2 hàng với `sky_cube.jpg` nhưng **không kẹp** `[0, 1]`, đúng giá trị `EnvLight` trả (trainer chỉ kẹp sau khi ghép trời và chỉnh màu). Server dùng file này; trang Xem 3D vẫn dùng JPEG. Đo (SIM_PACKAGE mục 6.3): PVG `f348` 30–32 → 49–50 dB, Street GS `d8df` 37–39 → 42–44 dB so với ảnh của run; thêm 13–32 MB mỗi gói.
   - `boxes`: `boxes.json` = `{"boxes": [{"track_id": "<tên node>_<chỉ số>", "node": "RigidNodes" | "SMPLNodes" | "DeformableNodes", "size": [dài, rộng, cao], "T_object_world": [F khung] 16 số theo hàng | null}]}`, box của mọi node vật có `instances_*` (cùng tensor mà đường `--run` đọc). Cùng `cameras.json` (có ống kính), `timeline.json` và `background.spz` (đo độ cao rig), file này đủ để dựng `scene.usdz` cho CARLA từ gói (`sim/carla_package.py`, `sensorsim --package --build-usdz`).
   - Gói 0.2 vẫn đọc được: thiếu trường thì lấy mặc định ở trên.
+- `map_lanes.json` (stage `export.preview` 0.3.2, không thêm trường vào `preview.json`): `map/lanes.json` của cảnh (mục 2.3) đổi sang hệ world của run rồi cắt, giữ làn và đoạn nối có điểm cách vị trí camera trong `cameras.json` không quá `map_radius` (tham số của stage, mặc định 50 m: ảnh dựng lại chỉ đúng gần chỗ camera đã đi qua). Phép đổi là `inv(ego_pose[data.start_timestep])`, đúng với dataset mà loader DriveStudio lấy world là pose xe ở khung đầu của run (`WORLD_FROM_FIRST_EGO_DATASETS` trong `sim/road_map.py`, hiện là nuPlan: `recon/data/loaders/nuplan.py`); dataset khác chưa ghi file này. Có file thì `scene.usdz` dựng từ gói dùng mạng làn của bản đồ (`sim/opendrive_lanes.py`).
 
 ## 8. Interface theo mức năng lực
 
@@ -1081,6 +1109,7 @@ Lệnh có dạng `d2s <nhóm> <hành động> [tuỳ chọn]`. Tuỳ chọn dà
 | `d2s scene list` / `d2s scene show <scene_id>` | Liệt kê cảnh; xem manifest và báo cáo |
 | `d2s scene delete <scene_id>` | Xoá dữ liệu chuẩn, split, cache và run của cảnh; hỏi xác nhận |
 | `d2s scene timestamps <scene_id> [--source <thư mục gốc>] [--force]` | Ghi bù `timestamps.txt` (mục 2.1) cho cảnh ingest trước 28/11/2026, bằng script tiền xử lý của dataset chỉ chạy bước mốc thời gian, kiểm tra hợp lệ trước khi chép vào cảnh rồi kiểm tra lại; cần dữ liệu gốc trên máy (`--source`, cảnh có `raw_source.json` thì lấy từ đó); `--force` ghi đè file đã có (kể cả khi file cũ hỏng); chỉ ghi `timestamps.txt` và trường `source.output_version` của manifest |
+| `d2s scene map <scene_id> --source <thư mục gốc>` | Ghi `map/lanes.json` (mục 2.3) từ HD map của dataset cho cảnh đã ingest; chỉ đọc file log và bản đồ trong thư mục gốc; hiện hỗ trợ nuPlan |
 | `d2s scene rig <scene_id>` | Ghi `reports/rig.json` (mục 3.3) cho cảnh đã ingest, rồi kiểm tra lại; cần PyTorch |
 | `d2s scene lidar-check <scene_id>` | Chiếu LiDAR lên ảnh, ghi `reports/lidar_check.json`, `reports/lidar_overlay/` (mục 3.4) rồi kiểm tra lại; mã thoát 1 khi có cảnh báo `projection.*`; cần PyTorch và ảnh trên máy |
 | `d2s split create <scene_id> --strategy every_nth_frame:8 [--cameras <id,...>] [--frame-range <đầu>,<cuối>] [--test-only-cameras <id,...>] [--split <split_id>]` | Tạo split; mặc định mọi camera và cả cảnh, tên theo mục 10.1. `--test-only-cameras` (từ `d2s-split/0.2`) là camera chỉ test, không train (mục 3.1), phải nằm trong cảnh; nên đặt `--split` riêng vì tên mặc định trùng split cùng camera mà train hết. API Studio (`POST .../splits`) chưa nhận trường này |
