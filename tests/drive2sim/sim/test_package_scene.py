@@ -308,3 +308,62 @@ def test_package_scene_prefers_unclamped_float_sky(tmp_path: Path) -> None:
     (package / "preview.json").write_text(json.dumps(preview))
     scene = PackageScene(usdz, package, device="cpu")
     assert scene.sky.shape == (8, 12, 3) and float(scene.sky.max()) == pytest.approx(2.5)
+
+
+def test_package_scene_places_actor_at_carla_pose(tmp_path: Path) -> None:
+    usdz, package = write_package(tmp_path)
+    scene = PackageScene(usdz, package, device="cpu")
+    pose = np.eye(4)
+    pose[:3, :3] = rot_z(90)
+    pose[:3, 3] = [20.0, 5.0, 0.0]
+    assert package_scene.actor_id_for_track("RigidNodes_3") == "rigid_0003"
+    assert package_scene.actor_id_for_track("SMPLNodes_0") is None
+    g0 = scene.gaussians_at(0, {"RigidNodes_0": pose})  # tên track của scene.usdz
+    # Gaussian của xe ở (0,5; 0; 0) trong hệ xe → xoay 90° quanh z rồi dời
+    assert torch.allclose(g0.means[-1], torch.tensor([20.0, 5.5, 0.0]), atol=1e-3)
+    # khung 2 bản ghi không có xe, nhưng CARLA đang giữ actor: vẫn vẽ ở pose được gửi
+    assert len(scene.gaussians_at(2, {"rigid_0000": pose}).means) == 4
+    assert len(scene.gaussians_at(2, {"không_có": pose}).means) == 3
+    assert scene._object_offsets[0] == 1  # chỉ khung có bản ghi mới đo độ lệch
+
+
+def test_usdz_tracks_mark_controllable_and_read_back(tmp_path: Path) -> None:
+    from drive2sim.sim.server import sensorsim
+
+    pose = np.eye(4)
+    pose[:3, :3] = rot_z(30)
+    moving = carla_scene.Track(
+        "rigid_0000", "automobile", [pose, pose @ np.diag([1.0, 1, 1, 1])], [0, 100_000]
+    )
+    moving.poses[1] = moving.poses[1].copy()
+    moving.poses[1][0, 3] = 10.0
+    still = carla_scene.Track("smpl_0000", "person", [pose], [0], [0.5, 0.5, 1.8])
+    tracks, _ = carla_scene.tracks_json(
+        [moving, still], 0, 100_000, controllable=frozenset({"rigid_0000"})
+    )
+    flags = tracks["dummy_chunk_id"]["tracks_data"]["tracks_flags"]
+    assert flags == [["DYNAMIC", "CONTROLLABLE"], []]
+    usdz = tmp_path / "scene.usdz"
+    with zipfile.ZipFile(usdz, "w") as z:
+        z.writestr("sequence_tracks.json", json.dumps(tracks))
+    read = sensorsim.usdz_tracks(usdz)
+    assert [t["id"] for t in read] == ["rigid_0000", "smpl_0000"]
+    assert read[1]["size"] == [0.5, 0.5, 1.8] and read[1]["label"] == "person"
+    assert np.allclose(read[0]["poses"][0], pose, atol=1e-6)
+    assert read[0]["poses"][1][0, 3] == pytest.approx(10.0)
+
+
+def test_recorded_position_interpolates_between_frames(tmp_path: Path) -> None:
+    usdz, package = write_package(tmp_path, frames=3)
+    poses = json.loads((package / "actor_poses.json").read_text())
+    moved = np.eye(4)
+    moved[:3, 3] = [14.0, 0.0, 0.0]  # khung 1: xe dời 4 m so với khung 0
+    poses["T_object_world"][1] = [moved.reshape(-1).tolist()]
+    (package / "actor_poses.json").write_text(json.dumps(poses))
+    scene = PackageScene(usdz, package, device="cpu")
+    # mốc 1 000 000 và 1 100 000 µs: giữa hai khung là 12 m
+    middle = scene._recorded_position("rigid_0000", 1_050_000, 0)
+    assert np.allclose(middle, [12.0, 0.0, 0.0])
+    assert np.allclose(scene._recorded_position("rigid_0000", None, 1), [14.0, 0.0, 0.0])
+    # khung 2 không có xe: không nội suy sang đó, giữ vị trí khung 1
+    assert np.allclose(scene._recorded_position("rigid_0000", 1_150_000, 1), [14.0, 0.0, 0.0])

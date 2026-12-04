@@ -234,11 +234,52 @@ def lens_from_spec(spec: object) -> tuple[np.ndarray, np.ndarray, str, tuple[int
     raise ValueError(f"mô hình camera {which!r} chưa hỗ trợ khi camera không có trong cảnh")
 
 
+def usdz_tracks(usdz: Path) -> list[dict]:
+    """Đọc các track trong ``sequence_tracks.json`` của ``scene.usdz``.
+
+    Returns:
+        Mỗi track ``{"id", "label", "poses": [4×4], "stamps_us", "size"}``; rỗng nếu file
+        không có track.
+    """
+    with zipfile.ZipFile(usdz) as z:
+        if "sequence_tracks.json" not in z.namelist():
+            return []
+        chunk = json.loads(z.read("sequence_tracks.json"))["dummy_chunk_id"]
+    data, dims = chunk["tracks_data"], chunk["cuboidtracks_data"]["cuboids_dims"]
+    tracks = []
+    for i, track_id in enumerate(data["tracks_id"]):
+        poses = []
+        for x, y, z, qx, qy, qz, qw in data["tracks_poses"][i]:
+            m = np.eye(4)
+            m[:3, :3] = quat_to_matrix(qw, qx, qy, qz)
+            m[:3, 3] = (x, y, z)
+            poses.append(m)
+        tracks.append(
+            {
+                "id": track_id,
+                "label": data["tracks_label_class"][i],
+                "poses": poses,
+                "stamps_us": [int(t) for t in data["tracks_timestamps_us"][i]],
+                "size": [float(v) for v in dims[i]],
+            }
+        )
+    return tracks
+
+
 def make_servicer(
-    scene: object, protos: tuple[object, object, object], stop_event: threading.Event
+    scene: object,
+    protos: tuple[object, object, object],
+    stop_event: threading.Event,
+    usdz: Path | None = None,
 ) -> object:
-    """Servicer ``SensorsimService`` phục vụ ``scene``; ``shut_down`` đặt ``stop_event``."""
+    """Servicer ``SensorsimService`` phục vụ ``scene``; ``shut_down`` đặt ``stop_event``.
+
+    ``get_dynamic_objects`` trả các track trong ``sequence_tracks.json`` của ``scene.usdz`` (xe,
+    người: id, nhãn, quỹ đạo, kích thước), như NRE. ``render_rgb`` chuyển pose actor CARLA gửi
+    (``dynamic_objects``) cho cảnh nào nhận (``accepts_objects``: đường ``--package``).
+    """
     common_pb2, pb2, pb2_grpc = protos
+    tracks = usdz_tracks(usdz) if usdz is not None else []
     import grpc
 
     def encode(image: np.ndarray, fmt: int, quality: float) -> bytes:
@@ -305,9 +346,16 @@ def make_servicer(
             k[0] *= w / (native_w or w)
             k[1] *= h / (native_h or h)
         pose = pose_to_matrix(request.sensor_pose.start_pose)
+        extra = {}
+        if request.dynamic_objects and getattr(scene, "accepts_objects", False):
+            # CARLA gửi pose actor của track CONTROLLABLE (tâm box, hệ world của cảnh)
+            extra["objects"] = {
+                obj.track_id: pose_to_matrix(obj.pose_pair.start_pose)
+                for obj in request.dynamic_objects
+            }
         image = scene.render(
             pose, k, radial, model, int(w), int(h),
-            timestamp_us=int(request.frame_start_us), camera_id=spec.logical_id,
+            timestamp_us=int(request.frame_start_us), camera_id=spec.logical_id, **extra,
         )  # fmt: skip
         return encode(image, request.image_format, request.image_quality)
 
@@ -358,7 +406,27 @@ def make_servicer(
             return pb2.AvailableEgoMasksReturn()
 
         def get_dynamic_objects(self, request: object, context: object) -> object:
-            return pb2.AvailableDynamicObjectsReturn()
+            check_scene(request.scene_id, context)
+            return pb2.AvailableDynamicObjectsReturn(
+                dynamic_objects=[
+                    pb2.DynamicObjectTrack(
+                        id=track["id"],
+                        semantic_class=track["label"],
+                        trajectory=common_pb2.Trajectory(
+                            poses=[
+                                common_pb2.PoseAtTime(pose=pose_msg(m), timestamp_us=t)
+                                for m, t in zip(track["poses"], track["stamps_us"])
+                            ]
+                        ),
+                        object_size=common_pb2.AABB(
+                            size_x=track["size"][0],
+                            size_y=track["size"][1],
+                            size_z=track["size"][2],
+                        ),
+                    )
+                    for track in tracks
+                ]
+            )
 
         def get_external_asset_objects(self, request: object, context: object) -> object:
             return pb2.ExternalAssetObjectsReturn()
@@ -493,7 +561,7 @@ def main(argv: list[str] | None = None) -> int:
         ],
     )
     protos[2].add_SensorsimServiceServicer_to_server(
-        make_servicer(scene, protos, stop_event), server
+        make_servicer(scene, protos, stop_event, a.usdz), server
     )
     address = f"{a.host}:{a.port}"
     if not server.add_insecure_port(address):

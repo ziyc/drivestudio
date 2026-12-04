@@ -264,6 +264,11 @@ class Track:
     size: list[float] = field(default_factory=lambda: [4.5, 1.8, 1.6])
 
 
+# Cờ track CARLA đọc để gửi pose actor cho server
+# (``constants.py`` của ví dụ NuRec trong CARLA 1.0)
+CONTROLLABLE_FLAG = "CONTROLLABLE"
+
+
 def empty_tracks() -> dict:
     """``sequence_tracks.json`` không có vật nào."""
     return {
@@ -280,12 +285,22 @@ def empty_tracks() -> dict:
     }
 
 
-def tracks_json(tracks: list[Track], first_us: int, last_us: int) -> tuple[dict, dict[str, int]]:
+def tracks_json(
+    tracks: list[Track],
+    first_us: int,
+    last_us: int,
+    controllable: frozenset[str] = frozenset(),
+) -> tuple[dict, dict[str, int]]:
     """``sequence_tracks.json`` từ ``tracks`` và số track theo nhãn.
 
     Vật đứng yên (tâm dời dưới ``STATIC_MOVE_M``) có mặt từ ``STATIC_BEFORE_US`` trước box đầu tới
     ``STATIC_AFTER_US`` sau box cuối (vật gần cuối đường thì giữ mãi); vật chạy chỉ có mặt trong
     khoảng có box.
+
+    Track có ``track_id`` trong ``controllable`` mang thêm cờ ``CONTROLLABLE``: CARLA (ví dụ NuRec,
+    ``scenario.py``) chỉ gửi pose actor của các track này trong ``dynamic_objects`` của mỗi yêu
+    cầu ảnh, nên chỉ đánh dấu track mà server vẽ được ở pose tuỳ ý (xe có Gaussian riêng trong
+    gói xem trước).
     """
     result = empty_tracks()
     data = result["dummy_chunk_id"]["tracks_data"]
@@ -313,7 +328,10 @@ def tracks_json(tracks: list[Track], first_us: int, last_us: int) -> tuple[dict,
         data["tracks_poses"].append(poses)
         data["tracks_timestamps_us"].append(stamps)
         data["tracks_label_class"].append(track.label)
-        data["tracks_flags"].append(["DYNAMIC"] if moving else [])
+        flags = ["DYNAMIC"] if moving else []
+        if track.track_id in controllable:
+            flags.append(CONTROLLABLE_FLAG)
+        data["tracks_flags"].append(flags)
         dims.append([float(v) for v in track.size])
         name = f"{track.label}{' (chạy)' if moving else ''}"
         counts[name] = counts.get(name, 0) + 1

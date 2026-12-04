@@ -164,8 +164,29 @@ trước khi chọn.
 - `scene.usdz` dựng từ gói (`cameras.json`, `timeline.json`, `background.spz`, `boxes.json`;
   `sim/carla_package.py`), dùng lại `carla_scene.py` và phần chung với đường `--run`
   (`camera_entries`, `rig_height_from_points`, `track_label`); không cần nạp dataset.
-- `get_dynamic_objects`: trả xe, người của gói theo `actor_poses.json`, `human_poses.json` (hiện
-  trả rỗng). Đây là bước đầu cho đồng bộ vật thể giữa ảnh và vật lý CARLA (slide 33, đề xuất 03).
+- Đồng bộ vật thể giữa ảnh và vật lý CARLA (slide 33, đề xuất 03), làm 04/12/2026:
+  - `scene.usdz` dựng từ gói ghi xe có Gaussian riêng (`rigid_actors`) thành track có cờ
+    `CONTROLLABLE` (`carla_scene.tracks_json`). Ví dụ NuRec của CARLA chỉ gửi pose actor của các
+    track này trong `dynamic_objects` mỗi yêu cầu ảnh (`scenario.py`, `collect_dynamic_objects`).
+  - `PackageScene` đặt xe ở pose CARLA gửi (tâm box, hệ world của cảnh); xe không được gửi thì
+    theo `actor_poses.json`. Nên xe giao cho Traffic Manager, va chạm hay kịch bản sửa tay hiện
+    đúng chỗ trong ảnh. Người: CARLA luôn phát lại theo bản ghi, server cũng vậy.
+  - Server log độ lệch giữa pose CARLA gửi và bản ghi (nội suy theo thời gian) mỗi 100 lần, kèm
+    hướng lệch trong hệ xe.
+  - Đo (04/12/2026, OmniRe `edea`, KITTI-360 0002, cả quỹ đạo, phát lại theo bản ghi, 2 xe chạy
+    12–14 m/s): so với khung gần nhất của bản ghi lệch trung bình 1,5–1,7 m, lớn nhất 3,7 m, vì
+    mốc của cảnh cách nhau 0,5 s còn CARLA nội suy track theo thời gian mô phỏng (xe đi 6–7 m
+    mỗi khung). So với bản ghi đã nội suy: 0,21 m trung bình, 0,233 m lớn nhất, **chỉ theo trục
+    x của xe** (xe CARLA chậm hơn bản ghi; y, z bằng 0). Khả dĩ nhất là lệch một tick: callback
+    `render` của ví dụ NuRec xin ảnh ở `tracks.current_time` trước khi `update` dời actor tới
+    thời điểm đó (13 m/s × 1/60 s ≈ 0,21 m, xe nhanh hơn lệch nhiều hơn); offset trục sau của
+    blueprint (cỡ 1,3–1,5 m) thì đã được bù ngược và không phụ thuộc tốc độ. Chưa tách riêng
+    được hai khả năng này.
+  - Quyết định: không bù. Pose trong snapshot là chỗ vật lý CARLA đang đặt xe (va chạm, cảm biến
+    khác dùng cùng pose), nên vẽ đúng pose đó là đồng bộ đúng; bù về bản ghi sẽ lệch với vật lý.
+    Khi phát lại, xe trong ảnh vì vậy chậm hơn ảnh của model khoảng 0,2 m ở 13 m/s.
+  - `get_dynamic_objects` trả mọi track trong `sequence_tracks.json` của `scene.usdz` (id, nhãn,
+    quỹ đạo, kích thước), như NRE; dùng cho mọi đường (`--ply`, `--run`, `--package`).
 
 Kiểm chứng bắt buộc trước khi coi một exporter là xong:
 
@@ -275,7 +296,7 @@ là L1; code không đổi):
 | 2b | Gói 0.3: `timeline`, `cameras`, `ground`; dựng `scene.usdz` từ gói | Xong (mục 6.2, 6.4); `ground.json` bỏ, độ cao rig đo từ `background.spz`; thêm `boxes.json` |
 | 2c | PVG (`temporal/`) và sửa lỗi ghi nền ở vị trí gốc (mục 2, hạn chế 3) | Xong (mục 6.3): run PVG thật khớp `--run` 48,7–50,0 dB với trời float `sky_cube.npz` |
 | 3 | NuRec, MCGS vào gói; BezierGS chính xác; DeformableGS (đo tốc độ trước) | 3–5 ngày |
-| 4 | Studio: trang Lái thử nhận run có gói của mọi approach; `get_dynamic_objects` | Stage `render.carla` và trang Lái thử dùng gói 0.3 có ống kính khi run có (`carla_package`, `server_source` trong `stages/render/carla.py`), không thì `--run`; run L1 có gói (PVG) lái thử được (`drivable`). Còn: `get_dynamic_objects` |
+| 4 | Studio: trang Lái thử nhận run có gói của mọi approach; `get_dynamic_objects` | Stage `render.carla` và trang Lái thử dùng gói 0.3 có ống kính khi run có (`carla_package`, `server_source` trong `stages/render/carla.py`), không thì `--run`; run L1 có gói (PVG) lái thử được (`drivable`). Xe theo pose CARLA gửi (`dynamic_objects`, track `CONTROLLABLE`) và `get_dynamic_objects`: xong (mục 6) |
 
 ## 8. Câu hỏi mở
 

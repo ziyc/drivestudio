@@ -119,3 +119,14 @@ def test_package_3dgs_keeps_only_pinhole(tmp_path: Path) -> None:
     parts = carla_package.package_parts(package, "s", rig_height=1.5, objects=False)
     assert set(parts["cameras"]) == {"front"} and "fish" in parts["skipped"]
     assert parts["rig_height_source"] == "param" and parts["tracks"] is None
+
+
+def test_package_marks_cars_with_gaussians_controllable(tmp_path: Path) -> None:
+    package = write_package(tmp_path)
+    flags = carla_package.package_parts(package, "s")["tracks"]["dummy_chunk_id"]["tracks_data"]
+    assert flags["tracks_flags"] == [[]]  # gói không có Gaussian của xe: CARLA không gửi pose
+    preview = json.loads((package / "preview.json").read_text())
+    preview["rigid_actors"] = ["rigid_0000"]  # tên xe trong gói của track RigidNodes_0
+    (package / "preview.json").write_text(json.dumps(preview))
+    flags = carla_package.package_parts(package, "s")["tracks"]["dummy_chunk_id"]["tracks_data"]
+    assert flags["tracks_flags"] == [["CONTROLLABLE"]]

@@ -39,6 +39,9 @@ PREVIEW_FILE = "preview.json"
 SUPPORTED_SCHEMAS = ("d2s-preview/0.2", "d2s-preview/0.3")
 # PVG bỏ Gaussian có hệ số sống exp(−(t−τ)²/(2β²)) không lớn hơn ngưỡng này (get_gaussians)
 PVG_MARGINAL_MIN = 0.05
+# Log độ lệch pose xe CARLA gửi so với bản ghi sau mỗi chừng này lần (một xe thường chỉ có mặt
+# vài giây: 4 camera × 30 khung/s × 2 s ≈ 240 lần)
+OBJECT_LOG_EVERY = 100
 SKIN_BONES = 4
 DEFAULT_NEAR_PLANE = 0.1
 DEFAULT_FAR_PLANE = 1e10
@@ -254,6 +257,25 @@ def nearest_frame(timeline_us: list[int], timestamp_us: Optional[int]) -> int:
     return int(np.abs(np.asarray(timeline_us, dtype=np.int64) - int(timestamp_us)).argmin())
 
 
+def actor_id_for_track(track_id: str) -> Optional[str]:
+    """Đổi tên track trong ``scene.usdz`` sang tên xe trong gói, ``None`` nếu không phải xe.
+
+    ``scene.usdz`` đặt tên track ``<node>_<k>`` như ``run_tracks`` của đường ``--run`` (ví dụ
+    ``RigidNodes_1``), còn gói đặt tên xe ``rigid_<k:04d>`` (``export_preview._poses``); cả hai lấy
+    từ instance thứ ``k`` của ``RigidNodes``. CARLA gửi pose theo tên track của usdz.
+
+    Args:
+        track_id: Tên track, ví dụ ``RigidNodes_1``.
+
+    Returns:
+        Tên xe trong gói, ví dụ ``rigid_0001``; ``None`` với track khác (người, vật biến dạng).
+    """
+    node, _, index = track_id.rpartition("_")
+    if node == "RigidNodes" and index.isdigit():
+        return f"rigid_{int(index):04d}"
+    return None
+
+
 def pvg_background(splats: Splats, temporal: dict, frame: int) -> Splats:
     """Đặt nền PVG ở khung ``frame``: dời vị trí, giảm độ mờ, bỏ Gaussian đã "chết".
 
@@ -440,6 +462,8 @@ class PackageScene:
         )
         self.lock = threading.Lock()
         self._rays: dict[tuple, object] = {}
+        # số lần, tổng, lớn nhất (m), tổng vector lệch trong hệ xe
+        self._object_offsets = [0, 0.0, 0.0, np.zeros(3)]
 
     def intrinsics(
         self, camera: dict, width: int, height: int
@@ -451,16 +475,42 @@ class PackageScene:
         k[1] *= height / native_h
         return k, np.array(camera["radial"], dtype=np.float32), camera["model"]
 
-    def gaussians_at(self, frame: int) -> Splats:
-        """Mọi Gaussian ở khung ``frame``: nền, xe có mặt, người có mặt."""
+    # sensorsim chỉ truyền ``objects`` cho cảnh có cờ này (đường --run, --ply chưa hỗ trợ)
+    accepts_objects = True
+
+    def gaussians_at(
+        self,
+        frame: int,
+        objects: Optional[dict[str, np.ndarray]] = None,
+        timestamp_us: Optional[int] = None,
+    ) -> Splats:
+        """Lấy mọi Gaussian ở khung ``frame``: nền, xe có mặt, người có mặt.
+
+        Args:
+            frame: Chỉ số khung của run.
+            objects: Pose (vật → world, 4×4) của xe do CARLA gửi trong ``dynamic_objects``, theo
+                tên track của ``scene.usdz`` (``RigidNodes_<k>``) hoặc tên xe của gói. Xe có
+                trong đây được đặt ở pose này kể cả khi bản ghi không có xe ở khung đó (CARLA
+                đang giữ actor); xe không có thì theo ``actor_poses.json``.
+            timestamp_us: Thời điểm CARLA hỏi; chỉ dùng để đo độ lệch pose
+                (``_note_object_offset``).
+
+        Returns:
+            ``Splats`` ghép của cả cảnh.
+        """
         import torch
 
+        if objects:
+            objects = {actor_id_for_track(key) or key: pose for key, pose in objects.items()}
         background = self.background
         if self.background_temporal is not None:
             background = pvg_background(background, self.background_temporal, frame)
         parts = [background]
         for name, splats in self.actors.items():
-            pose = self.actor_poses.get(name, [None])[frame]
+            recorded = self.actor_poses.get(name, [None])[frame]
+            pose = objects.get(name) if objects and name in objects else recorded
+            if objects and name in objects and recorded is not None:
+                self._note_object_offset(pose, self._recorded_position(name, timestamp_us, frame))
             if pose is None:
                 continue
             means, quats = place_rigid(splats, pose)
@@ -476,6 +526,48 @@ class PackageScene:
             return background
         return Splats(*(torch.cat([getattr(p, f) for p in parts]) for f in Splats.__annotations__))
 
+    def _recorded_position(self, name: str, timestamp_us: Optional[int], frame: int) -> np.ndarray:
+        """Vị trí xe trong bản ghi ở ``timestamp_us``, nội suy tuyến tính giữa hai khung kề.
+
+        CARLA nội suy track theo thời gian mô phỏng, còn bản ghi chỉ có ở các khung của run (ví dụ
+        cách nhau 0,5 s ở KITTI-360: xe 13 m/s đi 6,5 m mỗi khung), nên so với khung gần nhất sẽ
+        thấy lệch tới nửa quãng đi giữa hai khung dù CARLA đổi pose đúng.
+        """
+        poses, stamps = self.actor_poses[name], self.timeline_us
+        here = np.asarray(poses[frame])[:3, 3]
+        if timestamp_us is None:
+            return here
+        other = frame + 1 if timestamp_us > stamps[frame] else frame - 1
+        if not 0 <= other < len(stamps) or poses[other] is None:
+            return here
+        weight = (timestamp_us - stamps[frame]) / (stamps[other] - stamps[frame])
+        return here + weight * (np.asarray(poses[other])[:3, 3] - here)
+
+    def _note_object_offset(self, given: np.ndarray, recorded: np.ndarray) -> None:
+        """Cộng độ lệch giữa vị trí xe CARLA gửi và bản ghi; log trung bình, lớn nhất định kỳ.
+
+        Khi CARLA phát lại theo bản ghi, độ lệch (so với bản ghi đã nội suy theo thời gian) cho
+        biết đường đổi pose (offset blueprint, xe bị kéo xuống mặt đường) có làm xe dời không.
+        """
+        given = np.asarray(given)
+        delta = given[:3, 3] - np.asarray(recorded)
+        offset = float(np.linalg.norm(delta))
+        stats = self._object_offsets
+        stats[0] += 1
+        stats[1] += offset
+        stats[2] = max(stats[2], offset)
+        stats[3] = stats[3] + given[:3, :3].T @ delta  # trong hệ xe: x tới, y trái, z lên
+        if stats[0] % OBJECT_LOG_EVERY == 0:
+            mean_local = stats[3] / stats[0]
+            log.info(
+                "pose xe từ CARLA lệch bản ghi: trung bình %.3f m, lớn nhất %.3f m (%d lần); "
+                "lệch trung bình trong hệ xe x=%.3f y=%.3f z=%.3f m",
+                stats[1] / stats[0],
+                stats[2],
+                stats[0],
+                *mean_local,
+            )
+
     def render(
         self,
         world_from_camera: np.ndarray,
@@ -486,15 +578,19 @@ class PackageScene:
         height: int,
         timestamp_us: Optional[int] = None,
         camera_id: Optional[str] = None,
+        objects: Optional[dict[str, np.ndarray]] = None,
     ) -> np.ndarray:
-        """Ảnh RGB uint8 (H, W, 3) ở khung gần ``timestamp_us`` nhất."""
+        """Ảnh RGB uint8 (H, W, 3) ở khung gần ``timestamp_us`` nhất.
+
+        ``objects``: pose xe CARLA gửi theo ``track_id`` (xem ``gaussians_at``).
+        """
         import torch
         from gsplat import rasterization, spherical_harmonics
 
         frame = nearest_frame(self.timeline_us, timestamp_us)
         c2w = torch.as_tensor(world_from_camera, dtype=torch.float32, device=self.device)
         with self.lock, torch.no_grad():
-            g = self.gaussians_at(frame)
+            g = self.gaussians_at(frame, objects, timestamp_us)
             dirs = torch.nn.functional.normalize(g.means - c2w[:3, 3], dim=-1)
             colors = (spherical_harmonics(self.sh_degree, dirs, g.sh) + 0.5).clamp(0.0, 1.0)
             extra: dict = {}

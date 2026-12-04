@@ -35,6 +35,7 @@ from drive2sim.sim.carla_drivestudio import (
     track_label,
 )
 from drive2sim.sim.carla_scene import R_CAM_TO_FLU, Track
+from drive2sim.sim.package_scene import actor_id_for_track
 from drive2sim.sim.renderer import SYNTHETIC_STEP_US, CameraSpec
 
 PREVIEW_FILE = "preview.json"
@@ -149,8 +150,16 @@ def package_parts(
     tracks, counts = None, {}
     if objects and preview.get("boxes"):
         boxes = json.loads((package / preview["boxes"]).read_text(encoding="utf-8"))["boxes"]
+        # Xe có Gaussian riêng trong gói: server đặt được ở pose CARLA gửi (PackageScene)
         tracks, counts = carla_scene.tracks_json(
-            _package_tracks(boxes, stamps), stamps[0], stamps[-1]
+            _package_tracks(boxes, stamps),
+            stamps[0],
+            stamps[-1],
+            controllable=frozenset(
+                box["track_id"]
+                for box in boxes
+                if actor_id_for_track(box["track_id"]) in preview.get("rigid_actors", [])
+            ),
         )
     return {
         "scene_id": scene_id,
