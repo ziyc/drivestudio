@@ -68,6 +68,7 @@ from drive2sim.engine.videos import video_sets
 from drive2sim.engine.workdir import Workdir
 from drive2sim.kaggle import executor as kaggle_executor
 from drive2sim.stages.commands import CAMERAS_FILE
+from drive2sim.stages.render import carla as carla_stage
 from drive2sim.studio.api import preview, video_compare
 from drive2sim.studio.api.events import stream_events
 from drive2sim.studio.api.routes import colab, kaggle
@@ -246,6 +247,21 @@ def start_run(body: CreateRunBody, request: Request) -> dict:
     return files.load(run_dir / D2S_DIR / RUN_FILE, RunRecord).model_dump(mode="json")
 
 
+def _drivable(record: RunRecord, run_dir: Path, has_nurec_ply: bool, has_checkpoint: bool) -> bool:
+    """Run có chạy được trong CARLA không (trang Lái thử, nút "Chạy trong CARLA").
+
+    Run NuRec cần PLY của model; run dòng DriveStudio cần ``Renderer`` L2 (checkpoint), hoặc gói
+    xem trước 0.3 trở lên (``carla_package``), nên run PVG có gói cũng lái thử được.
+    """
+    if record.status != "succeeded":
+        return False
+    if record.approach.approach_id == "nurec":
+        return has_nurec_ply
+    if record.level in ("L2", "L3", "L4") and has_checkpoint:
+        return True
+    return carla_stage.carla_package(run_dir) is not None
+
+
 def _run_assets(workdir: Workdir, record: RunRecord) -> dict[str, bool]:
     """Các file xem 3D và mô phỏng hiện có trên máy của một run (chỉ kiểm tra tồn tại file).
 
@@ -269,10 +285,7 @@ def _run_assets(workdir: Workdir, record: RunRecord) -> dict[str, bool]:
         (stages_dir / stage / "merged.ply").is_file()
         for stage in ("train.nurec_refine", "train.nurec")
     )
-    drivable = record.status == "succeeded" and (
-        (record.approach.approach_id == "nurec" and has_nurec_ply)
-        or (record.level in ("L2", "L3", "L4") and has_checkpoint)
-    )
+    drivable = _drivable(record, run_dir, has_nurec_ply, has_checkpoint)
     return {
         "preview": has_preview,
         "ply": has_ply,
@@ -336,6 +349,16 @@ def get_run(run_id: str, request: Request) -> dict:
     data["env"] = env.model_dump(mode="json") if env else None
     data["densify"] = load_densify_info(run_dir)
     data["run_dir"] = state_of(request).workdir.relative(run_dir)
+    stages_dir = run_dir / D2S_DIR / "stages"
+    data["drivable"] = record.executor == "local" and _drivable(
+        record,
+        run_dir,
+        any(
+            (stages_dir / s / "merged.ply").is_file()
+            for s in ("train.nurec_refine", "train.nurec")
+        ),
+        next(stages_dir.glob("train.*/checkpoint_final.pth"), None) is not None,
+    )
     return data
 
 

@@ -3,10 +3,16 @@
 Hai loại run:
 
 - Instant NuRec (có clip NCore, đầu vào ``clip``): các bước 1-4 dưới đây.
-- Approach có ``Renderer`` L2 (OmniRe, Street GS... dòng DriveStudio; không có clip NCore): server
+- Run dòng DriveStudio (không có clip NCore) có gói xem trước 0.3 trở lên (``export.preview``,
+  camera có ống kính): server render đọc gói (``sensorsim --package --build-usdz``), dựng
+  ``scene.usdz`` từ gói (``drive2sim.sim.carla_package``) và vẽ từ gói bằng gsplat, không nạp
+  DriveStudio (``docs/drive2sim/SIM_PACKAGE.md``). Đường này mở cho cả approach L1 có gói (PVG),
+  vì gói mang sẵn mọi thứ cần vẽ ở pose tự do; nhanh hơn ``--run`` 3–5 lần mỗi ảnh.
+- Run DriveStudio chưa có gói đó nhưng approach có ``Renderer`` L2 (OmniRe, Street GS...): server
   render nạp chính run (``sensorsim --run``), dựng ``scene.usdz`` từ quỹ đạo, camera và xe, người
   của run (``drive2sim.sim.carla_drivestudio``) rồi render từng ảnh bằng ``Renderer.render`` ở
-  mốc thời gian CARLA hỏi; sau đó như bước 2 và 4. Approach L1 (PVG...) báo lỗi.
+  mốc thời gian CARLA hỏi. Không có gói, approach L1 báo lỗi.
+Cả hai đường sau đó như bước 2 và 4.
 
 Các bước cho run NuRec, đều trên máy chạy Studio:
 1. ``ncore_carla_scene.py`` (môi trường NuRec) dựng ``scene.usdz`` từ clip NCore: bản đồ OpenDRIVE
@@ -24,7 +30,8 @@ gói ``carla``, ``grpcio``, protobuf 5
 Thêm vào run đã xong bằng nút "Chạy trong CARLA" trên Studio.
 
 File này chứa ``CarlaParams``, các hàm bật CARLA và server render (``start_carla``,
-``start_render_server``, dùng cả cho trang Lái thử của Studio) và ``RenderCarlaStage``.
+``start_render_server``, ``carla_package``, ``server_source``, dùng cả cho trang Lái thử của
+Studio) và ``RenderCarlaStage``.
 """
 
 import json
@@ -64,6 +71,8 @@ CARLA_START_S = 180.0  # CARLA nạp shader lần đầu khá lâu
 CARLA_SETTLE_S = 5.0  # cổng mở rồi vẫn cần chút thời gian mới nhận lệnh
 SERVER_START_S = 120.0
 RUN_SERVER_START_S = 600.0  # nạp checkpoint DriveStudio và dựng scene.usdz
+PACKAGE_STAGE = "export.preview"
+PACKAGE_MIN_VERSION = (0, 3)  # gói từ bản này có cách vẽ và mốc thời gian (CONTRACTS mục 7)
 USDZ_LINE = "USDZ "  # dòng thống kê cảnh ``sensorsim --build-usdz`` in ra
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
@@ -235,6 +244,84 @@ def require_run_renderer(run_dir: Path) -> None:
         raise RuntimeError(f"codebase {codebase!r} của approach {approach_id!r} chưa có Renderer")
 
 
+def carla_package(run_dir: Path) -> Optional[Path]:
+    """Tìm gói xem trước của run mà server sensorsim vẽ và dựng ``scene.usdz`` được.
+
+    Gói dùng được khi stage ``export.preview`` đã xong (có file ``done``), ``preview.json`` từ bản
+    0.3 (có cách vẽ, mốc thời gian) và mọi camera trong ``cameras.json`` có ``model`` (ống kính,
+    stage ghi từ bản 0.3.1). Gói cũ hơn thì trả ``None``: nơi gọi dùng đường ``--run`` hoặc báo
+    người dùng xuất lại gói. Chỉ đọc hai file JSON nhỏ, không nạp Gaussian.
+
+    Args:
+        run_dir: Thư mục run.
+
+    Returns:
+        Thư mục gói, hoặc ``None`` nếu run chưa có gói dùng được.
+    """
+    from drive2sim.core import identifiers
+
+    package = run_dir / "d2s" / "stages" / PACKAGE_STAGE
+    preview_path, cameras_path = package / "preview.json", package / "cameras.json"
+    if not ((package / "done").is_file() and preview_path.is_file() and cameras_path.is_file()):
+        return None
+    try:
+        preview = json.loads(preview_path.read_text(encoding="utf-8"))
+        _, major, minor = identifiers.parse_schema_version(preview["schema_version"])
+        cameras = json.loads(cameras_path.read_text(encoding="utf-8"))["cameras"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    if (major, minor) < PACKAGE_MIN_VERSION or not cameras:
+        return None
+    return package if all(camera.get("model") for camera in cameras) else None
+
+
+def package_server_args(
+    package: Path, run_dir: Path, params: "CarlaParams", cameras: list[str]
+) -> list[str]:
+    """Tham số ``sensorsim`` vẽ từ gói xem trước và dựng ``scene.usdz`` từ gói."""
+    args = [
+        "--package", str(package), "--build-usdz",
+        "--scene-id", run_dir.name, "--cameras", ",".join(cameras),
+    ]  # fmt: skip
+    if params.rig_height is not None:
+        args += ["--rig-height", str(params.rig_height)]
+    if not params.objects:
+        args.append("--no-objects")
+    return args
+
+
+def server_source(
+    run_dir: Path, workdir: Path, params: "CarlaParams", cameras: list[str]
+) -> tuple[list[str], str]:
+    """Chọn cách server render nạp cảnh của run DriveStudio: gói xem trước, không thì cả run.
+
+    Gói được ưu tiên vì nhanh hơn và mở cho approach L1 (``carla_package``); ảnh từ gói khớp ảnh
+    của run 42–50 dB (SIM_PACKAGE mục 6). Không có gói dùng được thì nạp run, cần ``Renderer`` L2.
+
+    Args:
+        run_dir: Thư mục run.
+        workdir: Thư mục làm việc (đường ``--run`` cần để nạp cảnh).
+        params: Tham số CARLA (độ cao rig, có đưa xe, người vào không).
+        cameras: Camera của split đưa vào ``scene.usdz``.
+
+    Returns:
+        ``(tham số sensorsim, tên nguồn)``, tên nguồn là ``package`` hoặc ``drivestudio``.
+
+    Raises:
+        RuntimeError: Run không có gói dùng được và approach chưa có ``Renderer`` L2.
+    """
+    package = carla_package(run_dir)
+    if package is not None:
+        return package_server_args(package, run_dir, params, cameras), "package"
+    try:
+        require_run_renderer(run_dir)
+    except RuntimeError as error:
+        raise RuntimeError(
+            f"{error}; hoặc xuất gói xem trước (d2s export preview {run_dir.name})"
+        ) from None
+    return run_server_args(run_dir, workdir, params, cameras), "drivestudio"
+
+
 def run_server_args(
     run_dir: Path, workdir: Path, params: CarlaParams, cameras: list[str]
 ) -> list[str]:
@@ -376,7 +463,7 @@ def start_render_server(
 class RenderCarlaStage(Stage):
     """Chạy cảnh của run trong CARLA (server render drive2sim), ghi ``carla.mp4``."""
 
-    version: ClassVar[str] = "0.4.0"
+    version: ClassVar[str] = "0.5.0"
     cacheable: ClassVar[bool] = False
     uses_lidar: ClassVar[bool] = False
     inputs: ClassVar[dict[str, str]] = {"model": "model", "clip": "ncore_clip", "split": "split"}
@@ -429,19 +516,18 @@ class RenderCarlaStage(Stage):
             from drive2sim.engine.workdir import Workdir
 
             run_dir = Workdir(ctx.workdir).find_run(ctx.run_id)
-            require_run_renderer(run_dir)
             sensors = list(ctx.split.cameras)
-            source = run_server_args(run_dir, ctx.workdir, params, sensors)
-            renderer = "drivestudio"
+            source, renderer = server_source(run_dir, ctx.workdir, params, sensors)
         gpu = pick_gpu()
         env = carla_env(gpu)
         carla_process = server = None
         began = time.monotonic()
         try:
             render_port = free_port()
-            if renderer == "drivestudio":
-                # Nạp run (và dựng scene.usdz) trước khi bật CARLA: lỗi của run báo sớm.
-                ctx.progress(0.05, f"nạp run vào server render, dựng scene.usdz (GPU {gpu})")
+            if renderer != "ply":
+                # Nạp run hoặc gói (và dựng scene.usdz) trước khi bật CARLA: lỗi báo sớm.
+                what = "gói xem trước" if renderer == "package" else "run"
+                ctx.progress(0.05, f"nạp {what} vào server render, dựng scene.usdz (GPU {gpu})")
                 server = start_render_server(python, usdz, source, render_port, env,
                                              out / SERVER_LOG, ctx.should_stop)  # fmt: skip
             if port_open(params.carla_port):
@@ -480,7 +566,7 @@ class RenderCarlaStage(Stage):
                     "video_height": params.video_height,
                     "cameras": sensors,
                     "renderer": renderer,
-                    "scene": usdz_stats(out / SERVER_LOG) if renderer == "drivestudio" else None,
+                    "scene": usdz_stats(out / SERVER_LOG) if renderer != "ply" else None,
                     "gpu": gpu,
                     "carla_started_by_stage": carla_process is not None,
                     "wall_seconds": round(time.monotonic() - began, 1),

@@ -127,6 +127,8 @@ export interface RunDetail extends RunRecord {
   /** Lịch densify hiệu lực từ ``config.yaml`` của stage train (engine/densify_info.py); ``null`` khi train chưa bắt đầu. */
   densify?: DensifyInfo | null;
   run_dir: string;
+  /** Run chạy được trong CARLA (NuRec có PLY, Renderer L2, hoặc gói xem trước 0.3). */
+  drivable?: boolean;
 }
 
 export type DensifyKey =

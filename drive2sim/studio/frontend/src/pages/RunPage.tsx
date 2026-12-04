@@ -183,11 +183,13 @@ export function RunPage({ runId }: { runId: string }) {
     !active &&
     trainSucceeded &&
     (approachLevel === "L2" || approachLevel === "L3" || approachLevel === "L4");
-  // CARLA (Lái thử, Chạy trong CARLA): run NuRec (PLY + clip NCore) hoặc run DriveStudio có Renderer L2.
+  // CARLA (Lái thử, Chạy trong CARLA): server quyết (drivable): run NuRec có PLY, run DriveStudio có
+  // Renderer L2, hoặc có gói xem trước 0.3 (cả PVG). Server cũ không có trường thì đoán như trước.
   const canCarla =
-    data.executor === "local" &&
-    (data.approach.approach_id === "nurec" ||
-      (trainSucceeded && (approachLevel === "L2" || approachLevel === "L3" || approachLevel === "L4")));
+    data.drivable ??
+    (data.executor === "local" &&
+      (data.approach.approach_id === "nurec" ||
+        (trainSucceeded && (approachLevel === "L2" || approachLevel === "L3" || approachLevel === "L4"))));
 
   const action = async (label: string, path: string, body?: unknown) => {
     try {

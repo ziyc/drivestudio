@@ -1008,3 +1008,39 @@ def test_runs_include_assets_reports_local_viewer_and_drive_files(client: TestCl
         "checkpoint": True,
         "drivable": True,
     }
+
+
+def test_l1_run_with_03_package_is_drivable(client: TestClient) -> None:
+    """Run L1 (như PVG) không có Renderer nhưng có gói xem trước 0.3 thì lái thử được qua gói."""
+    split_id = create_split(client)
+    workdir = client.app.state.studio.workdir
+    run_id = "20261204-090000-toy-bb22"
+    run_dir = workdir.run_dir(SCENE, "toy", run_id)
+    record = RunRecord.model_validate(
+        {
+            "schema_version": "d2s-run/0.4",
+            "run_id": run_id,
+            "scene_id": SCENE,
+            "split_id": split_id,
+            "approach": {"approach_id": "toy", "version": "0.1.0", "options": {}},
+            "level": "L1",
+            "executor": "local",
+            "status": "succeeded",
+            "stages": [{"stage_id": "export.preview", "status": "succeeded", "params": {}}],
+        }
+    )
+    files.dump(record, run_dir / D2S_DIR / RUN_FILE)
+
+    def drivable() -> bool:
+        items = client.get("/api/runs", params={"include_assets": "1"}).json()["items"]
+        return next(i for i in items if i["run_id"] == run_id)["assets"]["drivable"]
+
+    assert drivable() is False
+    package = run_dir / D2S_DIR / "stages" / "export.preview"
+    package.mkdir(parents=True)
+    (package / "preview.json").write_text(json.dumps({"schema_version": "d2s-preview/0.3"}))
+    camera = {"name": "front", "model": "opencv_pinhole"}
+    (package / "cameras.json").write_text(json.dumps({"cameras": [camera]}))
+    (package / "done").write_text("")
+    assert drivable() is True
+    assert client.get(f"/api/runs/{run_id}").json()["drivable"] is True

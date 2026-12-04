@@ -275,7 +275,7 @@ là L1; code không đổi):
 | 2b | Gói 0.3: `timeline`, `cameras`, `ground`; dựng `scene.usdz` từ gói | Xong (mục 6.2, 6.4); `ground.json` bỏ, độ cao rig đo từ `background.spz`; thêm `boxes.json` |
 | 2c | PVG (`temporal/`) và sửa lỗi ghi nền ở vị trí gốc (mục 2, hạn chế 3) | Xong (mục 6.3): run PVG thật khớp `--run` 48,7–50,0 dB với trời float `sky_cube.npz` |
 | 3 | NuRec, MCGS vào gói; BezierGS chính xác; DeformableGS (đo tốc độ trước) | 3–5 ngày |
-| 4 | Studio: trang Lái thử nhận run có gói của mọi approach; `get_dynamic_objects` | 1–2 ngày |
+| 4 | Studio: trang Lái thử nhận run có gói của mọi approach; `get_dynamic_objects` | Stage `render.carla` và trang Lái thử dùng gói 0.3 có ống kính khi run có (`carla_package`, `server_source` trong `stages/render/carla.py`), không thì `--run`; run L1 có gói (PVG) lái thử được (`drivable`). Còn: `get_dynamic_objects` |
 
 ## 8. Câu hỏi mở
 

@@ -90,11 +90,13 @@ class CarlaDrive:
         if any(s.stage_id == "prep.ncore" for s in record.stages):
             ply = self.model_ply(run_dir, record)
             clip_dir = self.clip_dir(record)
-        else:
+        elif carla_stage.carla_package(run_dir) is None:
             try:
                 carla_stage.require_run_renderer(run_dir)
             except RuntimeError as error:
-                raise CarlaDriveError(str(error)) from None
+                raise CarlaDriveError(
+                    f"{error}; hoặc xuất gói xem trước (d2s export preview {run_id})"
+                ) from None
         root, python = carla_stage.carla_root(), carla_stage.carla_python()
         if not carla_stage.carla_script(root).is_file():
             raise CarlaDriveError(
@@ -167,10 +169,12 @@ class CarlaDrive:
                 )
                 source, what = ply, f"{ply.parent.name}/{ply.name}"
             else:
-                source = carla_stage.run_server_args(
+                # Gói xem trước nếu có (nhanh hơn, mở cho PVG), không thì nạp cả run.
+                source, kind = carla_stage.server_source(
                     run_dir, self.workdir.root, params, list(split.cameras)
                 )
-                what = f"run {run_dir.name} (dựng luôn bản đồ, xe và người)"
+                what = "gói xem trước" if kind == "package" else "run"
+                what = f"{what} {run_dir.name} (dựng luôn bản đồ, xe và người)"
             gpu = carla_stage.pick_gpu()
             env = carla_stage.carla_env(gpu)
             with self.lock:
