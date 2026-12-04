@@ -24,8 +24,24 @@ data/custom_<tên_chuỗi>/
 ├── timestamps.txt                mốc thời gian nguyên (micro giây), tăng ngặt, mỗi khung 1 dòng
 ├── ego_masks/<camera_id>.png     tuỳ chọn; ảnh xám cùng cỡ ảnh gốc (255: thân xe, 0: giữ)
 ├── instances/                    tuỳ chọn; instances_info.json + frame_instances.json (khung KITTI)
+├── dynamic_masks/{all,human,vehicle}/<khung>_<cam>.png   khi có box: mặt nạ vật động vẽ từ box
+├── reports/ingest.json           khi có box: số box bỏ theo lớp, số liệu tracking, mặt nạ
 └── reports/validation.json       kết quả kiểm tra cấu trúc sau khi xuất
 ```
+
+**Box 3D (`drive2sim/ingest/custom_boxes.py`), xử lý như converter KITTI-360 và PHENIKAA:**
+- **Lớp:** tên lớp của nguồn được đổi sang 7 lớp mà loader nhận (`Car`, `Van`, `Truck`, `Tram`,
+  `Pedestrian`, `Person_sitting`, `Cyclist`) theo `CLASS_ALIASES` trong `readers/boxes.py`, ví dụ
+  `vehicle` → `Car`, `bus` → `Truck`, `motorbike`/`bicycle`/`rider` → `Cyclist`, tên phân cấp
+  `vehicle.bus.rigid` → `Truck`. Box có lớp lạ bị bỏ và được đếm trong `reports/ingest.json`.
+  `instances/` chuẩn có sẵn cũng được chuẩn hoá lớp và đánh lại ID liên tục.
+- **Tracking:** box không có ID theo dõi (KITTI `label_2` 15 cột, JSON thiếu `track_id`/`id`) được
+  nối qua các khung bằng thuật toán của `phenikaa_tracking` (ngưỡng ghép nhân theo khoảng cách
+  khung so với 10 Hz; vật ngắn hơn 5 khung bị bỏ). Bước này cần `numpy`, `scipy`
+  (`pip install "drive2sim[ingest]"`). Box đã có ID giữ nguyên.
+- **Mặt nạ vật động:** hình chữ nhật bao box chiếu lên ảnh (`kitti360_boxes.dynamic_mask_rects`),
+  cho mọi khung và camera. Cảnh có camera `ftheta` không được ghi mặt nạ (chưa có phép chiếu);
+  `reports/ingest.json` ghi lý do và trainer tự tắt phần mặt nạ.
 
 **Quy ước quan trọng:**
 - **Hệ camera:** trục OpenCV (`+x` phải, `+y` xuống, `+z` hướng nhìn tới trước).

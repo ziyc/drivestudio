@@ -28,6 +28,7 @@ from typing import Optional, Union
 from drive2sim.core import files
 from drive2sim.core.schema import Manifest, ValidationReport
 from drive2sim.engine.workdir import Workdir
+from drive2sim.ingest import custom_boxes
 from drive2sim.ingest.drivestudio import IngestError, default_scene_id
 from drive2sim.ingest.images import IMAGE_SUFFIXES, read_image_size
 from drive2sim.ingest.manifest import build_manifest
@@ -46,6 +47,7 @@ from drive2sim.ingest.readers.colmap import (
     read_colmap_images,
 )
 from drive2sim.ingest.readers.geometry import (
+    Matrix4,
     convert_extrinsics,
     format_matrix4,
     identity_se3,
@@ -176,6 +178,74 @@ def _sanitize_camera_id(name: str, fallback_index: int) -> str:
     return cleaned or f"cam_{fallback_index}"
 
 
+def _write_boxes(
+    stage_dir: Path,
+    cameras: Sequence[CameraInput],
+    frames: Sequence[FrameInput],
+    timestamps: Sequence[int],
+    inv_pose0: Optional[Matrix4],
+    boxes: Optional[Sequence[Box3D]],
+    instances_dir: Optional[Path],
+    world_from_ego: Sequence[Matrix4],
+    camera_to_ego: Sequence[Sequence[Matrix4]],
+) -> dict:
+    """Ghi ``instances/`` và ``dynamic_masks/`` như converter KITTI-360/PHENIKAA.
+
+    Lớp được chuẩn hoá sang lớp của loader, box chưa có ID được nối thành vật và mặt nạ vật động
+    vẽ từ box (``custom_boxes``). Trả số liệu cho ``reports/ingest.json``; ``{}`` khi không có box.
+
+    Raises:
+        ValueError: Box cần tracking mà môi trường thiếu ``numpy``/``scipy``.
+    """
+    dest = stage_dir / "instances"
+    if instances_dir is not None and is_canonical_instances_dir(instances_dir):
+        info, frame_instances, stats = custom_boxes.normalize_instances(
+            *custom_boxes.load_instances(instances_dir)
+        )
+        dest.mkdir(parents=True, exist_ok=True)
+        (dest / "instances_info.json").write_text(json.dumps(info, indent=2), encoding="utf-8")
+        (dest / "frame_instances.json").write_text(
+            json.dumps(frame_instances, indent=2), encoding="utf-8"
+        )
+    elif boxes:
+        norm_boxes = [
+            Box3D(
+                b.frame,
+                b.track_id,
+                b.class_name,
+                b.size_lwh,
+                mat_mul(inv_pose0, b.obj_to_world) if inv_pose0 is not None else b.obj_to_world,
+                b.tracked,
+            )
+            for b in boxes
+        ]
+        try:
+            prepared, stats = custom_boxes.prepare_boxes(norm_boxes, timestamps)
+        except ImportError as error:
+            raise ValueError(
+                f"box chưa có ID theo dõi cần tracking, thiếu {error.name}: cài "
+                '"drive2sim[ingest]" (numpy, scipy) hoặc ghi track_id vào nhãn'
+            ) from error
+        write_instances(prepared, len(frames), dest)
+        info, _ = custom_boxes.load_instances(dest)
+    else:
+        return {}
+    intrinsics = [
+        None if isinstance(camera.intrinsics, dict) else [float(v) for v in camera.intrinsics]
+        for camera in cameras
+    ]
+    masks = custom_boxes.write_dynamic_masks(
+        stage_dir,
+        info,
+        [camera.model for camera in cameras],
+        intrinsics,
+        list(frames[0].images),
+        world_from_ego,
+        camera_to_ego,
+    )
+    return {"boxes": stats, "objects": len(info), "dynamic_masks": masks}
+
+
 def write_custom_scene(
     scene_dir: Path,
     scene_id: str,
@@ -261,6 +331,8 @@ def write_custom_scene(
     if has_lidar:
         (stage_dir / "lidar").mkdir(parents=True, exist_ok=True)
 
+    world_from_ego: list[Matrix4] = []
+    camera_to_ego: list[list[Matrix4]] = []
     try:
         for index, camera in enumerate(cameras):
             _write_intrinsics(camera, index, stage_dir / "intrinsics")
@@ -292,16 +364,23 @@ def write_custom_scene(
                 (stage_dir / "ego_pose" / f"{frame_idx:03d}.txt").write_text(
                     format_matrix4(pose), encoding="utf-8"
                 )
+                world_from_ego.append(pose)
+                camera_to_ego.append([camera.camera_to_ego for camera in cameras])
             else:
                 overrides = frame.cam_to_world_overrides
                 assert overrides is not None
                 if len(overrides) != len(cameras):
                     raise ValueError(f"khung {frame_idx}: số cam_to_world_overrides không khớp")
+                frame_cameras = []
                 for cam_idx, mat in enumerate(overrides):
                     norm_mat = mat_mul(inv_pose0, mat) if inv_pose0 is not None else mat
                     (stage_dir / "extrinsics" / f"{frame_idx:03d}_{cam_idx}.txt").write_text(
                         format_matrix4(norm_mat), encoding="utf-8"
                     )
+                    frame_cameras.append(norm_mat)
+                # camera → world đã gồm pose xe: mặt nạ vật động coi world là hệ xe
+                world_from_ego.append(identity_se3())
+                camera_to_ego.append(frame_cameras)
 
             for cam_idx, img_path in enumerate(frame.images):
                 suffix = img_path.suffix.lower()
@@ -332,25 +411,21 @@ def write_custom_scene(
             elif frame.lidar_points is not None:
                 write_lidar_bin(frame.lidar_points, stage_dir / "lidar" / f"{frame_idx:03d}.bin")
 
-        if instances_dir is not None and is_canonical_instances_dir(instances_dir):
-            dest_inst = stage_dir / "instances"
-            dest_inst.mkdir(parents=True, exist_ok=True)
-            for name in ("instances_info.json", "frame_instances.json"):
-                _place_file(instances_dir / name, dest_inst / name, copy_files)
-        elif boxes:
-            norm_boxes = [
-                Box3D(
-                    b.frame,
-                    b.track_id,
-                    b.class_name,
-                    b.size_lwh,
-                    mat_mul(inv_pose0, b.obj_to_world)
-                    if inv_pose0 is not None
-                    else b.obj_to_world,
-                )
-                for b in boxes
-            ]
-            write_instances(norm_boxes, len(frames), stage_dir / "instances")
+        box_report = _write_boxes(
+            stage_dir,
+            cameras,
+            frames,
+            timestamps,
+            inv_pose0,
+            boxes,
+            instances_dir,
+            world_from_ego,
+            camera_to_ego,
+        )
+        if box_report:
+            (stage_dir / "reports" / "ingest.json").write_text(
+                json.dumps(box_report, indent=2, ensure_ascii=False), encoding="utf-8"
+            )
 
         (stage_dir / "timestamps.txt").write_text(
             "".join(f"{ts}\n" for ts in timestamps), encoding="utf-8"
