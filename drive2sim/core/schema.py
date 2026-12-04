@@ -1458,6 +1458,8 @@ class Preview(VersionedFile):
         rigid_actors: ``track_id`` của các xe có Gaussian riêng.
         humans: ``track_id`` của các người có Gaussian và skin trong gói.
         sky: Tên file cubemap trời trong gói, ``None`` nếu model không có trời.
+        sky_raw: Tên file cubemap trời float16 không kẹp (từ bản 0.3, ``sky_cube.npz``), cho
+            server vẽ đúng như ``EnvLight``; ``None`` ở gói cũ hoặc model không có trời.
         color_affine: Tên file ma trận chỉnh màu của từng ảnh (camera, khung), ``None`` nếu model
             không có ``Affine``.
         box_only_actors: ``track_id`` của actor chưa có Gaussian trong gói, chỉ hiện bằng box.
@@ -1479,6 +1481,7 @@ class Preview(VersionedFile):
     rigid_actors: list[str] = []
     humans: list[str] = []
     sky: Optional[str] = None
+    sky_raw: Optional[str] = None
     color_affine: Optional[str] = None
     box_only_actors: list[str] = []
     omitted: list[str] = []

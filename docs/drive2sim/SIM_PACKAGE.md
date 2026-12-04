@@ -1,7 +1,6 @@
 # Gói cảnh mô phỏng: đưa mọi method vào CARLA bằng một định dạng chung (đề xuất)
 
-Trạng thái (04/12/2026): **bước 1, 2a xong; 2b một phần; 2c đã đo trên run PVG thật (mục 6.3),
-chờ quyết định lưu trời float**. `PackageScene` + `sensorsim --package` đọc gói 0.2 và 0.3 (mục 6.1, 6.2); gói 0.3 hiện có
+Trạng thái (04/12/2026): **bước 1, 2a xong; 2b một phần; 2c xong, đo trên run PVG thật (mục 6.3)**. `PackageScene` + `sensorsim --package` đọc gói 0.2 và 0.3 (mục 6.1, 6.2); gói 0.3 hiện có
 `timeline.json`, `render_mode`/`near_plane`/`far_plane` và nền PVG (`temporal/`), đã vào
 `CONTRACTS.md` mục 7. Phần còn lại của 2b (`cameras` có ống kính, `ground.json`, dựng
 `scene.usdz` từ gói) và `bezier/`, `deform/` vẫn là bản nháp ở mục 4. Tài liệu này là bước 1 của việc "converter cho
@@ -237,9 +236,11 @@ là L1; code không đổi):
   nên bằng 0), nhưng tránh lệch màu cho run dừng giữa chừng có hệ số khác 0. `PackageScene` thêm
   hệ số 0 cho phần có bậc thấp hơn (người SMPL bậc 1 cạnh nền bậc 3: trước đây `torch.cat` lỗi).
   `export_ply` cũng ghi đủ bậc của tensor, chưa sửa.
-- Câu hỏi mở (đánh đổi, chờ quyết định): lưu thêm trời float16 không mất mát
-  (`npz`, sai số 0,002) cho server: thêm 12,8 MB (PVG) đến 31,7 MB (Street GS, gói 23 → 55 MB);
-  được PVG 30 → 49 dB, Street GS 37–39 → 42–44 dB. Trang Xem 3D vẫn dùng JPEG.
+- Quyết định (04/12/2026, người dùng đồng ý): gói ghi thêm `sky_cube.npz` (float16 không kẹp,
+  sai số 0,002, trường `sky_raw`), server dùng file này; trang Xem 3D vẫn dùng JPEG. Đo lại bằng
+  `PackageScene` không sửa gì, gói xuất mới: PVG `f348` 48,7–50,0 dB (gói 83 MB, trước 70 MB),
+  Street GS `d8df` 42,3–43,6 dB (gói 54 MB, trước 23 MB); thời gian mỗi ảnh không đổi
+  (3,8–7,3 ms). Cả hai vượt ngưỡng 37 dB.
 
 ## 7. Kế hoạch
 
@@ -248,7 +249,7 @@ là L1; code không đổi):
 | 1 | Tài liệu này | Xong |
 | 2a | `PackageScene` + `--package` cho nền tĩnh, xe, người (gói 0.2 sẵn có của OmniRe, Street GS); đo khớp ảnh với `--run` | Xong (mục 6.1); người SMPL mới test CPU, chưa đo trên run OmniRe |
 | 2b | Gói 0.3: `timeline`, `cameras`, `ground`; dựng `scene.usdz` từ gói | `timeline`, cách vẽ: xong (mục 6.2); `cameras` có ống kính, `ground`, dựng usdz: còn lại |
-| 2c | PVG (`temporal/`) và sửa lỗi ghi nền ở vị trí gốc (mục 2, hạn chế 3) | Code xong, đo trên run thật (mục 6.3): nền đúng công thức; khớp ảnh 30–32 dB do trời JPEG, 49–50 dB với trời float (chờ quyết định lưu trời) |
+| 2c | PVG (`temporal/`) và sửa lỗi ghi nền ở vị trí gốc (mục 2, hạn chế 3) | Xong (mục 6.3): run PVG thật khớp `--run` 48,7–50,0 dB với trời float `sky_cube.npz` |
 | 3 | NuRec, MCGS vào gói; BezierGS chính xác; DeformableGS (đo tốc độ trước) | 3–5 ngày |
 | 4 | Studio: trang Lái thử nhận run có gói của mọi approach; `get_dynamic_objects` | 1–2 ngày |
 

@@ -120,3 +120,15 @@ def test_sh_is_kept_when_step_or_interval_unknown() -> None:
     assert export_preview._limit_sh_to_active_degree(models, {"model": {}}, None) == {
         "Background": 3
     }
+
+
+def test_sky_is_written_clamped_for_viewer_and_raw_for_server(tmp_path: Path) -> None:
+    pytest.importorskip("PIL")
+    base = torch.full((6, 4, 4, 3), 0.5)
+    base[2, 0, 0] = torch.tensor([3.0, -1.5, 0.25])  # mặt +y (hàng 0, cột 2), giá trị ngoài [0, 1]
+    names = export_preview._export_sky({"base": base}, str(tmp_path))
+    assert names == ("sky_cube.jpg", "sky_cube.npz")
+    with np.load(tmp_path / "sky_cube.npz") as raw:
+        atlas = raw["atlas"]
+    assert atlas.dtype == np.float16 and atlas.shape == (8, 12, 3)
+    assert atlas[0, 8].tolist() == [3.0, -1.5, 0.25]  # không kẹp

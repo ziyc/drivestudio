@@ -14,7 +14,8 @@ và phần động, để trình duyệt tự đặt phần động theo khung (
 - ``human_bones.bin``, ``human_poses.json``: ma trận 24 xương và vị trí của từng người theo khung;
   trình duyệt uốn người bằng ``SplatSkinning`` của Spark (cộng có trọng số chuyển động các xương,
   như ``SMPLNodes.transform_means_and_quats``);
-- ``sky_cube.jpg``: cubemap trời (``EnvLight``), 6 mặt xếp 3 cột × 2 hàng;
+- ``sky_cube.jpg``: cubemap trời (``EnvLight``), 6 mặt xếp 3 cột × 2 hàng, kẹp ``[0, 1]`` cho
+  trình duyệt; ``sky_cube.npz``: cùng cubemap ở float16, không kẹp, cho server sensorsim;
 - ``color_affine.bin``: ma trận chỉnh màu 3×4 của từng ảnh (camera, khung) (``AffineTransform``);
 - ``timeline.json``: mốc thời gian (micro giây) của từng khung, đọc từ ``timestamps.txt`` của cảnh
   (``--scene_dir``); cảnh chỉ có mốc giả 10 Hz thì không ghi;
@@ -58,6 +59,7 @@ from drive2sim.sim.renderer import scene_timeline
 
 SCHEMA_VERSION = "d2s-preview/0.3"
 SKY_FILE = "sky_cube.jpg"
+SKY_RAW_FILE = "sky_cube.npz"
 TIMELINE_FILE = "timeline.json"
 TEMPORAL_BACKGROUND_FILE = "temporal/background.npz"
 # Giá trị mặc định của ``render`` trong config DriveStudio (mọi config trong drive2sim/configs).
@@ -247,21 +249,31 @@ def _export_humans(state: dict, out: str, min_opacity: float) -> tuple[list[str]
     return track_ids, written
 
 
-def _export_sky(state: dict, out: str) -> str:
-    """Ghi cubemap trời (``EnvLight.base``, 6 mặt) thành một ảnh 3 cột × 2 hàng.
+def _export_sky(state: dict, out: str) -> tuple[str, str]:
+    """Ghi cubemap trời (``EnvLight.base``, 6 mặt) thành ảnh 3 cột × 2 hàng: JPEG và float16.
 
     Mặt ``i`` (thứ tự OpenGL +x, -x, +y, -y, +z, -z) ở cột ``i % 3``, hàng ``i // 3``; trong mỗi
     mặt, hàng ảnh là toạ độ ``t``, cột là ``s`` của bảng chọn mặt OpenGL, đúng như
     ``nvdiffrast.texture(boundary_mode="cube")`` (đã so khớp 100% điểm với nvdiffrast). Hướng tra
     là ``EnvLight.to_opengl @ hướng nhìn world``.
+
+    ``EnvLight`` trả giá trị không kẹp (``base`` của run thật từ khoảng −6 đến 6), trainer chỉ kẹp
+    sau khi ghép và chỉnh màu. JPEG 8 bit kẹp ``[0, 1]`` đủ cho trang Xem 3D nhưng làm ảnh server
+    lệch run nhiều (PVG ``f348``: 30 dB so với 49 dB, SIM_PACKAGE mục 6.3), nên ghi thêm bản
+    float16 không kẹp (sai số dưới 0,002; nén ``npz``: 13–32 MB với cubemap 1024).
+
+    Returns:
+        ``(SKY_FILE, SKY_RAW_FILE)``.
     """
     from PIL import Image
 
-    faces = state["base"].float().clamp(0, 1)  # (6, R, R, 3), màu như ảnh train
+    faces = state["base"].float()  # (6, R, R, 3), màu như ảnh train, chưa kẹp
     rows = [torch.cat(list(faces[r * 3 : r * 3 + 3]), dim=1) for r in range(2)]
-    atlas = (torch.cat(rows, dim=0) * 255).round().to(torch.uint8).numpy()
-    Image.fromarray(atlas).save(os.path.join(out, SKY_FILE), quality=92)
-    return SKY_FILE
+    atlas = torch.cat(rows, dim=0)
+    preview = (atlas.clamp(0, 1) * 255).round().to(torch.uint8).numpy()
+    Image.fromarray(preview).save(os.path.join(out, SKY_FILE), quality=92)
+    np.savez_compressed(os.path.join(out, SKY_RAW_FILE), atlas=atlas.numpy().astype(np.float16))
+    return SKY_FILE, SKY_RAW_FILE
 
 
 def _export_color_affine(state: dict, out: str, num_frames: int, num_cameras: int) -> str:
@@ -474,7 +486,9 @@ def main() -> None:
     humans: list[str] = []
     if "SMPLNodes" in models:
         _, humans = _export_humans(models["SMPLNodes"], args.out, args.min_opacity)
-    sky = _export_sky(models["Sky"], args.out) if "base" in models.get("Sky", {}) else None
+    sky, sky_raw = (
+        _export_sky(models["Sky"], args.out) if "base" in models.get("Sky", {}) else (None, None)
+    )
     affine = None
     cams: list[dict] = []
     cameras_path = os.path.join(os.path.dirname(args.ckpt), CAMERAS_FILE)
@@ -512,6 +526,7 @@ def main() -> None:
         "rigid_actors": rigid_actors,
         "humans": humans,
         "sky": sky,
+        "sky_raw": sky_raw,
         "color_affine": affine,
         "box_only_actors": box_only,
         "omitted": omitted,

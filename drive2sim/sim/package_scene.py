@@ -384,7 +384,12 @@ class PackageScene:
             self.human_index = {name: k for k, name in enumerate(hp["track_ids"])}
 
         self.sky = None
-        if self.preview.get("sky"):
+        if self.preview.get("sky_raw"):
+            # trời float không kẹp như EnvLight (gói 0.3 mới): JPEG kẹp [0, 1] lệch run nhiều
+            with np.load(package / self.preview["sky_raw"]) as raw:
+                atlas = raw["atlas"].astype(np.float32)
+            self.sky = torch.as_tensor(atlas, device=device)
+        elif self.preview.get("sky"):
             from PIL import Image
 
             atlas = np.array(Image.open(package / self.preview["sky"]).convert("RGB"))

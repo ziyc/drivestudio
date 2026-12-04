@@ -6,9 +6,15 @@ export type ShDegree = number;
 export type SplatFormat = "ply" | "spz";
 export type UpAxis = string | null;
 export type Antialiased = boolean;
+export type RenderMode = "default" | "ut" | "geer";
+export type NearPlane = number;
+export type FarPlane = number;
+export type Timeline = string | null;
+export type BackgroundMotion = "static" | "pvg";
 export type RigidActors = string[];
 export type Humans = string[];
 export type Sky = string | null;
+export type SkyRaw = string | null;
 export type ColorAffine = string | null;
 export type BoxOnlyActors = string[];
 export type Omitted = string[];
@@ -27,9 +33,21 @@ export type Omitted = string[];
  *         biết.
  *     antialiased: Model train với chế độ chống răng cưa của gsplat không; viewer chọn cách làm
  *         mờ splat theo đó.
+ *     render_mode: Kiểu rasterize của model (từ bản 0.3): ``default``, ``ut`` (3DGUT) hoặc
+ *         ``geer`` (3DGEER); server sensorsim vẽ đúng kiểu này.
+ *     near_plane: Mặt cắt gần (m) model dùng khi vẽ (từ bản 0.3).
+ *     far_plane: Mặt cắt xa (m) model dùng khi vẽ (từ bản 0.3).
+ *     timeline: Tên file mốc thời gian của từng khung trong gói (từ bản 0.3), ``None`` nếu cảnh
+ *         chỉ có mốc giả 10 Hz hoặc gói cũ.
+ *     background_motion: Nền có đổi theo thời gian không (từ bản 0.3): ``static``, hoặc
+ *         ``pvg`` (vị trí, độ mờ tính theo công thức từ file trong ``temporal``).
+ *     temporal: Tên file tham số thời gian theo phần cảnh, ví dụ
+ *         ``{"background": "temporal/background.npz"}`` (từ bản 0.3).
  *     rigid_actors: ``track_id`` của các xe có Gaussian riêng.
  *     humans: ``track_id`` của các người có Gaussian và skin trong gói.
  *     sky: Tên file cubemap trời trong gói, ``None`` nếu model không có trời.
+ *     sky_raw: Tên file cubemap trời float16 không kẹp (từ bản 0.3, ``sky_cube.npz``), cho
+ *         server vẽ đúng như ``EnvLight``; ``None`` ở gói cũ hoặc model không có trời.
  *     color_affine: Tên file ma trận chỉnh màu của từng ảnh (camera, khung), ``None`` nếu model
  *         không có ``Affine``.
  *     box_only_actors: ``track_id`` của actor chưa có Gaussian trong gói, chỉ hiện bằng box.
@@ -42,10 +60,20 @@ export interface Preview {
   splat_format?: SplatFormat;
   up_axis?: UpAxis;
   antialiased?: Antialiased;
+  render_mode?: RenderMode;
+  near_plane?: NearPlane;
+  far_plane?: FarPlane;
+  timeline?: Timeline;
+  background_motion?: BackgroundMotion;
+  temporal?: Temporal;
   rigid_actors?: RigidActors;
   humans?: Humans;
   sky?: Sky;
+  sky_raw?: SkyRaw;
   color_affine?: ColorAffine;
   box_only_actors?: BoxOnlyActors;
   omitted?: Omitted;
+}
+export interface Temporal {
+  [k: string]: string;
 }

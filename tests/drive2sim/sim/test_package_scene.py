@@ -297,3 +297,14 @@ def test_package_scene_pads_parts_with_lower_sh_degree(tmp_path: Path) -> None:
     g0 = scene.gaussians_at(0)
     assert g0.sh.shape == (4, 4, 3)
     assert torch.all(g0.sh[-1, 1:] == 0)  # hệ số thêm của xe bằng 0: vẫn vẽ bậc 0
+
+
+def test_package_scene_prefers_unclamped_float_sky(tmp_path: Path) -> None:
+    usdz, package = write_package(tmp_path)
+    atlas = np.full((8, 12, 3), 2.5, dtype=np.float16)
+    np.savez_compressed(package / "sky_cube.npz", atlas=atlas)
+    preview = json.loads((package / "preview.json").read_text())
+    preview.update(sky="sky_cube.jpg", sky_raw="sky_cube.npz")  # JPEG không có: không được đọc
+    (package / "preview.json").write_text(json.dumps(preview))
+    scene = PackageScene(usdz, package, device="cpu")
+    assert scene.sky.shape == (8, 12, 3) and float(scene.sky.max()) == pytest.approx(2.5)

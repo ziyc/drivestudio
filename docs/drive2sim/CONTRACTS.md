@@ -725,6 +725,7 @@ runs/.../<run_id>/d2s/stages/export.preview/
 ├── human_bones.bin              # ma trận 24 xương của mọi người theo khung
 ├── human_poses.json             # vị trí của từng người theo khung
 ├── sky_cube.jpg                 # cubemap trời của model, nếu có
+├── sky_cube.npz                 # cùng cubemap ở float16, không kẹp (từ 0.3), nếu có
 ├── color_affine.bin             # ma trận chỉnh màu 3×4 của từng ảnh (khung, camera), nếu có
 ├── timeline.json                # mốc thời gian của từng khung (từ 0.3), nếu cảnh có mốc thật
 ├── temporal/background.npz      # tham số thời gian của nền PVG (từ 0.3), nếu có
@@ -760,6 +761,7 @@ runs/.../<run_id>/d2s/stages/export.preview/
   "rigid_actors": ["rigid_0000", "rigid_0001"],
   "humans": ["smpl_0000"],
   "sky": "sky_cube.jpg",
+  "sky_raw": "sky_cube.npz",
   "color_affine": "color_affine.bin",
   "box_only_actors": ["deformable_0000"],
   "omitted": ["fisheye", "DeformableNodes"]
@@ -774,6 +776,7 @@ runs/.../<run_id>/d2s/stages/export.preview/
   - `render_mode` (`default` | `ut` | `geer`), `near_plane`, `far_plane`: `trainer.render` trong `config.yaml` của stage train, thiếu thì `default`, 0,1 m, 1e10 như DriveStudio. Server vẽ đúng các giá trị này (mặt cắt gần 0,01 m của gsplat làm ảnh mắt cá lệch khoảng 5 dB).
   - `timeline.json`: `{"timestamps_us": [F số]}`, mốc của từng khung run như `timeline_us` của renderer (mục 8: `timestamps.txt` của cảnh từ `data.start_timestep`). Cảnh chỉ có mốc giả 10 Hz thì không ghi, `timeline` là `null`.
   - `background_motion`: `static`, hoặc `pvg` khi nền là `PeriodicVibrationGaussians`. Khi đó `temporal.background` trỏ tới `temporal/background.npz`: `taus [N]`, `betas [N]` (đã `exp`), `velocity [N,3]` theo đúng thứ tự Gaussian trong `background.spz`, và số `cycle_length` (T), `time_interval`. Ở khung `i`: `t = i · time_interval` (trainer đặt `normalized_timestamps = linspace(0, 1, F)`), vị trí `μ + v·sin(2π(t−τ)/T)/(2π/T)`, độ mờ `o·m` với `m = exp(−(t−τ)²/(2β²))`, bỏ Gaussian có `m ≤ 0,05`. Trang Xem 3D chưa dùng các file này (vẽ nền ở vị trí gốc).
+  - `sky_raw`: `sky_cube.npz` chứa mảng `atlas` float16 cùng bố cục 3 cột × 2 hàng với `sky_cube.jpg` nhưng **không kẹp** `[0, 1]`, đúng giá trị `EnvLight` trả (trainer chỉ kẹp sau khi ghép trời và chỉnh màu). Server dùng file này; trang Xem 3D vẫn dùng JPEG. Đo (SIM_PACKAGE mục 6.3): PVG `f348` 30–32 → 49–50 dB, Street GS `d8df` 37–39 → 42–44 dB so với ảnh của run; thêm 13–32 MB mỗi gói.
   - Gói 0.2 vẫn đọc được: thiếu trường thì lấy mặc định ở trên.
 
 ## 8. Interface theo mức năng lực
