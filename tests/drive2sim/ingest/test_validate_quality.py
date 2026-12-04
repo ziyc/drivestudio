@@ -138,3 +138,22 @@ def test_validate_warns_on_pose_jump_and_timestamp_jitter(tmp_path: Path) -> Non
     warn_ids = {c.check_id for c in report.checks if c.severity == "warning"}
     assert "quality.pose_jump" in warn_ids
     assert "quality.timestamp_jitter" in warn_ids
+
+
+def _as_dataset(manifest: Manifest, dataset: str) -> Manifest:
+    source = manifest.source.model_copy(update={"dataset": dataset})
+    return manifest.model_copy(update={"source": source})
+
+
+def test_validate_lidar_size_follows_dataset_point_layout(tmp_path: Path) -> None:
+    # Waymo của DriveStudio ghi 14 float32 mỗi điểm (56 byte), không phải 4 (loaders/waymo.py)
+    scene_dir, manifest = _make_static_scene(tmp_path / "waymo")
+    waymo = _as_dataset(manifest, "waymo")
+    for frame in range(5):
+        (scene_dir / "lidar" / f"{frame:03d}.bin").write_bytes(b"\0" * 56 * 3)
+    assert not [c for c in validate_scene(scene_dir, waymo).checks if c.check_id == "lidar.invalid"]
+
+    # 32 byte chia hết cho 16 nhưng không chia hết cho 56: hỏng với Waymo
+    (scene_dir / "lidar" / "002.bin").write_bytes(b"\0" * 32)
+    bad = [c for c in validate_scene(scene_dir, waymo).checks if c.check_id == "lidar.invalid"]
+    assert bad and "56 byte" in bad[0].message

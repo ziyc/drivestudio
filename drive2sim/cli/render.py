@@ -137,7 +137,7 @@ def register(
         "--preset",
         choices=["chase"],
         default=None,
-        help="quỹ đạo dựng sẵn: chase = camera bay sau xe kiểu dashsplat (mặc định 1024x576)",
+        help="quỹ đạo dựng sẵn: chase = góc nhìn Reality View, camera bay sau xe kiểu Tesla Reality View (mặc định 1024x576)",
     )
     novel_p.add_argument(
         "--fixer", action="store_true", help="vá từng khung bằng Fixer, ghi thêm novel_fixer.mp4"
