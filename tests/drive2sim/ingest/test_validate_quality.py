@@ -151,7 +151,8 @@ def test_validate_lidar_size_follows_dataset_point_layout(tmp_path: Path) -> Non
     waymo = _as_dataset(manifest, "waymo")
     for frame in range(5):
         (scene_dir / "lidar" / f"{frame:03d}.bin").write_bytes(b"\0" * 56 * 3)
-    assert not [c for c in validate_scene(scene_dir, waymo).checks if c.check_id == "lidar.invalid"]
+    checks = validate_scene(scene_dir, waymo).checks
+    assert not [c for c in checks if c.check_id == "lidar.invalid"]
 
     # 32 byte chia hết cho 16 nhưng không chia hết cho 56: hỏng với Waymo
     (scene_dir / "lidar" / "002.bin").write_bytes(b"\0" * 32)
