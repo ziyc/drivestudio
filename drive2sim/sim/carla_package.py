@@ -36,6 +36,7 @@ from drive2sim.sim.carla_drivestudio import (
 )
 from drive2sim.sim.carla_scene import R_CAM_TO_FLU, Track
 from drive2sim.sim.package_scene import actor_id_for_track
+from drive2sim.sim.package_validation import validate_package
 from drive2sim.sim.renderer import SYNTHETIC_STEP_US, CameraSpec
 
 PREVIEW_FILE = "preview.json"
@@ -114,7 +115,7 @@ def package_parts(
             khác số khung.
     """
     package = Path(package)
-    preview = json.loads((package / PREVIEW_FILE).read_text(encoding="utf-8"))
+    preview = validate_package(package, require_cameras=True).model_dump()
     if not (package / CAMERAS_FILE).is_file():
         raise ValueError(f"gói {package} không có {CAMERAS_FILE}: không dựng được quỹ đạo camera")
     listed = json.loads((package / CAMERAS_FILE).read_text(encoding="utf-8"))["cameras"]

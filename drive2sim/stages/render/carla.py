@@ -72,7 +72,6 @@ CARLA_SETTLE_S = 5.0  # cổng mở rồi vẫn cần chút thời gian mới nh
 SERVER_START_S = 120.0
 RUN_SERVER_START_S = 600.0  # nạp checkpoint DriveStudio và dựng scene.usdz
 PACKAGE_STAGE = "export.preview"
-PACKAGE_MIN_VERSION = (0, 3)  # gói từ bản này có cách vẽ và mốc thời gian (CONTRACTS mục 7)
 USDZ_LINE = "USDZ "  # dòng thống kê cảnh ``sensorsim --build-usdz`` in ra
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
@@ -247,10 +246,10 @@ def require_run_renderer(run_dir: Path) -> None:
 def carla_package(run_dir: Path) -> Optional[Path]:
     """Tìm gói xem trước của run mà server sensorsim vẽ và dựng ``scene.usdz`` được.
 
-    Gói dùng được khi stage ``export.preview`` đã xong (có file ``done``), ``preview.json`` từ bản
-    0.3 (có cách vẽ, mốc thời gian) và mọi camera trong ``cameras.json`` có ``model`` (ống kính,
-    stage ghi từ bản 0.3.1). Gói cũ hơn thì trả ``None``: nơi gọi dùng đường ``--run`` hoặc báo
-    người dùng xuất lại gói. Chỉ đọc hai file JSON nhỏ, không nạp Gaussian.
+    Gói dùng được khi stage đã có ``done`` và vượt ``validate_package`` với camera có ống kính.
+    Schema theo quy tắc cùng major của tool; năng lực và file thật quyết định khả năng chạy,
+    không dựa vào tên approach hoặc số minor. Gói thiếu/hỏng hoặc mất chuyển động trả ``None``
+    để nơi gọi dùng đường ``--run`` hoặc báo xuất lại gói. Không nạp Gaussian hay gọi GPU.
 
     Args:
         run_dir: Thư mục run.
@@ -258,21 +257,17 @@ def carla_package(run_dir: Path) -> Optional[Path]:
     Returns:
         Thư mục gói, hoặc ``None`` nếu run chưa có gói dùng được.
     """
-    from drive2sim.core import identifiers
+    from drive2sim.sim.package_validation import validate_package
 
     package = run_dir / "d2s" / "stages" / PACKAGE_STAGE
     preview_path, cameras_path = package / "preview.json", package / "cameras.json"
     if not ((package / "done").is_file() and preview_path.is_file() and cameras_path.is_file()):
         return None
     try:
-        preview = json.loads(preview_path.read_text(encoding="utf-8"))
-        _, major, minor = identifiers.parse_schema_version(preview["schema_version"])
-        cameras = json.loads(cameras_path.read_text(encoding="utf-8"))["cameras"]
-    except (OSError, ValueError, KeyError, TypeError):
+        validate_package(package, require_cameras=True)
+    except (OSError, ValueError):
         return None
-    if (major, minor) < PACKAGE_MIN_VERSION or not cameras:
-        return None
-    return package if all(camera.get("model") for camera in cameras) else None
+    return package
 
 
 def package_server_args(
@@ -316,8 +311,17 @@ def server_source(
     try:
         require_run_renderer(run_dir)
     except RuntimeError as error:
+        from drive2sim.sim.package_validation import validate_package
+
+        package = run_dir / "d2s" / "stages" / PACKAGE_STAGE
+        reason = ""
+        if (package / "done").is_file():
+            try:
+                validate_package(package, require_cameras=True)
+            except ValueError as package_error:
+                reason = f"; gói không dùng được: {package_error}"
         raise RuntimeError(
-            f"{error}; hoặc xuất gói xem trước (d2s export preview {run_dir.name})"
+            f"{error}{reason}; hoặc xuất gói xem trước (d2s export preview {run_dir.name})"
         ) from None
     return run_server_args(run_dir, workdir, params, cameras), "drivestudio"
 

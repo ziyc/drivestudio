@@ -2,6 +2,7 @@
 
 import json
 import math
+import shutil
 import zipfile
 from pathlib import Path
 
@@ -70,6 +71,9 @@ def write_package(root: Path, lens: bool = True, timeline: bool = True) -> Path:
         "sh_degree": 0,
         "splat_format": "spz",
         "render_mode": "ut",
+        "near_plane": 0.1,
+        "far_plane": 1e10,
+        "antialiased": False,
         "timeline": "timeline.json" if timeline else None,
         "boxes": "boxes.json",
     }
@@ -128,5 +132,16 @@ def test_package_marks_cars_with_gaussians_controllable(tmp_path: Path) -> None:
     preview = json.loads((package / "preview.json").read_text())
     preview["rigid_actors"] = ["rigid_0000"]  # tên xe trong gói của track RigidNodes_0
     (package / "preview.json").write_text(json.dumps(preview))
+    (package / "actors").mkdir()
+    shutil.copyfile(package / "background.spz", package / "actors/rigid_0000.spz")
+    boxes = json.loads((package / "boxes.json").read_text())["boxes"]
+    (package / "actor_poses.json").write_text(
+        json.dumps(
+            {
+                "track_ids": ["rigid_0000"],
+                "T_object_world": [[pose] for pose in boxes[0]["T_object_world"]],
+            }
+        )
+    )
     flags = carla_package.package_parts(package, "s")["tracks"]["dummy_chunk_id"]["tracks_data"]
     assert flags["tracks_flags"] == [["CONTROLLABLE"]]

@@ -700,6 +700,27 @@ Nhược điểm và giới hạn:
 - StreetGS 3DGS (`runs/nuscenes_scene-0061/streetgs/20261116-043455-streetgs-ccec`, split `front3`, 800×450): khớp đường eval trên 3 khung test × 3 camera với PSNR 94,32–108,47 dB (lệch tối đa 1/255), khớp video novel cũ với PSNR inf dB (lệch 0); nạp 1,30 s, render trung bình 75,4 ms/khung, VRAM đỉnh 712,8 MiB; từ chối `opencv_fisheye`.
 - OmniRe 3DGUT (`runs/kitti360_drive0003_v3/omnire/20261121-030815-omnire-82bc`, split `every10_fisheye2`, 700×700, cảnh Kaggle không có `images/`): nạp 3,56 s, render được cả camera `image_02` gốc và camera ảo `opencv_fisheye` 640×640 `fov=150°` ở 155,2 ms/khung, VRAM đỉnh 672,9 MiB (`synthetic_timeline = False`, `dt0 = 100,00 ms`).
 
+### 2.21 Kiểm tra package ở biên reader
+
+**Vấn đề:** bộ chọn CARLA chỉ kiểm phiên bản và camera, trong khi reader dùng danh sách phiên
+bản riêng; package thiếu chuyển động vẫn được chọn.
+
+**Quyết định (04/12/2026):** `sim/package_validation.py::validate_package` dùng schema `Preview`
+và quy tắc cùng loại/major của tool, kiểm đặc tính reader hỗ trợ, tham chiếu file nằm trong gói,
+pose/nội tham số hữu hạn, số khung, track và timeline. Bộ chọn CARLA, bộ dựng USDZ và
+`PackageScene` cùng gọi nó; không kiểm theo tên method. `omitted` ngoài những thiếu sót trình bày
+đã định nghĩa (`fisheye`, `sky`, `per_camera_color`), hoặc actor chỉ có box, chặn đường package.
+Run L2 còn checkpoint được dùng đường `--run`; không tự làm mất chuyển động để tiếp tục render.
+File Gaussian và các mảng binary được kiểm sâu lúc reader nạp, không nạp GPU trong danh sách run.
+Đường chọn tự động yêu cầu thiết lập render được ghi tường minh; reader legacy với USDZ sẵn có
+giữ mặc định cũ. Timestamp thật của package phải khớp giá trị trong USDZ.
+
+**Ưu điểm:** cùng quyết định ở UI/stage/reader, không sửa thuật toán thời gian hoặc engine.
+
+**Chi phí và giới hạn:** đọc thêm JSON metadata khi chọn package, từ chối package mất chuyển
+động thay vì giả vờ đầy đủ. Không chứng minh độ khớp ảnh hoặc hỗ trợ thêm biểu diễn mới. Không
+nội suy thời gian, không đổi môi trường CARLA, SPZ hay thuật toán Fixer trong đợt này.
+
 ## 3. Cấu trúc repo đích
 
 ```
@@ -749,7 +770,7 @@ drivestudio_plus/                          branch drive2sim
 │   ├── approaches/                        omnire.yaml, streetgs.yaml, mcgs.yaml
 │   ├── kaggle/                            client.py, bundle.py, executor.py, packing.py (gói output), ingest.py (ingest trên Kaggle), names.py (tên notebook và dataset, CONTRACTS mục 10.1), setup.py, templates/run.ipynb, templates/ingest.ipynb
 │   ├── colab/                             client.py, executor.py, setup.py, accounts.py, account_helper.py, drive.py, templates/job.sh (mục 2.16)
-│   ├── sim/                   (khung)     renderer.py (L2), package_scene.py (cảnh từ gói xem trước), carla_package.py (scene.usdz từ gói), trajectory.py, chase.py, coverage.py, render_video.py, novel_fixer.py, actors.py (L3), server/ (L4; protos/ từ NuRec)
+│   ├── sim/                   (khung)     renderer.py (L2), package_scene.py (cảnh từ gói xem trước), package_validation.py (kiểm hợp đồng gói), carla_package.py (scene.usdz từ gói), trajectory.py, chase.py, coverage.py, render_video.py, novel_fixer.py, actors.py (L3), server/ (L4; protos/ từ NuRec)
 │   ├── studio/                            api/ (app.py, state.py, events.py, jobs.py, kaggle_watch.py, colab_watch.py, remote_watch.py, routes/<nhóm>.py); frontend/ (Vite + React: src/pages/, src/components/, src/viewer/ (Spark, renderedTrajectory.ts: đọc và phát quỹ đạo đã render), src/live.tsx, src/locales/, src/api/generated/, dist/ đã build); viz/ (khung)
 │   ├── external/              nurec/: Instant NuRec (môi trường, PLY; tools/ chạy bằng Python của NuRec); mcgs/: MCGS-SLAM (đường dẫn, căn quỹ đạo, view test, calib)
 │   ├── scripts/                           công cụ phát triển chạy một lần: make_demo.py, check_kitti360_projection.py (chiếu LiDAR KITTI-360 lên ảnh, tỉ số cạnh), setup_benchmark_week04.py (split, lệnh chạy, file định nghĩa benchmark tuần 04; docs/experiments/benchmark_week04.md)
@@ -758,6 +779,8 @@ drivestudio_plus/                          branch drive2sim
 ├── envs/                                  main.yml (conda: Python 3.10), install_main.sh (cài môi trường chính, dùng chung cho Kaggle), install_cuda.sh (CUDA 12.8 riêng khi nvcc của máy khác major), install_nurec.sh, install_mcgs.sh, install_sam2.sh, vast.sh (GPU thuê); bộ cài một lệnh: install.sh (Linux, macOS), install.ps1 (Windows), install.mjs (lệnh Node `npx github:thaianh20021/drive2sim`, khai trong package.json ở gốc) (mục 2.9, docs/install.md)
 └── tests/drive2sim/           (khung)     cùng cây thư mục với drive2sim/; fixtures/
 ```
+
+`sim/package_validation.py` là bộ kiểm hợp đồng package dùng chung, không cần NumPy/PyTorch.
 
 Chú thích: **(khung)** là thư mục đã tạo nhưng chưa có code: package Python chỉ có `__init__.py` rỗng, thư mục khác giữ bằng `.gitkeep`. **(chưa có)** là file chưa tạo. Tên file liệt kê trong các thư mục (khung) là tên dự kiến theo CONTRACTS mục 10, tạo khi viết code.
 
@@ -798,6 +821,7 @@ Chạy script bằng `python -m`, ví dụ `python -m drive2sim.recon.tools.trai
 | Metric đo thêm trong vòng render (numpy thuần, test được ở `.venv` nhẹ) | `drive2sim/recon/rendering/depth_metrics.py`, `drive2sim/recon/rendering/color_match.py` | `compute_depth_metrics`; `fit_color_affine`, `apply_color_affine`, `static_region_mask`, `export_gap` | `render` trong `recon/rendering/videos.py`; `recon/tools/eval_ply.py` (`export_gap`) |
 | Chạy trên GPU thuê (vast.ai) | `envs/vast.sh`, target `vast-*` trong `Makefile` | | Mục 2.18 |
 | Codebase ngoài chạy trong env riêng (MCGS-SLAM) | `drive2sim/external/<codebase>/` (đường dẫn, `align.py`, `calib.py`), `envs/install_<codebase>.sh`, `approaches/<codebase>.yaml`, stage `prep/mcgs.py`, `train/mcgs.py`, `eval/mcgs.py` | | Mục 2.19 |
+| Kiểm tra gói cảnh trước khi chọn nguồn hoặc nạp | `drive2sim/sim/package_validation.py` | `validate_package`: schema, năng lực, tham chiếu, camera, track và timeline | Bộ chọn CARLA, `carla_package.package_parts`, `PackageScene`; CONTRACTS mục 7 |
 | API cho Studio | `drive2sim/studio/api/routes/<nhóm>.py` | đường dẫn `/api/<nhóm số nhiều>/...`, verb, lỗi và sự kiện theo CONTRACTS mục 11 | `app.py` |
 | Màn hình Studio | `drive2sim/studio/frontend/src/pages/` | `PascalCase.tsx`; chuỗi giao diện trong `src/locales/vi.json`, `en.json` (CONTRACTS mục 10.6) | Router của frontend |
 | Gói output notebook Kaggle | `drive2sim/kaggle/packing.py` | `pack_output`, `unpack_output`, `pack_file_pattern` | Ô cuối notebook và `executor.pull_run`; CONTRACTS 9.2 |
@@ -1022,6 +1046,7 @@ KITTI-360 và PHENIKAA đã dùng chung `StandardPixelSource`; có ánh xạ tê
 
 | Việc | Trạng thái | Commit |
 |---|---|---|
+| Kiểm hợp đồng package dùng chung giữa bộ chọn nguồn và reader | Đã triển khai; kiểm chứng của đợt này được ghi trong báo cáo bàn giao, không suy ra nghiệm thu CARLA/Fixer đầu cuối | |
 | Auto-Intake đa định dạng (`ingest/readers/`, `probe.py`, `custom.py`, COLMAP/Nerfstudio/unstructured, kiểm tra nội dung/chất lượng `validate.py`, `engine/readiness.py`, Studio UI `IngestDrawer` & `ScenePage`) | Xong code, test `.venv` / GPU / Python 3.9, build Studio và docs; chưa chạy train GPU thật trên cảnh tự thu ngoài đời thực | |
 | Unified Data Layer cho cảnh chuẩn (`standard.yaml`, fallback số camera, `custom` cho DriveStudio/`prep.smpl`, `ideal_pinhole`/`ftheta` trong `StandardPixelSource`, ghi chú UI Studio, script mẫu `convert_custom_scene.py` và `docs/datasets/custom.md`) | Xong code, test CPU/GPU, build Studio và docs; nhánh `ftheta` của `StandardPixelSource` chưa train GPU thật; hoãn rolling shutter trên `StandardPixelSource` và `canonical_to_ncore` cho NuRec | |
 | Giảm RAM ảnh (`uint8`), đánh giá giữa chừng (`retain_images=False`) và giới hạn RAM `ffmpeg` | Test đối chiếu từng bit (CPU/CUDA), bộ nhớ và writer đạt; chạy lại Kaggle từ checkpoint PHENIKAA 15.000 bước | `f7415c0` |

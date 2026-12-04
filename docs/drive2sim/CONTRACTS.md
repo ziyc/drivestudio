@@ -782,6 +782,24 @@ runs/.../<run_id>/d2s/stages/export.preview/
   - `boxes`: `boxes.json` = `{"boxes": [{"track_id": "<tên node>_<chỉ số>", "node": "RigidNodes" | "SMPLNodes" | "DeformableNodes", "size": [dài, rộng, cao], "T_object_world": [F khung] 16 số theo hàng | null}]}`, box của mọi node vật có `instances_*` (cùng tensor mà đường `--run` đọc). Cùng `cameras.json` (có ống kính), `timeline.json` và `background.spz` (đo độ cao rig), file này đủ để dựng `scene.usdz` cho CARLA từ gói (`sim/carla_package.py`, `sensorsim --package --build-usdz`).
   - Gói 0.2 vẫn đọc được: thiếu trường thì lấy mặc định ở trên.
 
+### 7.1 Kiểm hợp đồng trước khi dùng gói trong mô phỏng
+
+`sim/package_validation.py::validate_package` được bộ chọn CARLA (và nhãn `drivable` của
+Studio), bộ dựng USDZ và reader `PackageScene` dùng chung. Schema phải đúng loại/major theo
+`VersionedFile`; không liệt kê cứng minor. Nội dung thực tế phải thuộc năng lực reader: SPZ,
+nền static/PVG, vật cứng, người skinning; pose/nội tham số hữu hạn và hợp lệ, camera có số khung
+khớp timeline/track, timestamp nguyên tăng ngặt, các file tham chiếu phải tồn tại trong gói.
+Reader ưu tiên `sky_raw` nên không yêu cầu JPEG trời khi đã có trời float. Binary/Gaussian được
+kiểm sâu lúc nạp. Thiếu chuyển động hoặc thành phần không biết trong `omitted`, hay
+`box_only_actors` không rỗng, chặn đường mô phỏng từ gói. Ba giá trị `fisheye`, `sky`,
+`per_camera_color` trong `omitted` là thiếu sót trình bày đã biết; hỗ trợ camera vẫn kiểm theo
+`model` và hệ số thực tế. Gói cũ thiếu ống kính không dùng để dựng USDZ; run L2 còn checkpoint
+có thể về đường `--run`. Không áp quy tắc mô phỏng này để cấm browser xem gói xấp xỉ.
+Đường chọn tự động/dựng USDZ yêu cầu `render_mode`, `antialiased`, `near_plane`, `far_plane`
+được ghi tường minh từ model; không đoán thiết lập chỉ dựa vào minor. Đường đọc legacy với USDZ
+có sẵn vẫn giữ mặc định cũ. Với gói có timeline thật, reader kiểm cả giá trị timestamp trùng
+USDZ, không chỉ số lượng khung.
+
 ## 8. Interface theo mức năng lực
 
 ```python

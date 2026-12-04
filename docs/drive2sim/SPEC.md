@@ -69,6 +69,10 @@ LiDAR và nhãn box trên đĩa. Nếu thiếu dữ liệu bắt buộc, CLI yê
 Studio khoá nút Nạp. Studio cho chỉ định calib để riêng và camera cần nhập; sửa đường dẫn calib
 phải kiểm tra lại trước khi nạp. Với KITTI-360, Studio cho chọn thêm khung đầu và số khung.
 
+Khi dùng gói cảnh cho mô phỏng, Studio, bộ chọn nguồn và reader phải kiểm cùng hợp đồng về
+thành phần và tính nhất quán của gói; không suy ra khả năng mô phỏng chỉ từ mức L1/L2 hoặc số
+phiên bản. Gói thiếu chuyển động không được âm thầm coi là đầy đủ. (ARCHITECTURE mục 2.21).
+
 ## 6. Dữ liệu
 
 Hiện trạng loader (26/11/2026): KITTI-360 và PHENIKAA cùng dùng loader đọc manifest và khung dữ liệu KITTI. Config run đã lưu với tên loader cũ tiếp tục được hỗ trợ. Các dataset DriveStudio khác vẫn có loader riêng; định dạng chung cho mọi nguồn còn là thiết kế đích (ARCHITECTURE mục 2.4).
