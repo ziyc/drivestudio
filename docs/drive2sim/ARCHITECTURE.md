@@ -730,6 +730,11 @@ chỉ OOM của Fixer; không thêm workflow engine hoặc đổi thuật toán 
 động thay vì giả vờ đầy đủ. Không chứng minh độ khớp ảnh hoặc hỗ trợ thêm biểu diễn mới. Không
 nội suy thời gian, không đổi môi trường CARLA, SPZ hay thuật toán Fixer trong đợt này.
 
+**Kiểm thử:** `.venv` nhẹ dùng `pytest.importorskip` ở test cần thư viện tùy chọn. Extra
+`test-numeric` và `make test-numeric NUMERIC_PYTHON=...` kiểm NumPy, imageio, ffmpeg, OpenCV trước
+khi chạy test số học/video CPU; thiếu phụ thuộc làm lệnh lỗi, không bỏ qua âm thầm. `make test-gpu`
+kiểm phụ thuộc số học/render rồi chạy cả suite trong môi trường GPU.
+
 ## 3. Cấu trúc repo đích
 
 ```
@@ -1055,7 +1060,7 @@ KITTI-360 và PHENIKAA đã dùng chung `StandardPixelSource`; có ánh xạ tê
 
 | Việc | Trạng thái | Commit |
 |---|---|---|
-| Kiểm package dùng chung; bảo toàn render khi hậu xử lý lỗi/hủy | Đã triển khai; kiểm chứng của đợt này được ghi trong báo cáo bàn giao, không suy ra nghiệm thu CARLA/Fixer đầu cuối | |
+| Kiểm package dùng chung; bảo toàn render khi hậu xử lý lỗi/hủy; test nhẹ và số học tách phụ thuộc | Đã triển khai; kiểm chứng của đợt này được ghi trong báo cáo bàn giao, không suy ra nghiệm thu CARLA/Fixer đầu cuối | |
 | Auto-Intake đa định dạng (`ingest/readers/`, `probe.py`, `custom.py`, COLMAP/Nerfstudio/unstructured, kiểm tra nội dung/chất lượng `validate.py`, `engine/readiness.py`, Studio UI `IngestDrawer` & `ScenePage`) | Xong code, test `.venv` / GPU / Python 3.9, build Studio và docs; chưa chạy train GPU thật trên cảnh tự thu ngoài đời thực | |
 | Unified Data Layer cho cảnh chuẩn (`standard.yaml`, fallback số camera, `custom` cho DriveStudio/`prep.smpl`, `ideal_pinhole`/`ftheta` trong `StandardPixelSource`, ghi chú UI Studio, script mẫu `convert_custom_scene.py` và `docs/datasets/custom.md`) | Xong code, test CPU/GPU, build Studio và docs; nhánh `ftheta` của `StandardPixelSource` chưa train GPU thật; hoãn rolling shutter trên `StandardPixelSource` và `canonical_to_ncore` cho NuRec | |
 | Giảm RAM ảnh (`uint8`), đánh giá giữa chừng (`retain_images=False`) và giới hạn RAM `ffmpeg` | Test đối chiếu từng bit (CPU/CUDA), bộ nhớ và writer đạt; chạy lại Kaggle từ checkpoint PHENIKAA 15.000 bước | `f7415c0` |

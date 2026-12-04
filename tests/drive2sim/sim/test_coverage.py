@@ -2,10 +2,11 @@
 
 import math
 
-import numpy as np
 import pytest
 
-from drive2sim.sim import coverage
+np = pytest.importorskip("numpy")
+
+from drive2sim.sim import coverage  # noqa: E402
 
 UP = np.array([0.0, 0.0, 1.0])
 
