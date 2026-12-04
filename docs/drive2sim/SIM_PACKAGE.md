@@ -1,7 +1,7 @@
 # Gói cảnh mô phỏng: đưa mọi method vào CARLA bằng một định dạng chung (đề xuất)
 
-Trạng thái (03/12/2026): **bước 1, 2a xong; 2b một phần; 2c đã có code, chưa chạy trên run PVG
-thật**. `PackageScene` + `sensorsim --package` đọc gói 0.2 và 0.3 (mục 6.1, 6.2); gói 0.3 hiện có
+Trạng thái (04/12/2026): **bước 1, 2a xong; 2b một phần; 2c đã đo trên run PVG thật (mục 6.3),
+chờ quyết định lưu trời float**. `PackageScene` + `sensorsim --package` đọc gói 0.2 và 0.3 (mục 6.1, 6.2); gói 0.3 hiện có
 `timeline.json`, `render_mode`/`near_plane`/`far_plane` và nền PVG (`temporal/`), đã vào
 `CONTRACTS.md` mục 7. Phần còn lại của 2b (`cameras` có ống kính, `ground.json`, dựng
 `scene.usdz` từ gói) và `bezier/`, `deform/` vẫn là bản nháp ở mục 4. Tài liệu này là bước 1 của việc "converter cho
@@ -205,9 +205,41 @@ Kiểm chứng bắt buộc trước khi coi một exporter là xong:
   video) thay cho `trainer.render.antialiased` nên `antialiased` luôn `false`. Mọi config hiện có
   đều `false` nên chưa sai ảnh; đã sửa cùng lúc.
 - PVG: test CPU cho exporter (tham số thời gian đúng thứ tự Gaussian sau khi lọc độ mờ) và cho
-  `pvg_background` (vị trí, độ mờ, ngưỡng 0,05 so với công thức của `pvg.py`). **Chưa chạy trên
-  run PVG thật**: máy lab chưa có run PVG nào còn checkpoint; cần train một run PVG rồi đo như mục
-  6.1 (ngưỡng 37 dB).
+  `pvg_background` (vị trí, độ mờ, ngưỡng 0,05 so với công thức của `pvg.py`).
+
+### 6.3 Đo PVG trên run thật (04/12/2026)
+
+Run PVG `f348` (KITTI-360 0002, chạy nhanh 3000 bước, 3DGUT, không CamPose, 1.838.031 Gaussian
+nền), đo như mục 6.1 (8 khung × 4 camera, server chạy với bản sao bỏ kiểm tra mức L2 vì PVG đang
+là L1; code không đổi):
+
+| | Pinhole | Mắt cá |
+|---|---|---|
+| Nền ở vị trí gốc (lỗi cũ, bỏ `temporal/`) | 20,0 dB | 19,6–19,7 dB |
+| Gói 0.3 | 31,8 dB | 29,7–30,6 dB |
+| Gói 0.3, chỉ pixel Gaussian đục (alpha ≥ 0,9) | 46,8–47,0 dB | 46,2–46,6 dB |
+| Gói 0.3, thay `sky_cube.jpg` bằng trời float gốc | 48,7–48,8 dB | 49,4–50,0 dB |
+| Run Street GS `d8df`, thay trời như trên (đối chứng) | 42,3–42,4 dB | 42,8–43,6 dB |
+
+- Công thức thời gian đúng: so với `PeriodicVibrationGaussians` của run ở khung 0, 17, 51, 119,
+  cùng tập Gaussian được giữ, vị trí lệch tối đa 0,12 mm (làm tròn float32), độ mờ lệch 1e-7.
+  Phần Gaussian của ảnh (màu, alpha trước khi ghép trời) khớp run 51,8 dB (pinhole), 44,8 dB (mắt
+  cá).
+- Toàn bộ phần lệch nằm ở **trời**: `EnvLight` trả giá trị không kẹp (`base` của run này từ −3,5
+  đến 4,2, run `d8df` từ −6,0 đến 6,2), và run ngắn để trời gần như nhiễu từng pixel (độ lệch
+  chuẩn trong vùng trời 0,3–0,5). Gói lưu trời đã kẹp `[0, 1]` trong JPEG 8 bit: so riêng phần trời
+  với run chỉ 10,8 dB; trời float gốc 45,7 dB. Đây cũng là phần lệch "quanh điểm tụ" của pinhole
+  ở mục 6.1. Tia camera đúng quy ước (lệch tâm ±0,5 pixel cho kết quả kém hơn).
+- Bậc SH: node vẽ bậc `min(step // sh_degree_interval, sh_degree)` (`get_gaussians` của mọi
+  node); PVG có `sh_degree_interval` 2000 nên run 3000 bước vẽ bậc 1. Exporter nay cắt SH về đúng
+  bậc đó (`_limit_sh_to_active_degree`, khoảng lấy như `update_gaussian_cfg`: `ctrl` của node đè
+  `trainer.gaussian_ctrl_general_cfg`). Ở run này PSNR không đổi (hệ số bậc cao chưa từng được học
+  nên bằng 0), nhưng tránh lệch màu cho run dừng giữa chừng có hệ số khác 0. `PackageScene` thêm
+  hệ số 0 cho phần có bậc thấp hơn (người SMPL bậc 1 cạnh nền bậc 3: trước đây `torch.cat` lỗi).
+  `export_ply` cũng ghi đủ bậc của tensor, chưa sửa.
+- Câu hỏi mở (đánh đổi, chờ quyết định): lưu thêm trời float16 không mất mát
+  (`npz`, sai số 0,002) cho server: thêm 12,8 MB (PVG) đến 31,7 MB (Street GS, gói 23 → 55 MB);
+  được PVG 30 → 49 dB, Street GS 37–39 → 42–44 dB. Trang Xem 3D vẫn dùng JPEG.
 
 ## 7. Kế hoạch
 
@@ -216,7 +248,7 @@ Kiểm chứng bắt buộc trước khi coi một exporter là xong:
 | 1 | Tài liệu này | Xong |
 | 2a | `PackageScene` + `--package` cho nền tĩnh, xe, người (gói 0.2 sẵn có của OmniRe, Street GS); đo khớp ảnh với `--run` | Xong (mục 6.1); người SMPL mới test CPU, chưa đo trên run OmniRe |
 | 2b | Gói 0.3: `timeline`, `cameras`, `ground`; dựng `scene.usdz` từ gói | `timeline`, cách vẽ: xong (mục 6.2); `cameras` có ống kính, `ground`, dựng usdz: còn lại |
-| 2c | PVG (`temporal/`) và sửa lỗi ghi nền ở vị trí gốc (mục 2, hạn chế 3) | Code và test CPU xong; chờ run PVG thật để đo |
+| 2c | PVG (`temporal/`) và sửa lỗi ghi nền ở vị trí gốc (mục 2, hạn chế 3) | Code xong, đo trên run thật (mục 6.3): nền đúng công thức; khớp ảnh 30–32 dB do trời JPEG, 49–50 dB với trời float (chờ quyết định lưu trời) |
 | 3 | NuRec, MCGS vào gói; BezierGS chính xác; DeformableGS (đo tốc độ trước) | 3–5 ngày |
 | 4 | Studio: trang Lái thử nhận run có gói của mọi approach; `get_dynamic_objects` | 1–2 ngày |
 

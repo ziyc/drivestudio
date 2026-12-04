@@ -58,6 +58,29 @@ class Splats:
     sh: "object"
 
 
+def pad_sh(splats: Splats, coefficients: int) -> Splats:
+    """Thêm hệ số SH bằng 0 cho đủ ``coefficients``; hệ số 0 nghĩa là vẽ đúng bậc thấp hơn.
+
+    Các phần của gói có thể khác bậc SH (người SMPL bậc 1, nền bậc 3, run ngắn chưa bật hết bậc),
+    mà server ghép mọi Gaussian vào một lần ``spherical_harmonics``.
+    """
+    import torch
+
+    missing = coefficients - splats.sh.shape[1]
+    if missing <= 0:
+        return splats
+    zeros = torch.zeros(
+        (splats.sh.shape[0], missing, 3), dtype=splats.sh.dtype, device=splats.sh.device
+    )
+    return Splats(
+        splats.means,
+        splats.quats,
+        splats.scales,
+        splats.opacities,
+        torch.cat([splats.sh, zeros], dim=1),
+    )
+
+
 def load_splats(path: Path, device: str) -> Splats:
     """Đọc một file ``.spz`` của gói thành ``Splats``."""
     import torch
@@ -318,7 +341,7 @@ class PackageScene:
             raise ValueError(f"gói {package} có schema {schema!r}, chỉ đọc {SUPPORTED_SCHEMAS}")
         if self.preview.get("splat_format", "ply") != "spz":
             raise ValueError("gói 0.1 (PLY) chưa hỗ trợ: xuất lại bằng d2s export preview")
-        self.sh_degree = int(self.preview["sh_degree"])
+        # bậc SH lấy từ file Gaussian (sau khi đưa mọi phần về cùng số hệ số), không từ preview
         self.antialiased = bool(self.preview.get("antialiased", False))
         # 3DGS (default), 3DGUT (ut), 3DGEER (geer) như lúc train; gói 0.2 chưa ghi: default
         self.render_mode = str(self.preview.get("render_mode", "default"))
@@ -376,6 +399,19 @@ class PackageScene:
             raw = np.fromfile(package / self.preview["color_affine"], dtype="<f4")
             self.color_affine = raw.reshape(-1, len(self.camera_order), 3, 4)
 
+        # Ghép mọi phần vào một lần spherical_harmonics: đưa về cùng số hệ số (bậc cao nhất),
+        # hệ số thêm bằng 0 nên phần bậc thấp vẫn vẽ đúng bậc của nó (người SMPL bậc 1).
+        coefficients = max(
+            [self.background.sh.shape[1]]
+            + [s.sh.shape[1] for s in self.actors.values()]
+            + [s.sh.shape[1] for s, _ in self.humans.values()]
+        )
+        self.background = pad_sh(self.background, coefficients)
+        self.actors = {name: pad_sh(s, coefficients) for name, s in self.actors.items()}
+        self.humans = {
+            name: (pad_sh(s, coefficients), skin) for name, (s, skin) in self.humans.items()
+        }
+        self.sh_degree = int(round(coefficients**0.5)) - 1
         frames = len(next(iter(self.actor_poses.values()), [])) or len(self.timeline_us)
         if self.preview.get("timeline"):
             stamps = json.loads((package / self.preview["timeline"]).read_text())

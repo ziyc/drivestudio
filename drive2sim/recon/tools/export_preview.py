@@ -291,6 +291,41 @@ def _load_config(ckpt: str) -> dict:
         return yaml.safe_load(file) or {}
 
 
+def _limit_sh_to_active_degree(models: dict, config: dict, step: Optional[int]) -> dict:
+    """Cắt SH của mọi node về đúng bậc model dùng khi vẽ ở bước của checkpoint.
+
+    Node DriveStudio vẽ màu bằng SH bậc ``min(step // ctrl.sh_degree_interval, sh_degree)``
+    (``vanilla.py``, ``pvg.py``, ``rigid.py``, ``smpl.py``...: ``get_gaussians``), không phải bậc
+    của tensor ``_features_rest``. Run ngắn có thể chưa bật hết bậc: PVG ``interval`` 2000, run
+    nhanh 3000 bước vẽ bậc 1; gói ghi bậc 3 thì màu lệch (đo ở run PVG ``f348``: 33–34 dB so với
+    run ngay cả khi không lượng tử). Cắt ở đây để mọi file của gói khớp ảnh của run.
+
+    Args:
+        models: ``checkpoint["models"]``; sửa tại chỗ ``_features_rest`` của các node có SH.
+        config: Nội dung ``config.yaml`` của run. ``sh_degree_interval`` của node lấy như
+            ``BasicTrainer.update_gaussian_cfg``: ``model.<node>.ctrl`` nếu có, không thì
+            ``trainer.gaussian_ctrl_general_cfg``.
+        step: Bước train lưu trong checkpoint; ``None`` thì không cắt.
+
+    Returns:
+        ``{node: bậc SH còn lại}`` của các node đã xét, để in ra log.
+    """
+    degrees: dict = {}
+    model_config = config.get("model") or {}
+    general = (config.get("trainer") or {}).get("gaussian_ctrl_general_cfg") or {}
+    for node, state in models.items():
+        rest = state.get("_features_rest") if isinstance(state, dict) else None
+        if rest is None or rest.ndim != 3:
+            continue
+        full = int(round((rest.shape[1] + 1) ** 0.5)) - 1
+        node_ctrl = (model_config.get(node) or {}).get("ctrl") or {}
+        interval = node_ctrl.get("sh_degree_interval", general.get("sh_degree_interval"))
+        degree = full if step is None or not interval else min(int(step) // int(interval), full)
+        state["_features_rest"] = rest[:, : (degree + 1) ** 2 - 1]
+        degrees[node] = degree
+    return degrees
+
+
 def _render_settings(config: dict) -> dict:
     """Lấy cách vẽ của model trong ``config.yaml``: chống răng cưa, kiểu rasterize, mặt cắt.
 
@@ -391,10 +426,13 @@ def main() -> None:
     args = parser.parse_args()
     os.makedirs(os.path.join(args.out, "actors"), exist_ok=True)
     # Checkpoint do chính stage train của tool ghi ra, không phải file của bên thứ ba.
-    models = torch.load(args.ckpt, map_location="cpu", weights_only=False)["models"]
+    checkpoint = torch.load(args.ckpt, map_location="cpu", weights_only=False)
+    models = checkpoint["models"]
     print("các node trong checkpoint:", list(models))
 
     config = _load_config(args.ckpt)
+    degrees = _limit_sh_to_active_degree(models, config, checkpoint.get("step"))
+    print("bậc SH model vẽ ở bước", checkpoint.get("step"), ":", degrees)
     up = up_axis_from_cameras(os.path.join(os.path.dirname(args.ckpt), CAMERAS_FILE))
     background = gaussians_from_state(models["Background"])
     background_keep = _visible(background, args.min_opacity)

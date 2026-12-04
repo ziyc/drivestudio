@@ -94,3 +94,29 @@ def test_preview_without_timestamps_has_no_timeline(
     preview = _run(ckpt, tmp_path / "out", tmp_path / "missing", monkeypatch)
     assert preview["timeline"] is None
     assert not (tmp_path / "out" / "timeline.json").exists()
+
+
+def test_sh_is_cut_to_degree_the_model_renders_at_checkpoint_step() -> None:
+    models = {
+        "Background": {"_features_rest": torch.zeros(5, 15, 3)},
+        "SMPLNodes": {"_features_rest": torch.zeros(2, 3, 3)},
+        "Sky": {"base": torch.zeros(6, 4, 4, 3)},
+    }
+    # khoảng chung ở trainer (như config PVG), node có ctrl riêng thì ghi đè
+    config = {
+        "trainer": {"gaussian_ctrl_general_cfg": {"sh_degree_interval": 2000}},
+        "model": {"SMPLNodes": {"ctrl": {"sh_degree_interval": 1000}}},
+    }
+    degrees = export_preview._limit_sh_to_active_degree(models, config, step=3000)
+    # PVG run nhanh: 3000 // 2000 = bậc 1; người đã đủ bậc 1 của tensor
+    assert degrees == {"Background": 1, "SMPLNodes": 1}
+    assert models["Background"]["_features_rest"].shape == (5, 3, 3)
+    assert models["SMPLNodes"]["_features_rest"].shape == (2, 3, 3)
+
+
+def test_sh_is_kept_when_step_or_interval_unknown() -> None:
+    models = {"Background": {"_features_rest": torch.zeros(5, 15, 3)}}
+    assert export_preview._limit_sh_to_active_degree(models, {}, step=3000) == {"Background": 3}
+    assert export_preview._limit_sh_to_active_degree(models, {"model": {}}, None) == {
+        "Background": 3
+    }

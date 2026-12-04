@@ -276,3 +276,24 @@ def test_package_scene_rejects_mismatched_pvg_or_timeline(tmp_path: Path) -> Non
     )
     with pytest.raises(ValueError, match="xuất lại gói"):
         PackageScene(usdz, package, device="cpu")
+
+
+def test_package_scene_pads_parts_with_lower_sh_degree(tmp_path: Path) -> None:
+    usdz, package = write_package(tmp_path)
+    # xe bậc 0 cạnh nền bậc 1 (như người SMPL bậc 1 cạnh nền bậc 3)
+    write_spz(
+        {
+            "means": np.array([[0.5, 0.0, 0.0]]),
+            "scales": np.full((1, 3), math.log(0.2)),
+            "quats": np.array([[1.0, 0.0, 0.0, 0.0]]),
+            "f_dc": np.ones((1, 3)),
+            "f_rest": np.zeros((1, 0)),
+            "opac": np.full((1, 1), 2.0),
+        },
+        str(package / "actors" / "rigid_0000.spz"),
+    )
+    scene = PackageScene(usdz, package, device="cpu")
+    assert scene.sh_degree == 1
+    g0 = scene.gaussians_at(0)
+    assert g0.sh.shape == (4, 4, 3)
+    assert torch.all(g0.sh[-1, 1:] == 0)  # hệ số thêm của xe bằng 0: vẫn vẽ bậc 0
