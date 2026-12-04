@@ -437,7 +437,7 @@ runs/<scene_id>/<approach_id>/<run_id>/
         │   └── done
         ├── eval.standard/               # summary.json, frames.jsonl, artifact.json, done
         ├── export.ply_world/            # scene.ply, scene.json, cameras.json, artifact.json, done
-        ├── render.novel/<render_id>/    # mỗi lần render quỹ đạo mới (L2): novel.mp4, trajectory.json, novel.json, log.txt, novel_fixer.mp4 (khi fixer: true; fixer_frames/ chỉ có lúc đang chạy); xoá lần render thì xoá cả log.txt; lần render lỗi/huỷ bị xoá thư mục thì chép log sang render.novel/failed-<render_id>.log
+        ├── render.novel/<render_id>/    # mỗi lần render quỹ đạo mới (L2): novel.mp4, trajectory.json, novel.json, log.txt, novel_fixer.mp4 (khi fixer: true; fixer_frames/ chỉ có lúc đang chạy); xoá lần render thì xoá cả log.txt; render chính lỗi/huỷ thì chép log sang render.novel/failed-<render_id>.log rồi xoá thư mục dở; hậu xử lý lỗi/huỷ sau khi render chính xong thì giữ thư mục và video nguồn
         └── eval.ply/                    # ply_gap.json, background/scene.ply, artifact.json, done
 ```
 
@@ -866,6 +866,7 @@ Stage `render.novel` ghi quỹ đạo đã render vào `render.novel/<render_id>
 
 - `coverage` (`NovelCoverage`): phần ảnh splat không phủ. `frames`; `image_hole_frac`, `image_hole_frac_p90` (tỉ lệ pixel alpha < 0,5 của cả ảnh, kể cả trời); với camera pinhole và khi biết độ cao mặt đường: `ground_hole_frac`, `ground_thin_frac` (alpha < 0,5 và < 0,9 trên pixel nhìn xuống mặt đường trong `ground_range_m` = 40 m) cùng phân vị 90; `assumed_road_height` (`true` nếu độ cao mặt đường là giả định camera cao 1,6 m). `null` khi renderer không trả `alpha`.
 - `fixer` (`NovelFixer`, khi `fixer: true`): `video` (`novel_fixer.mp4`), `mode` (`full` hoặc `holes`), `dtype` đã dùng (`bf16`, `fp16`, `fp32`), `timestep`, `frames`, `seconds_per_image`, `mean_delta_hole`, `mean_delta_covered` (thay đổi trung bình |Δ| thang 0–1 so với ảnh render, ở pixel trống và đã phủ).
+- `postprocess_error` (`string`, tuỳ chọn): lý do bước hậu xử lý lỗi/huỷ sau khi render gốc đã hoàn tất. Video gốc và metadata vẫn được liệt kê, xem và tải; stage giữ `failed`/`cancelled`, `d2s render novel` trả lỗi. Chạy tiếp cùng `render_id` và tham số tái sử dụng nguồn; thành công thì xoá trường lỗi. Lỗi trước khi render chính hoàn tất vẫn dọn thư mục dở.
 - Tham số `preset: "chase"` dựng pose chase camera từ quỹ đạo camera nguồn (ARCHITECTURE mục 2.20); không dùng cùng `trajectory_file` hay offset dời, xoay khác 0 (lỗi kiểm tham số). Mặc định `opencv_pinhole` 1024×576, `fov_deg` ngang tính từ FOV dọc 50°; `width`, `height`, `fov_deg` ghi đè được. `trajectory.json` của lần render ghi pose chase đã dựng, nên dùng lại được bằng `--trajectory`.
 
 ```json

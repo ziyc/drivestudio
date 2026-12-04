@@ -1387,6 +1387,7 @@
   "run.novel.video_fixer": "Fixer",
   "run.novel.retry": "Render again",
   "run.novel.last_failed": "Latest novel trajectory render failed: {message}",
+  "run.novel.postprocess_failed": "The original video is complete and available. Post-processing did not finish: {message}",
   "run.novel.last_cancelled": "Latest novel trajectory render was cancelled.",
   "compare.save.button": "Save as benchmark",
   "compare.save.help": "Write the runs in view as a group of benchmarks/<name>.yaml so the Benchmark page ranks them",

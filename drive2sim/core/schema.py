@@ -2211,6 +2211,8 @@ class NovelRender(StrictModel):
         coverage: Phần ảnh splat không phủ (``NovelCoverage``); ``None`` nếu renderer không trả
             độ phủ.
         fixer: Kết quả vòng Fixer (``NovelFixer``) khi chạy với ``fixer: true``.
+        postprocess_error: Lý do hậu xử lý lỗi hoặc bị huỷ sau khi video gốc đã hoàn thành;
+            ``None`` ở kết quả cũ hoặc sau khi chạy lại thành công.
     """
 
     render_id: str
@@ -2228,6 +2230,7 @@ class NovelRender(StrictModel):
     warnings: list[str] = []
     coverage: Optional[NovelCoverage] = None
     fixer: Optional[NovelFixer] = None
+    postprocess_error: Optional[str] = None
 
     @field_validator("render_id")
     @classmethod

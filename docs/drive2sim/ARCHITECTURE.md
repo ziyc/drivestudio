@@ -700,10 +700,11 @@ Nhược điểm và giới hạn:
 - StreetGS 3DGS (`runs/nuscenes_scene-0061/streetgs/20261116-043455-streetgs-ccec`, split `front3`, 800×450): khớp đường eval trên 3 khung test × 3 camera với PSNR 94,32–108,47 dB (lệch tối đa 1/255), khớp video novel cũ với PSNR inf dB (lệch 0); nạp 1,30 s, render trung bình 75,4 ms/khung, VRAM đỉnh 712,8 MiB; từ chối `opencv_fisheye`.
 - OmniRe 3DGUT (`runs/kitti360_drive0003_v3/omnire/20261121-030815-omnire-82bc`, split `every10_fisheye2`, 700×700, cảnh Kaggle không có `images/`): nạp 3,56 s, render được cả camera `image_02` gốc và camera ảo `opencv_fisheye` 640×640 `fov=150°` ở 155,2 ms/khung, VRAM đỉnh 672,9 MiB (`synthetic_timeline = False`, `dt0 = 100,00 ms`).
 
-### 2.21 Kiểm tra package ở biên reader
+### 2.21 Kiểm tra package ở biên reader và giữ kết quả chính khi hậu xử lý lỗi
 
 **Vấn đề:** bộ chọn CARLA chỉ kiểm phiên bản và camera, trong khi reader dùng danh sách phiên
-bản riêng; package thiếu chuyển động vẫn được chọn.
+bản riêng; package thiếu chuyển động vẫn được chọn. `render.novel` dùng cùng rollback cho render
+và Fixer nên lỗi bước sau xoá cả video gốc đã xong.
 
 **Quyết định (04/12/2026):** `sim/package_validation.py::validate_package` dùng schema `Preview`
 và quy tắc cùng loại/major của tool, kiểm đặc tính reader hỗ trợ, tham chiếu file nằm trong gói,
@@ -715,7 +716,15 @@ File Gaussian và các mảng binary được kiểm sâu lúc reader nạp, kh�
 Đường chọn tự động yêu cầu thiết lập render được ghi tường minh; reader legacy với USDZ sẵn có
 giữ mặc định cũ. Timestamp thật của package phải khớp giá trị trong USDZ.
 
-**Ưu điểm:** cùng quyết định ở UI/stage/reader, không sửa thuật toán thời gian hoặc engine.
+Với `render.novel`, video, quỹ đạo và metadata hoàn tất là ranh giới kết quả chính. Lỗi/hủy trước
+ranh giới vẫn dọn thư mục dở; sau ranh giới giữ video và ảnh trung gian, ghi `postprocess_error`
+vào `novel.json`, đồng thời stage vẫn `failed`/`cancelled`. Chạy tiếp cùng `render_id` và đúng
+tham số tái sử dụng kết quả chính; yêu cầu khác không được ghi đè kết quả đó. Hậu xử lý thành công
+xoá lỗi trong metadata. `d2s render novel` vẫn trả lỗi khi chưa hoàn thành tất cả đầu ra yêu cầu; Studio hiện
+video gốc và cảnh báo riêng trên kết quả.
+
+**Ưu điểm:** cùng quyết định ở UI/stage/reader; bảo toàn nguồn cho mọi lỗi bước dẫn xuất, không
+chỉ OOM của Fixer; không thêm workflow engine hoặc đổi thuật toán thời gian.
 
 **Chi phí và giới hạn:** đọc thêm JSON metadata khi chọn package, từ chối package mất chuyển
 động thay vì giả vờ đầy đủ. Không chứng minh độ khớp ảnh hoặc hỗ trợ thêm biểu diễn mới. Không
@@ -1046,7 +1055,7 @@ KITTI-360 và PHENIKAA đã dùng chung `StandardPixelSource`; có ánh xạ tê
 
 | Việc | Trạng thái | Commit |
 |---|---|---|
-| Kiểm hợp đồng package dùng chung giữa bộ chọn nguồn và reader | Đã triển khai; kiểm chứng của đợt này được ghi trong báo cáo bàn giao, không suy ra nghiệm thu CARLA/Fixer đầu cuối | |
+| Kiểm package dùng chung; bảo toàn render khi hậu xử lý lỗi/hủy | Đã triển khai; kiểm chứng của đợt này được ghi trong báo cáo bàn giao, không suy ra nghiệm thu CARLA/Fixer đầu cuối | |
 | Auto-Intake đa định dạng (`ingest/readers/`, `probe.py`, `custom.py`, COLMAP/Nerfstudio/unstructured, kiểm tra nội dung/chất lượng `validate.py`, `engine/readiness.py`, Studio UI `IngestDrawer` & `ScenePage`) | Xong code, test `.venv` / GPU / Python 3.9, build Studio và docs; chưa chạy train GPU thật trên cảnh tự thu ngoài đời thực | |
 | Unified Data Layer cho cảnh chuẩn (`standard.yaml`, fallback số camera, `custom` cho DriveStudio/`prep.smpl`, `ideal_pinhole`/`ftheta` trong `StandardPixelSource`, ghi chú UI Studio, script mẫu `convert_custom_scene.py` và `docs/datasets/custom.md`) | Xong code, test CPU/GPU, build Studio và docs; nhánh `ftheta` của `StandardPixelSource` chưa train GPU thật; hoãn rolling shutter trên `StandardPixelSource` và `canonical_to_ncore` cho NuRec | |
 | Giảm RAM ảnh (`uint8`), đánh giá giữa chừng (`retain_images=False`) và giới hạn RAM `ffmpeg` | Test đối chiếu từng bit (CPU/CUDA), bộ nhớ và writer đạt; chạy lại Kaggle từ checkpoint PHENIKAA 15.000 bước | `f7415c0` |

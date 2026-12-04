@@ -71,7 +71,9 @@ phải kiểm tra lại trước khi nạp. Với KITTI-360, Studio cho chọn t
 
 Khi dùng gói cảnh cho mô phỏng, Studio, bộ chọn nguồn và reader phải kiểm cùng hợp đồng về
 thành phần và tính nhất quán của gói; không suy ra khả năng mô phỏng chỉ từ mức L1/L2 hoặc số
-phiên bản. Gói thiếu chuyển động không được âm thầm coi là đầy đủ. (ARCHITECTURE mục 2.21).
+phiên bản. Gói thiếu chuyển động không được âm thầm coi là đầy đủ. Nếu hậu xử lý video lỗi hoặc
+bị huỷ sau khi video gốc hoàn thành, kết quả gốc phải còn xem/tải được; lỗi bước sau vẫn được
+báo và chạy tiếp cùng yêu cầu không phải render lại nguồn (ARCHITECTURE mục 2.21).
 
 ## 6. Dữ liệu
 

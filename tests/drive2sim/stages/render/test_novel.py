@@ -29,6 +29,7 @@ from drive2sim.engine.run import (
     plan_cache_keys,
     reset_stage,
 )
+from drive2sim.engine.stage import StageCancelledError
 from drive2sim.engine.workdir import Workdir
 from drive2sim.stages.render import novel as novel_mod
 from drive2sim.stages.render.novel import (
@@ -306,3 +307,67 @@ def test_fixer_without_install_is_a_params_error(
     monkeypatch.setenv("D2S_FIXER_HOME", str(tmp_path / "missing"))
     with pytest.raises(ValueError, match="install_fixer"):
         novel_mod.validate_novel_params(run_dir, record, workdir, NovelParams(fixer=True))
+
+
+@pytest.mark.parametrize("failure", [RuntimeError, StageCancelledError])
+@pytest.mark.parametrize("failure_phase", ["postprocess", "after_primary"])
+def test_postprocess_failure_preserves_primary_and_retry_does_not_render_again(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    failure: type[Exception],
+    failure_phase: str,
+) -> None:
+    workdir, run_dir = _make_trained_run(tmp_path)
+    render_id = "20261204-100000-abcd"
+    params = NovelParams(render_id=render_id, fixer=True)
+    render_dir = run_dir / D2S_DIR / "stages/render.novel" / render_id
+    renders = 0
+    should_fail = True
+
+    def run_process(command: list[str], log_path: Path, **kwargs: object) -> None:
+        nonlocal renders
+        log_path.write_text("process log\n")
+        if command == ["postprocess"]:
+            if should_fail:
+                raise failure("injected postprocess failure")
+            (render_dir / novel_mod.FIXER_VIDEO_FILE).write_bytes(b"derived-video")
+            return
+        renders += 1
+        _fake_write_render(render_dir, render_id, "")
+        meta = files.load(render_dir / META_FILE, NovelRender)
+        meta.params = params.model_dump(mode="json")
+        files.dump(meta, render_dir / META_FILE)
+        if should_fail and failure_phase == "after_primary":
+            raise failure("injected postprocess failure")
+
+    monkeypatch.setattr(novel_mod, "run_logged", run_process)
+    monkeypatch.setattr(novel_mod, "build_fixer_commands", lambda *args: [["postprocess"]])
+    reset_stage(run_dir, "render.novel", REGISTRY, params=params.model_dump())
+    first = execute_run(run_dir, workdir, REGISTRY)
+    stage = next(s for s in first.stages if s.stage_id == "render.novel")
+    assert stage.status == ("cancelled" if failure is StageCancelledError else "failed")
+    assert first.status == "succeeded"
+    assert (render_dir / VIDEO_FILE).read_bytes() == b"fake-mp4-bytes"
+    assert novel_mod.list_renders(run_dir)[0].postprocess_error == "injected postprocess failure"
+    assert any(
+        item["name"] == f"{render_id}/novel.mp4" for item in run_downloads(workdir, first, run_dir)
+    )
+
+    should_fail = False
+    reset_stage(run_dir, "render.novel", REGISTRY, params=params.model_dump())
+    retried = execute_run(run_dir, workdir, REGISTRY)
+    assert next(s for s in retried.stages if s.stage_id == "render.novel").status == "succeeded"
+    assert renders == 1
+    assert files.load(render_dir / META_FILE, NovelRender).postprocess_error is None
+    assert (render_dir / VIDEO_FILE).read_bytes() == b"fake-mp4-bytes"
+
+
+def test_completed_render_rejects_reusing_identity_for_different_request(tmp_path: Path) -> None:
+    render_id = "20261204-100000-abcd"
+    _fake_write_render(tmp_path, render_id, "")
+    meta = files.load(tmp_path / META_FILE, NovelRender)
+    meta.params = NovelParams(render_id=render_id).model_dump(mode="json")
+    files.dump(meta, tmp_path / META_FILE)
+    with pytest.raises(ValueError, match="tham số khác"):
+        novel_mod.completed_render(tmp_path, NovelParams(render_id=render_id, shift_right_m=2))
+    assert (tmp_path / VIDEO_FILE).read_bytes() == b"fake-mp4-bytes"
