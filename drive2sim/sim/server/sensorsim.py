@@ -5,7 +5,7 @@
     python -m drive2sim.sim.server.sensorsim --usdz scene.usdz --run RUN_DIR --workdir WORKDIR
         [--build-usdz] [--rig-height 1.65] [--no-objects] [...]
     python -m drive2sim.sim.server.sensorsim --usdz scene.usdz
-        --package RUN_DIR/d2s/stages/export.preview
+        --package RUN_DIR/d2s/stages/export.preview [--build-usdz --scene-id SCENE] [...]
 
 Thay cho container NRE (``nvcr.io/nvidia/nre/nre-ga``) mà ví dụ NuRec của CARLA 1.0 tự bật: CARLA
 giữ map, xe và đồng hồ; mỗi tick nó gửi pose camera (``sensor_pose``: camera → world, trục OpenCV)
@@ -22,7 +22,9 @@ và thông số ống kính, server render PLY Gaussian bằng gsplat rồi tr�
   phục vụ (``drive2sim.sim.carla_drivestudio``), khỏi nạp run hai lần.
 - ``--package`` (thay ``--ply``): gói xem trước ``export.preview`` của một run (nền, xe, người,
   trời, chỉnh màu), vẽ bằng gsplat mà không nạp DriveStudio (``drive2sim.sim.package_scene``,
-  ``docs/drive2sim/SIM_PACKAGE.md``); ``--usdz`` phải dựng sẵn từ cùng run.
+  ``docs/drive2sim/SIM_PACKAGE.md``); ``--build-usdz`` dựng ``scene.usdz`` từ chính gói
+  (``drive2sim.sim.carla_package``, gói 0.3 có ống kính), không thì ``--usdz`` phải dựng sẵn từ
+  cùng run.
 
 Làm: ``render_rgb``, ``batch_render_rgb`` (ảnh ``RGB_UINT8_PLANAR``, PNG hoặc JPEG),
 ``get_version``, ``get_available_scenes``, ``get_available_cameras``,
@@ -419,6 +421,28 @@ def load_run_scene(a: argparse.Namespace) -> object:
     return carla_drivestudio.RendererScene(a.usdz, renderer)
 
 
+def load_package_scene(a: argparse.Namespace) -> object:
+    """``PackageScene`` của ``a.package``; dựng ``a.usdz`` từ gói trước nếu có ``--build-usdz``."""
+    from drive2sim.sim.package_scene import PackageScene
+
+    if a.build_usdz:
+        from drive2sim.sim import carla_package
+
+        parents = a.package.resolve().parents  # <run>/d2s/stages/export.preview: tên run
+        stats = carla_package.write_package_usdz(
+            a.package,
+            a.usdz,
+            a.scene_id or (parents[2].name if len(parents) > 2 else a.package.name),
+            rig_height=a.rig_height,
+            objects=not a.no_objects,
+            cameras=[c for c in a.cameras.split(",") if c] or None,
+        )
+        print("USDZ " + json.dumps(stats, default=str), flush=True)
+    elif not a.usdz.is_file():
+        raise SystemExit(f"không thấy {a.usdz}: thêm --build-usdz")
+    return PackageScene(a.usdz, a.package, "cuda")
+
+
 def main(argv: list[str] | None = None) -> int:
     """Nạp cảnh rồi phục vụ gRPC tới khi ``shut_down`` hoặc Ctrl+C."""
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -431,7 +455,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     p.add_argument("--workdir", type=Path, help="thư mục làm việc của run (cần với --run)")
     p.add_argument(
-        "--build-usdz", action="store_true", help="với --run: dựng --usdz từ run trước khi phục vụ"
+        "--build-usdz",
+        action="store_true",
+        help="với --run, --package: dựng --usdz từ run hoặc gói trước khi phục vụ",
     )
     p.add_argument("--scene-id", default=None, help="sequence_id khi dựng usdz (mặc định tên run)")
     p.add_argument("--rig-height", type=float, default=None, help="m; mặc định đo từ Gaussian nền")
@@ -455,11 +481,7 @@ def main(argv: list[str] | None = None) -> int:
     if a.run is not None:
         scene = load_run_scene(a)
     elif a.package is not None:
-        from drive2sim.sim.package_scene import PackageScene
-
-        if not a.usdz.is_file():
-            raise SystemExit(f"không thấy {a.usdz}: dựng bằng --run --build-usdz của cùng run")
-        scene = PackageScene(a.usdz, a.package, "cuda")
+        scene = load_package_scene(a)
     else:
         scene = Scene(a.usdz, a.ply, "cuda")
     stop_event = threading.Event()

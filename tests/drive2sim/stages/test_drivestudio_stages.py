@@ -851,3 +851,25 @@ def test_build_command_sets_calib_perturb_only_when_asked(tmp_path: Path) -> Non
         build_command(outside, split, manifest, tmp_path, tmp_path)
     with pytest.raises(ValidationError):
         TrainDrivestudioParams(method="streetgs", calib_rot_deg=-1)
+
+
+def test_preview_lens_is_added_from_manifest_and_scene_intrinsics(tmp_path: Path) -> None:
+    cameras = {
+        "cameras": [
+            {"name": "CAM_FRONT", "K": [[1, 0, 0, 0, 1, 0, 0, 0, 1]]},
+            {"name": "CAM_FISH", "K": [[1, 0, 0, 0, 1, 0, 0, 0, 1]]},
+            {"name": "CAM_OTHER", "K": [[1, 0, 0, 0, 1, 0, 0, 0, 1]]},
+        ]
+    }
+    path = tmp_path / "cameras.json"
+    path.write_text(json.dumps(cameras))
+    (tmp_path / "scene" / "intrinsics").mkdir(parents=True)
+    # file intrinsics đánh số theo vị trí camera trong manifest: mắt cá là camera thứ 2
+    intrinsics = tmp_path / "scene" / "intrinsics" / "1.txt"
+    intrinsics.write_text("400 400 700 700 0.1 -0.2 0.03 -0.004")
+    export_preview.add_lens(path, Manifest.model_validate(MANIFEST), tmp_path / "scene")
+    front, fish, other = json.loads(path.read_text())["cameras"]
+    assert front["model"] == "opencv_pinhole" and "distortion" not in front
+    assert fish["model"] == "opencv_fisheye"
+    assert fish["distortion"] == {"k1": 0.1, "k2": -0.2, "k3": 0.03, "k4": -0.004}
+    assert "model" not in other  # không có trong manifest: giữ nguyên

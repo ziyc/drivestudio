@@ -10,6 +10,7 @@ export type RenderMode = "default" | "ut" | "geer";
 export type NearPlane = number;
 export type FarPlane = number;
 export type Timeline = string | null;
+export type Boxes = string | null;
 export type BackgroundMotion = "static" | "pvg";
 export type RigidActors = string[];
 export type Humans = string[];
@@ -46,6 +47,9 @@ export type Omitted = string[];
  *     rigid_actors: ``track_id`` của các xe có Gaussian riêng.
  *     humans: ``track_id`` của các người có Gaussian và skin trong gói.
  *     sky: Tên file cubemap trời trong gói, ``None`` nếu model không có trời.
+ *     boxes: Tên file box và pose box từng khung của xe, người, vật biến dạng (từ bản 0.3,
+ *         ``boxes.json``), để dựng ``scene.usdz`` cho CARLA từ gói; ``None`` nếu model không có
+ *         node vật hoặc gói cũ.
  *     sky_raw: Tên file cubemap trời float16 không kẹp (từ bản 0.3, ``sky_cube.npz``), cho
  *         server vẽ đúng như ``EnvLight``; ``None`` ở gói cũ hoặc model không có trời.
  *     color_affine: Tên file ma trận chỉnh màu của từng ảnh (camera, khung), ``None`` nếu model
@@ -64,6 +68,7 @@ export interface Preview {
   near_plane?: NearPlane;
   far_plane?: FarPlane;
   timeline?: Timeline;
+  boxes?: Boxes;
   background_motion?: BackgroundMotion;
   temporal?: Temporal;
   rigid_actors?: RigidActors;

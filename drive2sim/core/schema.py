@@ -1458,6 +1458,9 @@ class Preview(VersionedFile):
         rigid_actors: ``track_id`` của các xe có Gaussian riêng.
         humans: ``track_id`` của các người có Gaussian và skin trong gói.
         sky: Tên file cubemap trời trong gói, ``None`` nếu model không có trời.
+        boxes: Tên file box và pose box từng khung của xe, người, vật biến dạng (từ bản 0.3,
+            ``boxes.json``), để dựng ``scene.usdz`` cho CARLA từ gói; ``None`` nếu model không có
+            node vật hoặc gói cũ.
         sky_raw: Tên file cubemap trời float16 không kẹp (từ bản 0.3, ``sky_cube.npz``), cho
             server vẽ đúng như ``EnvLight``; ``None`` ở gói cũ hoặc model không có trời.
         color_affine: Tên file ma trận chỉnh màu của từng ảnh (camera, khung), ``None`` nếu model
@@ -1476,6 +1479,7 @@ class Preview(VersionedFile):
     near_plane: float = Field(default=0.1, gt=0)
     far_plane: float = Field(default=1e10, gt=0)
     timeline: Optional[str] = None
+    boxes: Optional[str] = None
     background_motion: Literal["static", "pvg"] = "static"
     temporal: dict[str, str] = {}
     rigid_actors: list[str] = []

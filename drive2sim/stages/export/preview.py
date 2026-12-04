@@ -18,6 +18,7 @@ trước đó, hoặc approach khác, thì thêm vào bằng ``d2s export previe
 Studio. Chưa chạy thật: cần checkpoint thật và PyTorch.
 """
 
+import json
 import sys
 from pathlib import Path
 from typing import ClassVar, Optional
@@ -25,7 +26,7 @@ from typing import ClassVar, Optional
 from pydantic import BaseModel, ConfigDict, Field
 
 from drive2sim.core import files
-from drive2sim.core.schema import Preview
+from drive2sim.core.schema import Manifest, Preview
 from drive2sim.engine.registry import register_stage
 from drive2sim.engine.stage import Stage, StageContext
 from drive2sim.engine.workdir import Workdir
@@ -33,6 +34,8 @@ from drive2sim.stages.commands import LOG_FILE, copy_cameras, run_logged
 from drive2sim.stages.train.drivestudio import FINAL_CHECKPOINT
 
 PREVIEW_FILE = "preview.json"
+CAMERAS_FILE = "cameras.json"
+FISHEYE_COEFFS = ("k1", "k2", "k3", "k4")
 
 
 class ExportPreviewParams(BaseModel):
@@ -82,11 +85,49 @@ def build_command(
     ] + (["--scene_dir", str(scene_dir)] if scene_dir is not None else [])
 
 
+def add_lens(cameras_path: Path, manifest: Manifest, scene_dir: Path) -> None:
+    """Ghi mô hình ống kính và hệ số méo của từng camera vào ``cameras.json`` của gói.
+
+    ``cameras.json`` do ``train.py`` ghi chỉ có ``K`` và pose; dựng ``scene.usdz`` cho CARLA từ gói
+    (``drive2sim/sim/carla_package.py``) cần thêm ống kính như ``CameraSpec`` của renderer:
+    ``model`` theo manifest; camera mắt cá thêm ``distortion`` = ``k1..k4`` từ
+    ``intrinsics/<chỉ số>.txt`` (8 số ``fx fy cx cy k1 k2 k3 k4``, chỉ số là vị trí camera trong
+    ``manifest.cameras``, như loader chuẩn). Hệ số không có đơn vị nên đúng cả khi ảnh train đã co;
+    ``K`` giữ nguyên của ``cameras.json`` (kích thước đã train). Camera không có trong manifest
+    giữ nguyên.
+
+    Args:
+        cameras_path: ``cameras.json`` đã chép vào thư mục gói; không có file thì bỏ qua.
+        manifest: Manifest của cảnh.
+        scene_dir: Thư mục ``data/<cảnh>/`` để đọc ``intrinsics/``.
+
+    Raises:
+        ValueError: Nếu file intrinsics của camera mắt cá không đủ 8 số.
+    """
+    if not cameras_path.is_file():
+        return
+    data = json.loads(cameras_path.read_text(encoding="utf-8"))
+    index = {camera.camera_id: (i, camera) for i, camera in enumerate(manifest.cameras)}
+    for camera in data.get("cameras", []):
+        found = index.get(camera.get("name"))
+        if found is None:
+            continue
+        position, spec = found
+        camera["model"] = spec.model
+        if spec.model == "opencv_fisheye":
+            path = scene_dir / "intrinsics" / f"{position}.txt"
+            values = [float(v) for v in path.read_text(encoding="utf-8").split()]
+            if len(values) != 8:
+                raise ValueError(f"{path}: cần 8 số fx fy cx cy k1 k2 k3 k4, có {len(values)}")
+            camera["distortion"] = dict(zip(FISHEYE_COEFFS, values[4:]))
+    cameras_path.write_text(json.dumps(data), encoding="utf-8")
+
+
 @register_stage("export.preview")
 class ExportPreviewStage(Stage):
     """Xuất checkpoint cuối của run ra gói xem trước cho Spark."""
 
-    version: ClassVar[str] = "0.3.0"
+    version: ClassVar[str] = "0.3.1"
     cacheable: ClassVar[bool] = False
     uses_lidar: ClassVar[bool] = False
     inputs: ClassVar[dict[str, str]] = {"model": "model"}
@@ -123,4 +164,5 @@ class ExportPreviewStage(Stage):
         if not (ctx.output_dir / background).is_file():
             raise RuntimeError(f"export_preview.py xong nhưng không có {background}")
         copy_cameras(inputs["model"], ctx.output_dir)
+        add_lens(ctx.output_dir / CAMERAS_FILE, ctx.scene.manifest, scene_dir)
         return {"preview": ctx.output_dir}

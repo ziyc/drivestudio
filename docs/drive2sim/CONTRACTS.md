@@ -728,6 +728,7 @@ runs/.../<run_id>/d2s/stages/export.preview/
 ├── sky_cube.npz                 # cùng cubemap ở float16, không kẹp (từ 0.3), nếu có
 ├── color_affine.bin             # ma trận chỉnh màu 3×4 của từng ảnh (khung, camera), nếu có
 ├── timeline.json                # mốc thời gian của từng khung (từ 0.3), nếu cảnh có mốc thật
+├── boxes.json                   # box và pose box từng khung của xe, người (từ 0.3), nếu có
 ├── temporal/background.npz      # tham số thời gian của nền PVG (từ 0.3), nếu có
 └── cameras.json                 # chép từ stage train, nếu có
 ```
@@ -738,7 +739,7 @@ runs/.../<run_id>/d2s/stages/export.preview/
 - `sky_cube.jpg`: `EnvLight.base` (6 mặt, thứ tự OpenGL +x, -x, +y, -y, +z, -z) xếp 3 cột × 2 hàng, mặt `i` ở cột `i % 3`, hàng `i // 3`; trong mỗi mặt hàng ảnh là toạ độ `t`, cột là `s` của bảng chọn mặt OpenGL, khớp `nvdiffrast.texture(boundary_mode="cube")` (đã so 100% điểm). Hướng tra là `EnvLight.to_opengl @ hướng nhìn world`. Viewer vẽ trời sau mọi splat, như OmniRe ghép `rgb + sky × (1 − opacity)`.
 
 - File `.ply` theo định dạng PLY của 3DGS gốc: `x, y, z`, `f_dc_*`, `f_rest_*`, `opacity`, `scale_*`, `rot_*`. Mọi PLY do tool xuất (`scene.ply`, `background.ply`, `actors/*.ply`) có dòng header `comment drive2sim up=<trục> frame=drivestudio_world units=m`, ví dụ `up=-y`. Trục lên tuỳ dataset vì hệ world của DriveStudio lấy theo camera trước ở khung đầu (nuScenes, KITTI, PandaSet: `-y`; Waymo: `+z`), nên được suy từ pose camera (`cameras.json` cạnh checkpoint): cộng hướng lên (`-y` của camera OpenCV) của mọi camera, mọi khung rồi lấy trục gần nhất; không có `cameras.json` thì bỏ phần `up=`. Trang Xem 3D đọc dòng này khi kéo thả file; PLY xuất trước 16/11/2026 ghi cứng `up=+z`, sai với nuScenes. PLY từ nơi khác không có dòng này thì trang đoán trục lên từ mặt đường (mục 2.13 của ARCHITECTURE).
-- `cameras.json`: `{"frame": "drivestudio_world", "convention": "opencv", "units": "metres", "cameras": [{"name", "width", "height", "c2w": [F khung][16 số theo hàng], "K": [F khung][9 số theo hàng]}]}`. `c2w` theo quy ước OpenCV (x phải, y xuống, z nhìn tới). Do `train.py` ghi ngay sau khi nạp dữ liệu; `export.ply_world` và `export.preview` chép sang thư mục của mình. Run train trước khi có file này thì không có; trang Xem 3D khi đó mở ở góc nhìn bao quát.
+- `cameras.json`: `{"frame": "drivestudio_world", "convention": "opencv", "units": "metres", "cameras": [{"name", "width", "height", "c2w": [F khung][16 số theo hàng], "K": [F khung][9 số theo hàng]}]}`. `c2w` theo quy ước OpenCV (x phải, y xuống, z nhìn tới). Do `train.py` ghi ngay sau khi nạp dữ liệu; `export.ply_world` và `export.preview` chép sang thư mục của mình. Run train trước khi có file này thì không có; trang Xem 3D khi đó mở ở góc nhìn bao quát. Từ gói 0.3, `export.preview` ghi thêm vào bản trong gói: `model` của từng camera (như manifest) và, với `opencv_fisheye`, `distortion` = `{"k1", "k2", "k3", "k4"}` từ `intrinsics/<chỉ số>.txt` của cảnh (chỉ số là vị trí camera trong `manifest.cameras`); hệ số không có đơn vị nên đúng cả khi ảnh train đã co.
 - `actor_poses.json`: `{"track_ids": [K tên], "T_object_world": [F khung][K xe]}`; mỗi phần tử là ma trận 4x4 viết thành 16 số theo hàng (đưa điểm từ hệ của xe sang `world`), hoặc `null` khi xe không có mặt ở khung đó. Khung đánh số theo thứ tự khung của DriveStudio (checkpoint không lưu mốc thời gian). Dùng JSON thay `.npz` để trình duyệt đọc thẳng, không cần numpy ở Studio; 200 khung × 30 xe khoảng 1 MB.
 - `track_id` của xe là `rigid_<chỉ số>`, của người và vật biến dạng là `smpl_<chỉ số>`, `deformable_<chỉ số>`, của vật động BezierGS là `bezier_<chỉ số>`, theo thứ tự instance trong checkpoint.
 - Vật động BezierGS (`BezierNodes`) không có pose box: mỗi Gaussian đi theo đường Bézier riêng. Gói ghi chúng như xe (`rigid_actors`, `actors/bezier_<k>.spz`, cột trong `actor_poses.json`): hệ vật là hệ world dịch về trọng tâm (theo opacity) của vật ở khung đầu vật hiện; pose mỗi khung là phép quay và dời khớp vị trí Gaussian thật ở khung đó (Kabsch có trọng số opacity, `drive2sim/recon/tools/bezier_export.py`), `null` ngoài khoảng xuất hiện. Phần chuyển động không cứng của từng Gaussian bị mất; `omitted` khi đó có `bezier_nonrigid_motion` và sai số RMS lớn nhất được in vào log của stage.
@@ -756,6 +757,7 @@ runs/.../<run_id>/d2s/stages/export.preview/
   "near_plane": 0.1,
   "far_plane": 10000000000.0,
   "timeline": "timeline.json",
+  "boxes": "boxes.json",
   "background_motion": "static",
   "temporal": {},
   "rigid_actors": ["rigid_0000", "rigid_0001"],
@@ -777,6 +779,7 @@ runs/.../<run_id>/d2s/stages/export.preview/
   - `timeline.json`: `{"timestamps_us": [F số]}`, mốc của từng khung run như `timeline_us` của renderer (mục 8: `timestamps.txt` của cảnh từ `data.start_timestep`). Cảnh chỉ có mốc giả 10 Hz thì không ghi, `timeline` là `null`.
   - `background_motion`: `static`, hoặc `pvg` khi nền là `PeriodicVibrationGaussians`. Khi đó `temporal.background` trỏ tới `temporal/background.npz`: `taus [N]`, `betas [N]` (đã `exp`), `velocity [N,3]` theo đúng thứ tự Gaussian trong `background.spz`, và số `cycle_length` (T), `time_interval`. Ở khung `i`: `t = i · time_interval` (trainer đặt `normalized_timestamps = linspace(0, 1, F)`), vị trí `μ + v·sin(2π(t−τ)/T)/(2π/T)`, độ mờ `o·m` với `m = exp(−(t−τ)²/(2β²))`, bỏ Gaussian có `m ≤ 0,05`. Trang Xem 3D chưa dùng các file này (vẽ nền ở vị trí gốc).
   - `sky_raw`: `sky_cube.npz` chứa mảng `atlas` float16 cùng bố cục 3 cột × 2 hàng với `sky_cube.jpg` nhưng **không kẹp** `[0, 1]`, đúng giá trị `EnvLight` trả (trainer chỉ kẹp sau khi ghép trời và chỉnh màu). Server dùng file này; trang Xem 3D vẫn dùng JPEG. Đo (SIM_PACKAGE mục 6.3): PVG `f348` 30–32 → 49–50 dB, Street GS `d8df` 37–39 → 42–44 dB so với ảnh của run; thêm 13–32 MB mỗi gói.
+  - `boxes`: `boxes.json` = `{"boxes": [{"track_id": "<tên node>_<chỉ số>", "node": "RigidNodes" | "SMPLNodes" | "DeformableNodes", "size": [dài, rộng, cao], "T_object_world": [F khung] 16 số theo hàng | null}]}`, box của mọi node vật có `instances_*` (cùng tensor mà đường `--run` đọc). Cùng `cameras.json` (có ống kính), `timeline.json` và `background.spz` (đo độ cao rig), file này đủ để dựng `scene.usdz` cho CARLA từ gói (`sim/carla_package.py`, `sensorsim --package --build-usdz`).
   - Gói 0.2 vẫn đọc được: thiếu trường thì lấy mặc định ở trên.
 
 ## 8. Interface theo mức năng lực

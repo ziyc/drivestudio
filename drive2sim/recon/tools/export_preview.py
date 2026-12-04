@@ -19,6 +19,9 @@ và phần động, để trình duyệt tự đặt phần động theo khung (
 - ``color_affine.bin``: ma trận chỉnh màu 3×4 của từng ảnh (camera, khung) (``AffineTransform``);
 - ``timeline.json``: mốc thời gian (micro giây) của từng khung, đọc từ ``timestamps.txt`` của cảnh
   (``--scene_dir``); cảnh chỉ có mốc giả 10 Hz thì không ghi;
+- ``boxes.json``: box của mọi vật có pose theo khung (xe ``RigidNodes``, người ``SMPLNodes``,
+  vật biến dạng ``DeformableNodes``): kích thước và pose box từng khung, để dựng ``scene.usdz``
+  cho CARLA từ gói (``drive2sim/sim/carla_package.py``) như ``run_tracks`` của đường ``--run``;
 - ``temporal/background.npz``: tham số thời gian của nền PVG (``PeriodicVibrationGaussians``),
   theo đúng thứ tự Gaussian trong ``background.spz``, để server sensorsim tính lại nền ở từng khung;
 - ``preview.json``: gói có gì và thiếu gì, cùng cách vẽ của model (``render_mode``,
@@ -61,6 +64,9 @@ SCHEMA_VERSION = "d2s-preview/0.3"
 SKY_FILE = "sky_cube.jpg"
 SKY_RAW_FILE = "sky_cube.npz"
 TIMELINE_FILE = "timeline.json"
+BOXES_FILE = "boxes.json"
+# Node vật có box và pose theo khung (instances_*), như NODE_LABELS của sim/carla_drivestudio.py
+BOX_NODES = ("RigidNodes", "SMPLNodes", "DeformableNodes")
 TEMPORAL_BACKGROUND_FILE = "temporal/background.npz"
 # Giá trị mặc định của ``render`` trong config DriveStudio (mọi config trong drive2sim/configs).
 DEFAULT_RENDER_MODE = "default"
@@ -303,6 +309,56 @@ def _load_config(ckpt: str) -> dict:
         return yaml.safe_load(file) or {}
 
 
+def _export_boxes(models: dict, config: dict, out: str) -> Optional[str]:
+    """Ghi ``boxes.json``: box và pose box từng khung của mọi vật có ``instances_*``.
+
+    Lấy đúng các tensor mà ``run_tracks`` của ``sim/carla_drivestudio.py`` đọc từ model đã nạp
+    (``instances_trans``, ``instances_quats`` wxyz, ``instances_fv``, ``instances_size``), nên
+    ``scene.usdz`` dựng từ gói có cùng xe, người như dựng từ run. Loại node lấy từ ``type`` trong
+    ``config.yaml`` (thiếu thì tên node), vì nhãn CARLA tuỳ loại node.
+
+    Args:
+        models: ``checkpoint["models"]``.
+        config: Nội dung ``config.yaml`` của run.
+        out: Thư mục gói.
+
+    Returns:
+        ``BOXES_FILE`` nếu có ít nhất một node vật, ``None`` nếu không.
+    """
+    boxes = []
+    model_config = config.get("model") or {}
+    for name, state in models.items():
+        node = str((model_config.get(name) or {}).get("type", name)).rsplit(".", 1)[-1]
+        needed = ("instances_trans", "instances_quats", "instances_fv", "instances_size")
+        if node not in BOX_NODES or not all(key in state for key in needed):
+            continue
+        quats = torch.nn.functional.normalize(state["instances_quats"].float(), dim=-1)
+        trans = state["instances_trans"].float()
+        present = state["instances_fv"].bool()
+        sizes = state["instances_size"].float()
+        matrices = torch.eye(4).repeat(*present.shape, 1, 1)
+        matrices[..., :3, :3] = quat_to_mat(quats)
+        matrices[..., :3, 3] = trans
+        for k in range(present.shape[1]):
+            frames = [
+                matrices[f, k].reshape(-1).tolist() if present[f, k] else None
+                for f in range(present.shape[0])
+            ]
+            boxes.append(
+                {
+                    "track_id": f"{name}_{k}",  # như run_tracks: <tên node>_<chỉ số>
+                    "node": node,
+                    "size": [float(v) for v in sizes[k]],
+                    "T_object_world": frames,
+                }
+            )
+    if not boxes:
+        return None
+    with open(os.path.join(out, BOXES_FILE), "w") as file:
+        json.dump({"boxes": boxes}, file)
+    return BOXES_FILE
+
+
 def _limit_sh_to_active_degree(models: dict, config: dict, step: Optional[int]) -> dict:
     """Cắt SH của mọi node về đúng bậc model dùng khi vẽ ở bước của checkpoint.
 
@@ -499,6 +555,7 @@ def main() -> None:
     if "embedding.weight" in models.get("Affine", {}) and cams:
         affine = _export_color_affine(models["Affine"], args.out, num_frames, len(cams))
     timeline = _export_timeline(config, args.scene_dir, num_frames, args.out)
+    boxes = _export_boxes(models, config, args.out)
 
     box_only: list[str] = []
     omitted = ["fisheye"] + ([] if sky else ["sky"]) + ([] if affine else ["per_camera_color"])
@@ -521,6 +578,7 @@ def main() -> None:
         "up_axis": up,
         **_render_settings(config),
         "timeline": timeline,
+        "boxes": boxes,
         "background_motion": background_motion,
         "temporal": temporal,
         "rigid_actors": rigid_actors,

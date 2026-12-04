@@ -73,14 +73,34 @@ def estimate_rig_height(
 ) -> Optional[float]:
     """Độ cao gốc rig so với mặt đường, đo bằng Gaussian nền trước xe; ``None`` nếu không đo được.
 
-    Ở ``samples`` khung, lấy tâm Gaussian của node ``Background`` rơi vào hộp ``GROUND_BOX`` trước
-    rig, dưới gốc rig; mặt đường là lớp dày nhất (mode của histogram độ cao, bin
-    ``GROUND_BIN_M``). Trả trung vị qua các khung, nếu nằm trong ``RIG_HEIGHT_RANGE``.
+    Lấy tâm Gaussian của node ``Background`` rồi đo bằng ``rig_height_from_points``.
     """
     background = getattr(renderer.trainer, "models", {}).get("Background")
     if background is None or getattr(background, "_means", None) is None:
         return None
     points = background._means.detach().cpu().numpy().astype(np.float64)
+    return rig_height_from_points(points, rig_world, samples)
+
+
+def rig_height_from_points(
+    points: np.ndarray, rig_world: np.ndarray, samples: int = 20
+) -> Optional[float]:
+    """Độ cao gốc rig so với mặt đường, đo từ tâm Gaussian nền; ``None`` nếu không đo được.
+
+    Ở ``samples`` khung, lấy các điểm rơi vào hộp ``GROUND_BOX`` trước rig, dưới gốc rig; mặt đường
+    là lớp dày nhất (mode của histogram độ cao, bin ``GROUND_BIN_M``). Trả trung vị qua các khung,
+    nếu nằm trong ``RIG_HEIGHT_RANGE``. Dùng chung cho run đã nạp (``estimate_rig_height``) và gói
+    xem trước (``carla_package.py``, tâm Gaussian trong ``background.spz``).
+
+    Args:
+        points: Tâm Gaussian nền ``[N, 3]``, hệ world của run.
+        rig_world: Pose rig → world từng khung ``[F, 4, 4]`` (trục FLU).
+        samples: Số khung lấy mẫu, rải đều.
+
+    Returns:
+        Độ cao (m) hoặc ``None``.
+    """
+    points = np.asarray(points, dtype=np.float64)
     if len(points) > 2_000_000:
         points = points[:: len(points) // 2_000_000 + 1]
     homogeneous = np.c_[points, np.ones(len(points))].T
@@ -148,25 +168,14 @@ def scene_parts(
         rig_height, source = estimate_rig_height(renderer, rig_world), "gaussians"
         if rig_height is None:
             rig_height, source = DEFAULT_RIG_HEIGHT, "default"
-    entries, skipped = {}, {}
-    for camera_id in cameras or renderer.camera_ids:
-        spec = renderer.camera(camera_id)
-        if renderer.render_mode == "default" and spec.model != "opencv_pinhole":
-            skipped[camera_id] = "renderer 3DGS chỉ vẽ được pinhole"
-            continue
-        try:
-            model, k, radial = lens_of(spec)
-        except ValueError as error:
-            skipped[camera_id] = str(error)
-            continue
-        camera_model, exact = carla_scene.camera_entry(
-            camera_id, model, k, radial, (spec.width, spec.height)
-        )
-        c2w = camera_to_worlds(renderer, camera_id)
-        t_cam_rig = np.linalg.inv(rig_world[0]) @ c2w[0]  # rig gắn cứng: lấy ở khung đầu
-        entries[camera_id] = (camera_model, exact, t_cam_rig)
-    if not entries:
-        raise ValueError("run không có camera nào đưa được vào CARLA: " + json.dumps(skipped))
+    entries, skipped = camera_entries(
+        {
+            camera_id: (renderer.camera(camera_id), camera_to_worlds(renderer, camera_id)[0])
+            for camera_id in cameras or renderer.camera_ids
+        },
+        renderer.render_mode,
+        rig_world[0],
+    )
     stamps = [int(t) for t in renderer.timeline_us]
     tracks, counts = None, {}
     if objects:
@@ -184,6 +193,54 @@ def scene_parts(
         "track_counts": counts,
         "skipped": skipped,
     }
+
+
+def camera_entries(
+    cameras: dict[str, tuple[CameraSpec, np.ndarray]], render_mode: str, rig_to_world: np.ndarray
+) -> tuple[dict, dict[str, str]]:
+    """Mục camera của ``scene.usdz``: ống kính cho CARLA và vị trí camera trên rig.
+
+    Camera không phải pinhole bị bỏ khi model vẽ bằng 3DGS (``render_mode`` ``default``); camera
+    F-theta bị bỏ (``lens_of``). Rig gắn cứng nên vị trí camera trên rig lấy ở khung đầu.
+
+    Args:
+        cameras: ``{camera_id: (CameraSpec, pose camera → world ở khung đầu)}``.
+        render_mode: ``render_mode`` của model (``default``, ``ut``, ``geer``).
+        rig_to_world: Pose rig → world ở khung đầu.
+
+    Returns:
+        ``(entries, skipped)``: ``{camera_id: (camera_model, exact, T_cam_rig)}`` cho
+        ``carla_scene.write_usdz`` và lý do bỏ từng camera.
+
+    Raises:
+        ValueError: Nếu không camera nào đưa được vào CARLA.
+    """
+    entries, skipped = {}, {}
+    for camera_id, (spec, camera_to_world) in cameras.items():
+        if render_mode == "default" and spec.model != "opencv_pinhole":
+            skipped[camera_id] = "renderer 3DGS chỉ vẽ được pinhole"
+            continue
+        try:
+            model, k, radial = lens_of(spec)
+        except ValueError as error:
+            skipped[camera_id] = str(error)
+            continue
+        camera_model, exact = carla_scene.camera_entry(
+            camera_id, model, k, radial, (spec.width, spec.height)
+        )
+        entries[camera_id] = (
+            camera_model,
+            exact,
+            np.linalg.inv(rig_to_world) @ camera_to_world,
+        )
+    if not entries:
+        raise ValueError("không có camera nào đưa được vào CARLA: " + json.dumps(skipped))
+    return entries, skipped
+
+
+def track_label(node: str, size: list[float]) -> str:
+    """Nhãn CARLA của một vật theo loại node: người, vật biến dạng, hay xe theo chiều dài box."""
+    return NODE_LABELS.get(node) or vehicle_label(float(size[0]))
 
 
 def run_tracks(renderer: "DriveStudioRenderer", stamps: list[int]) -> list[Track]:
@@ -209,7 +266,7 @@ def run_tracks(renderer: "DriveStudioRenderer", stamps: list[int]) -> list[Track
             frames = np.flatnonzero(visible[:frames_total, i])
             if len(frames) == 0:
                 continue
-            label = NODE_LABELS[kind] or vehicle_label(float(sizes[i][0]))
+            label = track_label(kind, sizes[i])
             poses = []
             for f in frames:
                 m = np.eye(4)

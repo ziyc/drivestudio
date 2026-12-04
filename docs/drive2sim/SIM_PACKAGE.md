@@ -1,9 +1,10 @@
 # Gói cảnh mô phỏng: đưa mọi method vào CARLA bằng một định dạng chung (đề xuất)
 
-Trạng thái (04/12/2026): **bước 1, 2a xong; 2b một phần; 2c xong, đo trên run PVG thật (mục 6.3)**. `PackageScene` + `sensorsim --package` đọc gói 0.2 và 0.3 (mục 6.1, 6.2); gói 0.3 hiện có
-`timeline.json`, `render_mode`/`near_plane`/`far_plane` và nền PVG (`temporal/`), đã vào
-`CONTRACTS.md` mục 7. Phần còn lại của 2b (`cameras` có ống kính, `ground.json`, dựng
-`scene.usdz` từ gói) và `bezier/`, `deform/` vẫn là bản nháp ở mục 4. Tài liệu này là bước 1 của việc "converter cho
+Trạng thái (04/12/2026): **bước 1, 2a, 2b, 2c xong** (mục 6.1–6.4). `PackageScene` +
+`sensorsim --package [--build-usdz]` đọc gói 0.2 và 0.3 và dựng `scene.usdz` từ chính gói; gói 0.3
+có `timeline.json`, cách vẽ (`render_mode`/`near_plane`/`far_plane`), nền PVG (`temporal/`), trời
+float (`sky_cube.npz`), ống kính trong `cameras.json` và `boxes.json`, đã vào `CONTRACTS.md` mục 7.
+`bezier/`, `deform/` vẫn là bản nháp ở mục 4. Tài liệu này là bước 1 của việc "converter cho
 các method để đưa vào CARLA": phân tích hiện trạng, chọn phương án, đặc tả định dạng và đánh giá
 từng method. Khi implement, phần định dạng chuyển vào `CONTRACTS.md` mục 7 (kèm schema trong
 `drive2sim/core/schema.py`) và quyết định thành `ARCHITECTURE.md` mục 2.21, trong cùng commit với
@@ -112,8 +113,15 @@ export.preview/
   mục 8.1), server tự dùng `khung × 100000`.
 - `cameras.json`: mỗi camera thêm `model` (`opencv_pinhole` | `opencv_fisheye` | `ftheta`) và
   `distortion` theo đúng `intrinsics` của manifest (CONTRACTS mục 2.2).
-- `ground.json`: `{"rig_height_m", "samples": [[khung, độ cao mặt đường dưới rig]]}` đo bằng
-  `estimate_rig_height`; hiện đo một lần lúc dựng `scene.usdz`.
+- `ground.json`: **bỏ** (quyết định 04/12/2026 khi làm bước 2b). Độ cao rig đo lúc dựng
+  `scene.usdz` từ tâm Gaussian trong `background.spz` bằng đúng hàm của đường `--run`
+  (`rig_height_from_points`), nên file thêm chỉ lặp lại một số đã tính được từ gói. Ưu: không
+  thêm file, không thể lệch với nền. Nhược: dựng usdz phải đọc `background.spz` (dưới 1 s ở run
+  `d8df`). Cần độ cao theo từng đoạn đường (bản đồ dốc) thì tính cũng từ nền như vậy.
+- `boxes.json` (thêm khi làm bước 2b): `{"boxes": [{"track_id", "node", "size": [dài, rộng, cao],
+  "T_object_world": [F khung] 16 số | null}]}` của mọi node có `instances_*` (`RigidNodes`,
+  `SMPLNodes`, `DeformableNodes`), đúng tensor mà `run_tracks` đọc, để usdz dựng từ gói có cùng xe,
+  người với usdz dựng từ run.
 - `temporal/background.npz` (PVG): mảng theo đúng thứ tự Gaussian trong `background.spz`:
   `taus [N]`, `betas [N]` (đã `exp`), `velocity [N,3]`, và vô hướng `cycle_length`,
   `time_scale`, cùng bảng `normalized_timestamps [F]` của model. Server tính lại như
@@ -153,8 +161,9 @@ trước khi chọn.
   nhất (như `Renderer`, CONTRACTS mục 8), dựng tập Gaussian ở thời điểm đó (nền tĩnh hoặc theo
   `background_motion`, xe nhân pose, người uốn xương, vật Bézier), một lần `gsplat.rasterization`,
   ghép trời từ `sky_cube.jpg` theo `rgb + sky × (1 − alpha)`, áp `color_affine` nếu có.
-- `scene.usdz` dựng từ gói (`cameras.json`, `timeline.json`, `ground.json`), dùng lại
-  `carla_scene.py`; không cần nạp dataset như `--build-usdz` của `--run`.
+- `scene.usdz` dựng từ gói (`cameras.json`, `timeline.json`, `background.spz`, `boxes.json`;
+  `sim/carla_package.py`), dùng lại `carla_scene.py` và phần chung với đường `--run`
+  (`camera_entries`, `rig_height_from_points`, `track_label`); không cần nạp dataset.
 - `get_dynamic_objects`: trả xe, người của gói theo `actor_poses.json`, `human_poses.json` (hiện
   trả rỗng). Đây là bước đầu cho đồng bộ vật thể giữa ảnh và vật lý CARLA (slide 33, đề xuất 03).
 
@@ -242,13 +251,28 @@ là L1; code không đổi):
   Street GS `d8df` 42,3–43,6 dB (gói 54 MB, trước 23 MB); thời gian mỗi ảnh không đổi
   (3,8–7,3 ms). Cả hai vượt ngưỡng 37 dB.
 
+### 6.4 Kết quả bước 2b (04/12/2026)
+
+- Stage `export.preview` (0.3.1) ghi `model` và `distortion` (k1..k4 mắt cá, từ
+  `intrinsics/<chỉ số>.txt` của cảnh) vào `cameras.json` của gói; exporter ghi `boxes.json`.
+  `sensorsim --package <gói> --build-usdz` dựng `scene.usdz` từ gói (`sim/carla_package.py`).
+- So usdz dựng từ gói với usdz dựng từ run (`--run --build-usdz`), cùng code, run `d8df` và PVG
+  `f348`: cùng 4 camera, 120 mốc (trùng hoàn toàn), cùng độ cao rig (1,0 m và 0,95 m, đo từ
+  Gaussian nền), cùng 2 xe (`d8df`) và 0 vật (PVG); `K` lệch tối đa 3·10⁻⁵ px (`cameras.json` làm
+  tròn 4 chữ số), hệ số méo 10⁻⁹, vị trí camera trên rig và quỹ đạo rig 10⁻⁶ m, `map.xodr`
+  0,1 mm, track 10⁻⁸.
+- Chạy thật qua gRPC: server dựng usdz từ gói `d8df` lúc khởi động rồi trả ảnh PNG 704×188 cho
+  `render_rgb` (lần đầu 722 ms, khởi động CUDA).
+- Gói xuất trước bước này (thiếu `model` trong `cameras.json`) báo lỗi "xuất lại gói" khi
+  `--build-usdz`; vẫn phục vụ được với `--usdz` dựng sẵn.
+
 ## 7. Kế hoạch
 
 | Bước | Nội dung | Ước tính |
 |---|---|---|
 | 1 | Tài liệu này | Xong |
 | 2a | `PackageScene` + `--package` cho nền tĩnh, xe, người (gói 0.2 sẵn có của OmniRe, Street GS); đo khớp ảnh với `--run` | Xong (mục 6.1); người SMPL mới test CPU, chưa đo trên run OmniRe |
-| 2b | Gói 0.3: `timeline`, `cameras`, `ground`; dựng `scene.usdz` từ gói | `timeline`, cách vẽ: xong (mục 6.2); `cameras` có ống kính, `ground`, dựng usdz: còn lại |
+| 2b | Gói 0.3: `timeline`, `cameras`, `ground`; dựng `scene.usdz` từ gói | Xong (mục 6.2, 6.4); `ground.json` bỏ, độ cao rig đo từ `background.spz`; thêm `boxes.json` |
 | 2c | PVG (`temporal/`) và sửa lỗi ghi nền ở vị trí gốc (mục 2, hạn chế 3) | Xong (mục 6.3): run PVG thật khớp `--run` 48,7–50,0 dB với trời float `sky_cube.npz` |
 | 3 | NuRec, MCGS vào gói; BezierGS chính xác; DeformableGS (đo tốc độ trước) | 3–5 ngày |
 | 4 | Studio: trang Lái thử nhận run có gói của mọi approach; `get_dynamic_objects` | 1–2 ngày |

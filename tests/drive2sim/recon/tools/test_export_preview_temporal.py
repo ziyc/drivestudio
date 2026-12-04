@@ -132,3 +132,23 @@ def test_sky_is_written_clamped_for_viewer_and_raw_for_server(tmp_path: Path) ->
         atlas = raw["atlas"]
     assert atlas.dtype == np.float16 and atlas.shape == (8, 12, 3)
     assert atlas[0, 8].tolist() == [3.0, -1.5, 0.25]  # không kẹp
+
+
+def test_boxes_follow_object_nodes_like_run_tracks(tmp_path: Path) -> None:
+    fv = torch.tensor([[True, False], [True, True]])
+    rigid = {
+        "instances_trans": torch.tensor([[[1.0, 2, 3], [0, 0, 0]], [[4.0, 5, 6], [7, 8, 9]]]),
+        "instances_quats": torch.tensor([[[2.0, 0, 0, 0]] * 2, [[1.0, 0, 0, 0]] * 2]),
+        "instances_fv": fv,
+        "instances_size": torch.tensor([[4.5, 1.8, 1.5], [12.0, 2.5, 3.5]]),
+    }
+    models = {"RigidNodes": rigid, "Background": {"_means": torch.zeros(1, 3)}}
+    config = {"model": {"RigidNodes": {"type": "drive2sim.recon.models.nodes.RigidNodes"}}}
+    assert export_preview._export_boxes(models, config, str(tmp_path)) == "boxes.json"
+    boxes = json.loads((tmp_path / "boxes.json").read_text())["boxes"]
+    assert [b["track_id"] for b in boxes] == ["RigidNodes_0", "RigidNodes_1"]
+    assert boxes[1]["node"] == "RigidNodes" and boxes[1]["size"] == [12.0, 2.5, 3.5]
+    assert boxes[1]["T_object_world"][0] is None  # vật 1 vắng ở khung 0
+    first = np.array(boxes[0]["T_object_world"][0]).reshape(4, 4)
+    assert np.allclose(first[:3, :3], np.eye(3)) and first[:3, 3].tolist() == [1.0, 2.0, 3.0]
+    assert export_preview._export_boxes({"Background": {}}, {}, str(tmp_path / "x")) is None
