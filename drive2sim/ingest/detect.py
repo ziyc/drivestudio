@@ -583,7 +583,11 @@ def _inventory(root: Path) -> list[dict[str, object]]:
     return items
 
 
-def inspect_source(path: Path, calib: Optional[Path] = None) -> SourceReport:
+def inspect_source(
+    path: Path,
+    calib: Optional[Path] = None,
+    role_overrides: Optional[dict[str, str]] = None,
+) -> SourceReport:
     """Xem trước một thư mục dữ liệu gốc.
 
     Thử lần lượt từng loại nguồn theo dấu hiệu trong thư mục (``_DETECTORS``); PhysicalAI được thử
@@ -594,6 +598,8 @@ def inspect_source(path: Path, calib: Optional[Path] = None) -> SourceReport:
     Args:
         path: Thư mục dữ liệu gốc.
         calib: PHENIKAA: thư mục calib người dùng chỉ định (như ``--calib`` của ingest).
+        role_overrides: Đường dẫn file/thư mục người dùng chọn bổ sung theo vai trò dữ liệu
+            (chuyển tiếp cho ``probe_folder`` với nguồn ``custom`` / ``colmap``).
 
     Returns:
         ``SourceReport`` mô tả thư mục.
@@ -607,6 +613,12 @@ def inspect_source(path: Path, calib: Optional[Path] = None) -> SourceReport:
     report = SourceReport(path=root, calib=Path(calib).expanduser() if calib else None)
     unused = _unused_data(root)
     if any(detect(root, report) for detect in _DETECTORS):
+        if report.dataset == custom.COLMAP_DATASET and role_overrides:
+            probed = probe_folder(root, role_overrides=role_overrides)
+            report.probe = probed.to_dict()
+            report.cameras = list(probed.cameras)
+            report.has_lidar = probed.has_lidar
+            report.has_cuboids = probed.has_cuboids
         if unused:
             report.notes.append(
                 "nguồn có dữ liệu mà tool không dùng (bỏ qua khi ingest, không ảnh hưởng cảnh): "
@@ -617,18 +629,19 @@ def inspect_source(path: Path, calib: Optional[Path] = None) -> SourceReport:
                 f"nhận ra {report.dataset} nhưng scene ingest chưa hỗ trợ nguồn này"
             )
         return report
-    report.candidates = _find_candidates(root)
-    if report.candidates:
-        for candidate in report.candidates:
-            where = "thư mục con" if candidate["relation"] == "child" else "thư mục cha"
-            report.notes.append(
-                f"không nhận ra dataset ở đúng thư mục này, nhưng thấy {candidate['dataset']} ở "
-                f"{where} {candidate['path']}; truyền thư mục đó: d2s source inspect "
-                f"{candidate['path']}"
-            )
-        return report
+    if not role_overrides:
+        report.candidates = _find_candidates(root)
+        if report.candidates:
+            for candidate in report.candidates:
+                where = "thư mục con" if candidate["relation"] == "child" else "thư mục cha"
+                report.notes.append(
+                    f"không nhận ra dataset ở đúng thư mục này, nhưng thấy "
+                    f"{candidate['dataset']} ở {where} {candidate['path']}; truyền thư mục đó: "
+                    f"d2s source inspect {candidate['path']}"
+                )
+            return report
     report.inventory = _inventory(root)
-    probed = probe_folder(root)
+    probed = probe_folder(root, role_overrides=role_overrides)
     report.probe = probed.to_dict()
     if probed.status in ("ready", "needs_confirmation"):
         report.dataset = custom.DATASET

@@ -146,7 +146,30 @@ def test_custom_scene_writes_normalized_instances_and_dynamic_masks(tmp_path: Pa
 
 def test_dynamic_masks_skip_cameras_without_projection(tmp_path: Path) -> None:
     result = custom_boxes.write_dynamic_masks(
-        tmp_path, {"0": {}}, ["ftheta"], [None], [tmp_path / "x.png"], [], []
+        tmp_path, {"0": {}}, ["unknown_lens"], [None], [tmp_path / "x.png"], [], []
     )
-    assert result["written"] is False and "ftheta" in result["reason"]
+    assert result["written"] is False and "unknown_lens" in result["reason"]
     assert not (tmp_path / "dynamic_masks").exists()
+
+
+def test_dynamic_masks_projects_ftheta_cameras(tmp_path: Path) -> None:
+    width, height = 64, 48
+    (tmp_path / "raw").mkdir()
+    image = tmp_path / "raw" / "0.png"
+    image.write_bytes(_png(width, height))
+    ftheta = {
+        "principal_point": [32.0, 24.0],
+        "angle_to_pixeldist_poly": [0.0, 50.0],
+        "max_angle": 1.5,
+        "linear_cde": [1.0, 0.0, 0.0],
+    }
+    camera = CameraInput("front_ftheta", "ftheta", ftheta, identity_se3())
+    frames = [FrameInput(100_000, identity_se3(), [image])]
+    boxes = [_box(0, "car_0", "vehicle", 0.0)]
+    scene = tmp_path / "data" / "custom_ftheta-01"
+    write_custom_scene(scene, "custom_ftheta-01", "ftheta-01", [camera], frames, boxes=boxes)
+
+    rows = _mask_pixels(scene / "dynamic_masks" / "vehicle" / "000_0.png", width)
+    assert rows[24][32] == 255 and rows[0][0] == 0
+    report = json.loads((scene / "reports" / "ingest.json").read_text())
+    assert report["dynamic_masks"] == {"written": True, "images": 1}

@@ -32,7 +32,7 @@ from drive2sim.ingest import custom_boxes
 from drive2sim.ingest.drivestudio import IngestError, default_scene_id
 from drive2sim.ingest.images import IMAGE_SUFFIXES, read_image_size
 from drive2sim.ingest.manifest import build_manifest
-from drive2sim.ingest.probe import ProbeReport, probe_folder
+from drive2sim.ingest.probe import ProbeReport, map_masks_to_frames, probe_folder
 from drive2sim.ingest.readers.boxes import (
     Box3D,
     is_canonical_instances_dir,
@@ -85,6 +85,7 @@ class CustomOptions:
     coordinate_convention: Optional[str] = None
     camera_model: Optional[str] = None
     spec_path: Optional[Path] = None
+    role_overrides: Optional[dict[str, str]] = None
 
 
 @dataclass(frozen=True)
@@ -231,7 +232,9 @@ def _write_boxes(
     else:
         return {}
     intrinsics = [
-        None if isinstance(camera.intrinsics, dict) else [float(v) for v in camera.intrinsics]
+        dict(camera.intrinsics)
+        if isinstance(camera.intrinsics, dict)
+        else [float(v) for v in camera.intrinsics]
         for camera in cameras
     ]
     masks = custom_boxes.write_dynamic_masks(
@@ -725,8 +728,26 @@ def ingest_canonical(
     *,
     scene_id: Optional[str] = None,
     copy_files: bool = False,
+    instances_dir: Optional[Path] = None,
+    sky_masks_dir: Optional[Path] = None,
+    dynamic_masks_dir: Optional[Path] = None,
+    smpl_dir: Optional[Path] = None,
+    road_source: Optional[Path] = None,
 ) -> Path:
-    """Tiếp nhận thư mục đã ở bố cục chuẩn (``images/``, ``intrinsics/``, ``extrinsics/``)."""
+    """Tiếp nhận thư mục đã ở bố cục chuẩn (``images/``, ``intrinsics/``, ``extrinsics/``).
+
+    Args:
+        raw_dir: Thư mục nguồn ở bố cục chuẩn.
+        workdir: Thư mục làm việc.
+        sequence: Tên chuỗi; mặc định là tên thư mục.
+        scene_id: Định danh cảnh; mặc định ``custom_<sequence>``.
+        copy_files: ``True`` để chép file thay vì hard-link.
+        instances_dir: Thư mục ``instances/`` chuẩn người dùng chọn; thay cho ``instances/`` gốc.
+        sky_masks_dir: Thư mục mask bầu trời (đã đặt tên chuẩn ``<khung>_<camera>``).
+        dynamic_masks_dir: Thư mục mask vật động (đặt tên chuẩn, có thể có ``all/``...).
+        smpl_dir: File hoặc thư mục SMPL, chép vào ``humanpose/``.
+        road_source: File hoặc thư mục bản đồ đường, chép vào ``road/``.
+    """
     seq_name = sequence or raw_dir.name
     target_id = scene_id or default_scene_id(DATASET, seq_name)
     scene_dir = workdir.scene_dir(target_id)
@@ -775,7 +796,11 @@ def ingest_canonical(
             "instances",
             "ego_masks",
         ):
-            src = raw_dir / sub
+            src = (
+                instances_dir
+                if sub == "instances" and instances_dir is not None
+                else raw_dir / sub
+            )
             if not src.is_dir():
                 continue
             dst = stage_dir / sub
@@ -783,6 +808,14 @@ def ingest_canonical(
             for item in sorted(src.iterdir()):
                 if item.is_file():
                     _place_file(item, dst / item.name, copy_files)
+        _copy_optional_aux(
+            stage_dir,
+            sky_masks_dir=sky_masks_dir,
+            dynamic_masks_dir=dynamic_masks_dir,
+            smpl_dir=smpl_dir,
+            road_source=road_source,
+            copy_files=copy_files,
+        )
         (stage_dir / "reports").mkdir(exist_ok=True)
 
         ts_src = raw_dir / "timestamps.txt"
@@ -832,6 +865,43 @@ def ingest_canonical(
             shutil.rmtree(stage_dir)
         raise
     return scene_dir
+
+
+def _copy_tree_files(source: Path, dest: Path, copy_files: bool) -> None:
+    """Chép hoặc hard-link mọi file từ ``source`` (file hoặc cây thư mục) sang ``dest``."""
+    dest.mkdir(parents=True, exist_ok=True)
+    if source.is_file():
+        _place_file(source, dest / source.name, copy_files)
+        return
+    for item in sorted(source.rglob("*")):
+        if not item.is_file():
+            continue
+        rel = item.relative_to(source)
+        target = dest / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        _place_file(item, target, copy_files)
+
+
+def _copy_optional_aux(
+    scene_dir: Path,
+    *,
+    sky_masks_dir: Optional[Path] = None,
+    dynamic_masks_dir: Optional[Path] = None,
+    smpl_dir: Optional[Path] = None,
+    road_source: Optional[Path] = None,
+    copy_files: bool = False,
+) -> None:
+    """Chép các lớp phụ trợ có sẵn hoặc do người dùng chọn thủ công vào thư mục cảnh."""
+    mapping = (
+        (sky_masks_dir, scene_dir / "sky_masks"),
+        (dynamic_masks_dir, scene_dir / "dynamic_masks"),
+        (smpl_dir, scene_dir / "humanpose"),
+        (road_source, scene_dir / "road"),
+    )
+    for src, dst in mapping:
+        if src is None or not src.exists() or dst.exists():
+            continue
+        _copy_tree_files(src, dst, copy_files)
 
 
 def unresolved_ambiguities(
@@ -884,7 +954,9 @@ def ingest_custom(
         )
         return scene_dir
 
-    report = probe if probe is not None else probe_folder(raw_dir)
+    report = (
+        probe if probe is not None else probe_folder(raw_dir, role_overrides=opts.role_overrides)
+    )
     if report.status == "insufficient":
         detail = "; ".join(report.missing or report.errors or ["không đủ dữ liệu tối thiểu"])
         raise IngestError(f"không thể ingest {raw_dir}: {detail}")
@@ -906,7 +978,16 @@ def ingest_custom(
         )
     if report.kind == "canonical":
         return ingest_canonical(
-            raw_dir, workdir, seq_name, scene_id=target_id, copy_files=copy_files
+            raw_dir,
+            workdir,
+            seq_name,
+            scene_id=target_id,
+            copy_files=copy_files,
+            instances_dir=report.boxes_source if report.boxes_kind == "canonical" else None,
+            sky_masks_dir=report.sky_masks_dir,
+            dynamic_masks_dir=report.dynamic_masks_dir,
+            smpl_dir=report.smpl_dir,
+            road_source=report.road_source,
         )
 
     pending = unresolved_ambiguities(report, opts)
@@ -984,5 +1065,24 @@ def ingest_custom(
         copy_files=copy_files,
         boxes=boxes,
         instances_dir=instances_dir,
+    )
+    # Mask của nguồn tự do mang bố cục gốc: đặt lại tên chuẩn <khung>_<camera>.png theo camera và
+    # khung vừa ghi. Box 3D đã chiếu dynamic_masks/ thì giữ bản chiếu.
+    for name, mask_dir, grouped in (
+        ("sky_masks", report.sky_masks_dir, False),
+        ("dynamic_masks", report.dynamic_masks_dir, True),
+    ):
+        dest = scene_dir / name
+        if mask_dir is None or dest.exists():
+            continue
+        mapped = map_masks_to_frames(mask_dir, report.matched_cameras, report.num_frames, grouped)
+        for rel, src in mapped.items():
+            (dest / rel).parent.mkdir(parents=True, exist_ok=True)
+            _place_file(src, dest / rel, copy_files)
+    _copy_optional_aux(
+        scene_dir,
+        smpl_dir=report.smpl_dir,
+        road_source=report.road_source,
+        copy_files=copy_files,
     )
     return scene_dir

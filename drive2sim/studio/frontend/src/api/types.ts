@@ -59,6 +59,19 @@ export interface ProbeAmbiguity {
   suggested: string;
 }
 
+export interface ProbeChecklistItem {
+  role: string;
+  required: boolean;
+  status: "ok" | "missing" | "invalid";
+  path: string | null;
+  detail: string;
+  can_override: boolean;
+  override_kind: "dir" | "file" | "any";
+  auto_hint: string | null;
+  auto_hint_key: string | null;
+  overridden: boolean;
+}
+
 export interface ProbeReport {
   kind: string;
   status: "ready" | "needs_confirmation" | "insufficient";
@@ -75,6 +88,7 @@ export interface ProbeReport {
   errors: string[];
   notes: string[];
   method_readiness: MethodReadiness[];
+  checklist?: ProbeChecklistItem[];
 }
 
 export interface SceneDetail {

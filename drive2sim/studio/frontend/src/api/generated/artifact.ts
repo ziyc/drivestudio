@@ -3,6 +3,8 @@
 export type SchemaVersion = string;
 export type ArtifactType =
   | "scene_subset"
+  | "instances"
+  | "road"
   | "masks"
   | "smpl"
   | "ncore_clip"

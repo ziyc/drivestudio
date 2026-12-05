@@ -86,13 +86,20 @@ def custom_options(
     coordinate_convention: Optional[str] = None,
     camera_model: Optional[str] = None,
     spec_path: Optional[Path] = None,
+    role_overrides: Optional[dict[str, str]] = None,
 ) -> custom.CustomOptions:
-    """Dựng ``CustomOptions`` giải mơ hồ cho nguồn dữ liệu tự thu ``custom``."""
+    """Dựng ``CustomOptions`` giải mơ hồ và đường dẫn bổ sung cho nguồn ``custom``."""
+    cleaned_overrides = (
+        {k: v.strip() for k, v in role_overrides.items() if v and v.strip()}
+        if role_overrides
+        else None
+    )
     return custom.CustomOptions(
         extrinsics_direction=extrinsics_direction or None,
         coordinate_convention=coordinate_convention or None,
         camera_model=camera_model or None,
         spec_path=Path(spec_path).expanduser() if spec_path else None,
+        role_overrides=cleaned_overrides or None,
     )
 
 

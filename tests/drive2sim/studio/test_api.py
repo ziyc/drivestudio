@@ -1042,3 +1042,106 @@ def test_l1_run_with_03_package_is_drivable(client: TestClient) -> None:
     write_package(package)
     assert drivable() is True
     assert client.get(f"/api/runs/{run_id}").json()["drivable"] is True
+
+
+def test_sources_browse_include_files_and_inspect_role_overrides(
+    client: TestClient, tmp_path: Path
+) -> None:
+    """API browse hỗ trợ include_files và inspect hỗ trợ role_overrides cập nhật checklist."""
+    import struct
+    import zlib
+
+    def _png(width: int = 32, height: int = 24) -> bytes:
+        def chunk(kind: bytes, data: bytes) -> bytes:
+            body = kind + data
+            return (
+                struct.pack(">I", len(data))
+                + body
+                + struct.pack(">I", zlib.crc32(body) & 0xFFFFFFFF)
+            )
+
+        row = bytes([0]) + b"\x10\x20\x30" * width
+        ihdr = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+        return (
+            b"\x89PNG\r\n\x1a\n"
+            + chunk(b"IHDR", ihdr)
+            + chunk(b"IDAT", zlib.compress(row * height))
+            + chunk(b"IEND", b"")
+        )
+
+    raw = tmp_path / "custom_raw"
+    (raw / "cam0").mkdir(parents=True)
+    for f in range(2):
+        (raw / "cam0" / f"{f:03d}.png").write_bytes(_png())
+    (raw / "calib.json").write_text(
+        json.dumps(
+            {
+                "cam0": {
+                    "model": "opencv_pinhole",
+                    "fx": 20.0,
+                    "fy": 20.0,
+                    "cx": 16.0,
+                    "cy": 12.0,
+                    "convention": "opencv",
+                    "camera_to_ego": [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]],
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    (raw / "poses.txt").write_text(
+        "1 0 0 0 0 1 0 0 0 0 1 0\n1 0 0 1 0 1 0 0 0 0 1 0\n",
+        encoding="utf-8",
+    )
+    ext_boxes = tmp_path / "gt_boxes.json"
+    ext_boxes.write_text(
+        json.dumps(
+            [
+                {
+                    "frame": 0,
+                    "track_id": "car_1",
+                    "class_name": "Car",
+                    "center": [0.0, 0.0, 10.0],
+                    "size": [4.5, 2.0, 1.5],
+                    "yaw": 0.0,
+                }
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    browse_dirs = client.get("/api/sources/browse", params={"path": str(tmp_path)}).json()
+    assert browse_dirs["files"] == []
+    browse_all = client.get(
+        "/api/sources/browse", params={"path": str(tmp_path), "include_files": "true"}
+    ).json()
+    assert any(item["name"] == "gt_boxes.json" for item in browse_all["files"])
+
+    res_base = client.post("/api/sources/inspect", json={"path": str(raw)})
+    assert res_base.status_code == 200
+    probe_base = res_base.json()["probe"]
+    assert len(probe_base["checklist"]) == 12
+    inst_base = next(c for c in probe_base["checklist"] if c["role"] == "instances")
+    assert inst_base["status"] == "missing"
+    assert "prep.autolabel" in (inst_base["auto_hint"] or "")
+
+    res_ov = client.post(
+        "/api/sources/inspect",
+        json={"path": str(raw), "role_overrides": {"instances": str(ext_boxes)}},
+    )
+    assert res_ov.status_code == 200
+    body_ov = res_ov.json()
+    assert body_ov["has_cuboids"] is True
+    inst_ov = next(c for c in body_ov["probe"]["checklist"] if c["role"] == "instances")
+    assert inst_ov["status"] == "ok"
+    assert inst_ov["overridden"] is True
+
+
+def test_sources_inspect_rejects_unknown_override_role(client: TestClient, tmp_path: Path) -> None:
+    """Vai trò ngoài bảng kiểm bị từ chối rõ ràng thay vì âm thầm bỏ qua."""
+    response = client.post(
+        "/api/sources/inspect",
+        json={"path": str(tmp_path), "role_overrides": {"bogus_role": str(tmp_path)}},
+    )
+    assert response.status_code == 400
+    assert "bogus_role" in response.json()["error"]["message"]
