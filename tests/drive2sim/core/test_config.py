@@ -92,6 +92,26 @@ GEER_CHANGES = {
     "trainer.gaussian_ctrl_general_cfg.refine_interval",
     "trainer.gaussian_ctrl_general_cfg.densify_grad_thresh",
 }
+# Lịch dài 81k bước của run tối ưu đầy đủ cảnh dài: mọi mốc của lịch 30k nhân 2,7
+# (docs/experiments/long_drive_fullopt_vast.md mục 2.1).
+LONG_SCHEDULE = {
+    "trainer.optim.num_iters": 81000,
+    "trainer.gaussian_ctrl_general_cfg.stop_split_at": 40500,
+    "trainer.gaussian_ctrl_general_cfg.stop_screen_size_at": 10800,
+    "trainer.gaussian_ctrl_general_cfg.reset_alpha_interval": 8100,
+    "trainer.gaussian_ctrl_general_cfg.sh_degree_interval": 2700,
+    "trainer.gaussian_ctrl_general_cfg.refine_interval": 135,
+    "model.RigidNodes.ctrl.stop_split_at": 54000,
+    "model.RigidNodes.ctrl.stop_screen_size_at": 81000,
+    "model.DeformableNodes.ctrl.stop_split_at": 54000,
+    "model.DeformableNodes.ctrl.stop_screen_size_at": 81000,
+    "model.DeformableNodes.ctrl.use_deformgs_after": 8100,
+    "model.DeformableNodes.reg.out_of_bound_loss.stop_after": 81000,
+    "model.SMPLNodes.optim.w_dc_vox.opt_after": 27000,
+    "trainer.fastgs.prune_from": 40500,
+    "logging.saveckpt_freq": 5000,
+    "logging.eval_at": [15000, 40500, 81000],
+}
 # Biến thể → (file cha, các khoá được phép khác). Thêm biến thể mới thì thêm một dòng ở đây.
 VARIANTS = {
     "omnire_nocampose.yaml": ("omnire.yaml", {"model.CamPose"}),
@@ -132,6 +152,7 @@ VARIANTS = {
     "deformablegs_ut_fastgs_fastergs.yaml": ("deformablegs_ut_fastgs.yaml", FASTERGS_BLOCK),
     "deformablegs_geer_fastgs.yaml": ("deformablegs_geer.yaml", FASTGS_BLOCK),
     "deformablegs_geer_fastgs_fastergs.yaml": ("deformablegs_geer_fastgs.yaml", FASTERGS_BLOCK),
+    "omnire_geer_fastgs_long.yaml": ("omnire_geer_fastgs.yaml", set(LONG_SCHEDULE)),
 }
 
 
@@ -143,3 +164,18 @@ def test_variant_differs_only_where_declared(variant: str) -> None:
     child_cfg, parent_cfg = load_config(methods / variant), load_config(methods / parent)
     assert _diff_paths(parent_cfg, child_cfg) == allowed
     assert list(child_cfg["model"]) == [k for k in parent_cfg["model"] if k in child_cfg["model"]]
+
+
+def _lookup(cfg: dict, dotted: str) -> object:
+    for part in dotted.split("."):
+        cfg = cfg[part]
+    return cfg
+
+
+def test_long_schedule_sets_every_milestone_to_the_planned_value() -> None:
+    cfg = load_config(paths.CONFIGS_DIR / "methods" / "omnire_geer_fastgs_long.yaml")
+    for key, expected in LONG_SCHEDULE.items():
+        assert _lookup(cfg, key) == expected, key
+    # run cũ không đổi: file cha vẫn là lịch 30k
+    base = load_config(paths.CONFIGS_DIR / "methods" / "omnire_geer_fastgs.yaml")
+    assert _lookup(base, "trainer.optim.num_iters") == 30000

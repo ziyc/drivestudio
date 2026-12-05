@@ -1,0 +1,35 @@
+{
+  "angle_to_pixeldist_poly": [
+    0.0,
+    951.6435546875,
+    -17.123014450073242,
+    30.903730392456055,
+    -65.40038299560547,
+    25.9036922454834
+  ],
+  "external_distortion_parameters": null,
+  "linear_cde": [
+    1.0,
+    0.0,
+    0.0
+  ],
+  "max_angle": 1.339889266756047,
+  "pixeldist_to_angle_poly": [
+    0.0,
+    0.0010495748138055205,
+    3.204299403591904e-08,
+    -7.539160268299483e-11,
+    1.3017267385534437e-13,
+    -5.1579528692568784e-17
+  ],
+  "principal_point": [
+    962.2548217773438,
+    747.706298828125
+  ],
+  "reference_poly": "PIXELDIST_TO_ANGLE",
+  "resolution": [
+    1920,
+    1080
+  ],
+  "shutter_type": "ROLLING_TOP_TO_BOTTOM"
+}

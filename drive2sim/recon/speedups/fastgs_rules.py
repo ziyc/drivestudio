@@ -3,8 +3,8 @@
 Tách khỏi ``fastgs.py`` để test được trên máy không có GPU. Hành vi giữ nguyên bản teammate viết
 (commit 9586678, ``docs/methods/fastgs.md``).
 
-File này chứa ``FASTGS_DEFAULTS``, ``parse_config``, ``model_schedule``, ``sample_view_ids``,
-``sample_view_ids_by_camera``.
+File này chứa ``FASTGS_DEFAULTS``, ``parse_config``, ``model_schedule``, ``prune_mask``,
+``sample_view_ids``, ``sample_view_ids_by_camera``.
 """
 
 from types import SimpleNamespace
@@ -21,6 +21,9 @@ FASTGS_DEFAULTS = dict(
     prune_from=15000,  # bước đầu tiên được prune
     prune_min_opacity=0.1,  # prune Gaussian có opacity dưới ngưỡng này...
     prune_score_thresh=0.9,  # ...hoặc điểm lỗi sau chuẩn hoá vượt ngưỡng này
+    # drive2sim: lớp Gaussian (tên lớp, ví dụ RigidNodes) không bị prune theo opacity, chỉ theo lỗi.
+    # Trên cảnh dài, RigidNodes khởi tạo opacity 0,1 đúng bằng prune_min_opacity nên bị prune gần hết.
+    prune_opacity_exclude=[],
 )
 
 
@@ -68,6 +71,29 @@ def model_schedule(
         and phase == ctrl.reset_alpha_interval - ctrl.refine_interval
     )
     return densify, bool(prune)
+
+
+def prune_mask(
+    class_name: str, opacity: Any, error_score: Any, cfg: SimpleNamespace
+) -> tuple[Any, Any]:
+    """Mask Gaussian bị FastGS prune của một lớp: opacity thấp hoặc điểm lỗi cao.
+
+    Lớp nằm trong ``cfg.prune_opacity_exclude`` không bị prune theo opacity (chỉ theo lỗi); danh
+    sách rỗng (mặc định) cho đúng kết quả của bản gốc.
+
+    Args:
+        class_name: Tên lớp Gaussian, ví dụ ``RigidNodes``.
+        opacity: Opacity của từng Gaussian, tensor 1 chiều.
+        error_score: Điểm lỗi đã chuẩn hoá của từng Gaussian, cùng kích thước.
+        cfg: Cấu hình FastGS (``parse_config``).
+
+    Returns:
+        ``(mask prune, mask opacity thấp)``; mask opacity thấp toàn ``False`` với lớp bị loại.
+    """
+    low_opacity = opacity < cfg.prune_min_opacity
+    if class_name in cfg.prune_opacity_exclude:
+        low_opacity = low_opacity & False  # giữ kiểu và kích thước của tensor, không cần PyTorch
+    return low_opacity | (error_score > cfg.prune_score_thresh), low_opacity
 
 
 def sample_view_ids(num_source: int, num_views: int, offset: float) -> list[int]:

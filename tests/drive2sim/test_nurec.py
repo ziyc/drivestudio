@@ -529,7 +529,9 @@ def test_nurec_context_command_does_not_use_test_only_camera(
     )
     (tmp_path / "frame_ids.txt").write_text("0\n")
     with pytest.raises(RuntimeError, match="captured command"):
-        train_nurec.TrainNurecStage().run(ctx, {"clip": source}, train_nurec.TrainNurecParams())
+        # rectify_front tắt: lệnh bị bắt phải là lệnh NuRec, không phải lệnh rectify
+        params = train_nurec.TrainNurecParams(rectify_front=False)
+        train_nurec.TrainNurecStage().run(ctx, {"clip": source}, params)
     assert json.loads((tmp_path / train_nurec.CONTEXT_FRAMES_FILE).read_text()) == {"front": [0]}
 
 
@@ -663,6 +665,15 @@ def test_unlimited_gaussians_skips_voxelization(nurec_home: Path, tmp_path: Path
     assert train_nurec.NO_VOXELIZE not in limited
     with pytest.raises(ValueError):
         train_nurec.TrainNurecParams(n_gaussians=50000)
+
+
+def test_rectify_front_command_and_default(nurec_home: Path, tmp_path: Path) -> None:
+    assert train_nurec.TrainNurecParams().rectify_front is True  # mặc định từ 0.5.0
+    command = train_nurec.build_rectify_command(tmp_path / "c.json", tmp_path / "rect", "cam_00")
+    assert command[0] == str(nurec_home / ".venv" / "bin" / "python")
+    assert Path(command[2]).name == "rectify_ncore_camera.py"
+    assert command[command.index("--camera") + 1] == "cam_00"
+    assert command[command.index("--out-dir") + 1] == str(tmp_path / "rect")
 
 
 def test_refine_command_passes_gpus(tmp_path: Path) -> None:

@@ -1,0 +1,20 @@
+schema_version: d2s-benchmark/0.3
+entries:
+- bench_track: B
+  scene_id: kitti360_0003_long
+  split_id: every8_stereo_long
+  runs:
+  - 20261127-225543-omnire-938c
+  - 20261204-110055-omnire-aed6
+studies: []
+chunked:
+- bench_track: B
+  label: 'C3: 3 chunk trên 464 khung (c1 + c2 + c3)'
+  scene_id: kitti360_0003_long
+  chunks:
+  - split_id: every8_stereo_t320_c1
+    run_id: 20261204-054607-omnire-3e21
+  - split_id: every8_stereo_t320_c2
+    run_id: 20261204-062956-omnire-8229
+  - split_id: every8_stereo_t464_c3
+    run_id: 20261204-043430-omnire-038c

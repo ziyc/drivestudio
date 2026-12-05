@@ -67,6 +67,16 @@ options:
     descriptions:
       - "Dùng nguyên pose camera của dataset."
       - "Học thêm một độ lệch nhỏ (vị trí và góc xoay) cho pose của từng ảnh, bắt đầu từ 0. Cấu hình gốc trong paper của DriveStudio bật CamPose."
+  schedule:
+    choices: [default, long]
+    default: default
+    group: core
+    label: "Lịch train"
+    help: "Số bước train và mốc dừng densify, reset alpha, tăng bậc SH (docs/experiments/long_drive_fullopt_vast.md mục 2.1)."
+    labels: ["Thường (30.000 bước)", "Dài (81.000 bước)"]
+    descriptions:
+      - "Lịch của config DriveStudio: 30.000 bước."
+      - "81.000 bước, mọi mốc nhân 2,7, cho cảnh dài. Chỉ có cho renderer 3DGEER kèm FastGS (omnire_geer_fastgs_long.yaml); chưa chạy thật."
   smpl:
     # Thứ tự là thứ tự ưu tiên của auto. Hai stage SMPL bị khoá khi biết chắc đoạn khung của split
     # không có box người (available.human_frames của manifest); khi đó auto chọn none.
@@ -128,6 +138,21 @@ constraints:
   - when: {extended_cam: true}
     forbid: {fastergs: true}
     reason: "chưa có config nhiều camera kèm Faster-GS"
+  - when: {schedule: long}
+    forbid: {renderer: 3dgs}
+    reason: "lịch dài chỉ có cho 3DGEER kèm FastGS"
+  - when: {schedule: long}
+    forbid: {renderer: 3dgut}
+    reason: "lịch dài chỉ có cho 3DGEER kèm FastGS"
+  - when: {schedule: long}
+    forbid: {fastgs: false}
+    reason: "lịch dài chỉ có cho 3DGEER kèm FastGS"
+  - when: {schedule: long}
+    forbid: {fastergs: true}
+    reason: "chưa có config lịch dài kèm Faster-GS"
+  - when: {schedule: long}
+    forbid: {extended_cam: true}
+    reason: "config nhiều camera có lịch riêng"
   - when: {renderer: 3dgeer}
     forbid: {campose: true}
     reason: "3DGEER không tối ưu được pose camera"
@@ -145,6 +170,7 @@ presets:
   geer: {renderer: 3dgeer}
   fastgs: {fastgs: true}
   fastergs: {fastergs: true}
+  long: {schedule: long, renderer: 3dgeer, fastgs: true}
 
 preset_help:
   extended_cam: "Cấu hình OmniRe của DriveStudio cho hơn 3 camera: 3DGS, CamPose, 40000 iteration."
@@ -153,6 +179,7 @@ preset_help:
   geer: "Renderer 3DGEER, tắt CamPose."
   fastgs: "Quy tắc FastGS, tắt CamPose."
   fastergs: "Bật tăng tốc Faster-GS (phần Python) trên cấu hình mặc định: 3DGS, tắt CamPose."
+  long: "Lịch train dài 81.000 bước: 3DGEER, FastGS, tắt CamPose (cho cảnh dài)."
 
 stages:
   - {stage: prep.masks_segformer, params: {dynamic: true}}
@@ -165,6 +192,7 @@ stages:
       fastgs: "${options.fastgs}"
       fastergs: "${options.fastergs}"
       extended_cam: "${options.extended_cam}"
+      schedule: "${options.schedule}"
   - {stage: eval.standard}
   - {stage: export.ply_world}
   - {stage: export.preview}

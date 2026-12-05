@@ -277,6 +277,22 @@ def test_chase_preset_rejects_offsets_and_trajectory_file() -> None:
         NovelParams(preset="chase", shift_right_m=1.0)
 
 
+def test_chase_rig_options_need_the_chase_preset() -> None:
+    params = NovelParams(
+        preset="chase", chase_distance_m=12.0, chase_elevation_deg=24.0, chase_shift_right_m=1.5
+    )
+    assert (params.chase_distance_m, params.chase_elevation_deg) == (12.0, 24.0)
+    assert NovelParams(preset="chase").chase_distance_m is None
+    assert NovelParams().keep_frames is False
+    for option in (
+        {"chase_distance_m": 12.0},
+        {"chase_elevation_deg": 24.0},
+        {"chase_shift_right_m": 1.5},
+    ):
+        with pytest.raises(ValueError, match="preset chase"):
+            NovelParams(**option)
+
+
 def test_fixer_is_off_by_default_and_builds_two_commands(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

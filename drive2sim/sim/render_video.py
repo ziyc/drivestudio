@@ -16,6 +16,7 @@ Xem ARCHITECTURE mục 2.20, CONTRACTS mục 8.1.
 
 import argparse
 import copy
+import dataclasses
 import json
 import sys
 import time
@@ -246,7 +247,17 @@ def render_novel_video(
             road, assumed_road = estimate_road(renderer, cameras_json, camera_id, up)
             ground = np.asarray([road[frame] for frame, _ in poses])
             hz = timeline_hz(renderer.timeline_us, renderer.synthetic_timeline)
-            poses = chase.chase_poses(poses, ground, up, hz)
+            rig = chase.ChaseRig()
+            if params.chase_distance_m is not None:
+                rig = dataclasses.replace(rig, distance_m=params.chase_distance_m)
+            if params.chase_elevation_deg is not None:
+                rig = dataclasses.replace(rig, elevation_deg=params.chase_elevation_deg)
+            chase_offset = (
+                traj_mod.Offset(shift_right_m=params.chase_shift_right_m)
+                if params.chase_shift_right_m
+                else None
+            )
+            poses = traj_mod.chase_trajectory(poses, ground, up, hz, rig=rig, offset=chase_offset)
             model_override = params.model or "opencv_pinhole"
             width_override = params.width or CHASE_SIZE[0]
             height_override = params.height or CHASE_SIZE[1]

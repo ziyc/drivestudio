@@ -87,3 +87,37 @@ def test_by_camera_sees_every_camera() -> None:
     # nhiều camera hơn số ảnh cần lấy: không lỗi, không trùng
     six = _split(6, 30)
     assert len(sample_view_ids_by_camera(six, 4, 0.5)) == 4
+
+
+def test_prune_opacity_exclude_defaults_to_no_class() -> None:
+    assert FASTGS_DEFAULTS["prune_opacity_exclude"] == []
+    assert parse_config({"prune_opacity_exclude": ["RigidNodes"]}).prune_opacity_exclude == [
+        "RigidNodes"
+    ]
+
+
+def test_prune_mask_skips_opacity_rule_for_excluded_class() -> None:
+    torch = pytest.importorskip("torch")
+    from drive2sim.recon.speedups.fastgs_rules import prune_mask
+
+    opacity = torch.tensor([0.05, 0.05, 0.5, 0.5])  # hai Gaussian dưới prune_min_opacity (0,1)
+    error = torch.tensor([0.0, 1.0, 0.0, 1.0])  # hai Gaussian trên prune_score_thresh (0,9)
+    cfg = parse_config({"prune_opacity_exclude": ["RigidNodes"]})
+    plain, plain_low = prune_mask("Background", opacity, error, cfg)
+    assert plain.tolist() == [True, True, False, True]
+    assert plain_low.tolist() == [True, True, False, False]
+    # lớp bị loại: opacity thấp không còn là lý do prune, lỗi cao vẫn là
+    excluded, excluded_low = prune_mask("RigidNodes", opacity, error, cfg)
+    assert excluded.tolist() == [False, True, False, True]
+    assert not excluded_low.any()
+
+
+def test_prune_mask_unchanged_when_nothing_is_excluded() -> None:
+    torch = pytest.importorskip("torch")
+    from drive2sim.recon.speedups.fastgs_rules import prune_mask
+
+    opacity = torch.tensor([0.05, 0.5])
+    error = torch.tensor([0.0, 1.0])
+    mask, low = prune_mask("RigidNodes", opacity, error, parse_config(None))
+    assert mask.tolist() == [True, True]
+    assert low.tolist() == [True, False]

@@ -59,6 +59,9 @@ def env(repo: Path):
         raise SystemExit("Không tìm thấy uv (cài: curl -LsSf https://astral.sh/uv/install.sh | sh)")
     e = dict(os.environ, UV_PROJECT_ENVIRONMENT=str(repo / ".venv"))
     run([uv, "sync", "--frozen", "--python", "3.11", "--no-dev", "--directory", repo], env=e)
+    # rectify_ncore_camera.py (train.nurec rectify_front) cần cv2; lock của NuRec không có
+    run([uv, "pip", "install", "--python", repo / ".venv" / "bin" / "python",
+         "opencv-python-headless==4.10.0.84"])  # fmt: skip
     run([repo / ".venv" / "bin" / "python", "-c", "import ncore, torch; print('ncore ok · torch', torch.__version__)"])
 
 

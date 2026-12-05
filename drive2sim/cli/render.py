@@ -157,6 +157,29 @@ def register(
         default="auto",
         help="kiểu số của Fixer; auto: bf16 nếu GPU hỗ trợ, không thì fp16 rồi fp32",
     )
+    novel_p.add_argument(
+        "--keep-frames",
+        action="store_true",
+        help="giữ fixer_frames/ (render, alpha, fixed) sau vòng Fixer để đo bằng novel_metrics",
+    )
+    novel_p.add_argument(
+        "--chase-distance",
+        type=float,
+        default=None,
+        help="với --preset chase: khoảng cách camera tới pivot (m); mặc định của ChaseRig",
+    )
+    novel_p.add_argument(
+        "--chase-elevation",
+        type=float,
+        default=None,
+        help="với --preset chase: góc nâng camera (độ); mặc định của ChaseRig",
+    )
+    novel_p.add_argument(
+        "--chase-shift-right",
+        type=float,
+        default=0.0,
+        help="với --preset chase: dời thêm sang phải theo trục +x camera chase (m)",
+    )
     novel_p.set_defaults(handler=render_novel)
 
     list_p = actions.add_parser(
@@ -215,6 +238,10 @@ def render_novel(args: argparse.Namespace) -> int:
             fixer=args.fixer,
             fixer_mode=args.fixer_mode,
             fixer_dtype=args.fixer_dtype,
+            keep_frames=args.keep_frames,
+            chase_distance_m=args.chase_distance,
+            chase_elevation_deg=args.chase_elevation,
+            chase_shift_right_m=args.chase_shift_right,
         )
         validate_novel_params(run_dir, record, workdir, params)
     except ValueError as error:

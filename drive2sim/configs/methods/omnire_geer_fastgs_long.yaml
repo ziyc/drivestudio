@@ -1,0 +1,37 @@
+# OmniRe 3DGEER FastGS với lịch train dài 81.000 bước (2,7 lần lịch 30.000 bước), cho run tối ưu
+# đầy đủ cảnh dài KITTI-360 (docs/experiments/long_drive_fullopt_vast.md mục 2.1). Mọi mốc của lịch
+# ngắn (dừng split, dừng cull theo màn hình, reset alpha, tăng bậc SH, DeformGS, FastGS prune, ...)
+# nhân 2,7 để cùng chiếm một phần của quá trình train. Chưa chạy thật.
+# Kế thừa omnire_geer_fastgs.yaml bằng extends (CONTRACTS mục 10.5).
+extends: omnire_geer_fastgs.yaml
+trainer:
+  optim:
+    num_iters: 81000              # scheduler lr lấy max_steps từ num_iters (trainers/base.py)
+  gaussian_ctrl_general_cfg:
+    stop_split_at: 40500          # 15000
+    stop_screen_size_at: 10800    # 4000
+    reset_alpha_interval: 8100    # 3000
+    sh_degree_interval: 2700      # 1000
+    refine_interval: 135          # 50 (omnire_geer)
+  fastgs:
+    prune_from: 40500             # 15000
+model:
+  RigidNodes:
+    ctrl:
+      stop_split_at: 54000        # 20000
+      stop_screen_size_at: 81000  # 30000
+  DeformableNodes:
+    ctrl:
+      stop_split_at: 54000
+      stop_screen_size_at: 81000
+      use_deformgs_after: 8100    # 3000
+    reg:
+      out_of_bound_loss:
+        stop_after: 81000
+  SMPLNodes:
+    optim:
+      w_dc_vox:
+        opt_after: 27000          # 10000
+logging:
+  saveckpt_freq: 5000             # checkpoint_resume.pth để resume khi máy thuê ngắt
+  eval_at: [15000, 40500, 81000]
