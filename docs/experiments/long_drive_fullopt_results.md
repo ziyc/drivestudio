@@ -67,6 +67,23 @@ Chạy với tấm calibration chính thức của KITTI-360 (converter của re
 | `fdcf` N2 | pa-front | every8_stereo_long | 500k | 81k | 19,09 → 18,11 | |
 | `46a4` | pa-multiview | every8_mixed3 | 2M | 30k | 19,18 → 18,24 | |
 | `cae4` | pa-front | alldata_stereo_long (khung test duy nhất: 863, 2 view) | 2M | 30k | 19,29 → 18,67 | 24,71 → 23,90 |
+| `2650` | pa-front | alldata_stereo_long (như `cae4`) | không giới hạn (29.209.051) | 30k | 18,81 (`d2s report`; chưa chấm có trời) | |
+
+**Rectify camera trước và 4M Gaussian (05/12/2026, split `every8_stereo_long`, 107 khung test, `pa-front`, `image_00`, refine 30k, mọi run cùng split và cùng cách chấm `eval.ncore` trên ảnh gốc):**
+
+| Run | Cấu hình | Gaussian | NuRec + refine | Train PSNR sau refine | PSNR | SSIM | LPIPS |
+|---|---|---|---|---|---|---|---|
+| `92e8` | 2M, không rectify (mặc định NVIDIA) | 1,84M | 20 s + 261 s | 21,25 | 18,34 | 0,612 | 0,463 |
+| `43f4` | 4M, không rectify | 3,74M | 20 s + 484 s | 21,76 | 17,88 | 0,604 | 0,445 |
+| `82db` | 2M + `rectify_front` | 1,81M | 38 s + 325 s (+ ~2,5 phút rectify) | 24,51 | **21,64** | 0,701 | 0,370 |
+| `ba5f` | 4M + `rectify_front` | 3,68M | 39 s + 568 s (+ ~2,5 phút rectify) | 24,81 | 21,59 | **0,705** | **0,325** |
+
+- **Rectify là bước đáng làm nhất**: +3,3 dB PSNR, +0,09 SSIM, −0,09 LPIPS so với cùng 2M không rectify, với giá khoảng 2,5 phút chạy một lần và 15 giây NuRec thêm. `image_01` (camera phải, không rectify) cũng tăng (18,14 → 21,25) vì dùng chung Gaussian.
+- **4M không đáng trên PSNR**: −0,46 dB (không rectify) và −0,05 dB (có rectify), nhưng LPIPS tốt hơn (−0,018 và −0,045); refine lâu gần gấp đôi. Cùng chiều với run không giới hạn 29,2M (`2650`).
+- Cách làm (`train.nurec` 0.4.0, `rectify_front`, `tools/rectify_ncore_camera.py`): remap `image_00` (pinhole 1408×376, ~103° ngang) về `camera_front_wide_120fov` (F-theta 1920×1080, intrinsics đọc từ clip demo của NVIDIA), inpaint Telea phần ngoài trường nhìn (55 % ảnh đích) và đánh dấu trong mask ego. Chỉ clip đưa cho NuRec suy luận là bản rectify; refine và eval đọc clip gốc nên số đo so được.
+- Hạn chế: một cảnh, một split; sai số giữa các lần refine chừng 0,4 dB (xem mục 5), nên chênh dưới ~0,5 dB (4M so với 2M) chưa kết luận chắc. Chênh 3,3 dB của rectify lớn hơn nhiều, nhưng chưa lặp lại trên cảnh khác. Vùng inpaint nhìn loang (xem `videos/flythrough.mp4`); chưa thử thu hẹp trường nhìn đích để giảm vùng inpaint. Reality View, Fixer chưa chạy lại với PLY này.
+- Kết quả: `results/long_drive_fullopt_0412/kitti/nurec_front_{2M,4M}_{,rectify_}every8_*`.
+- **Reality View + Fixer với PLY rectify (`82db`)**: dựng chase 1024×576, 464 khung (0–463), hai rig (mặc định và chưa thấy), Fixer mode full. Mất khoảng 2 phút dựng và 3 phút Fixer mỗi rig trên RTX 4090. Chất lượng **chưa tốt**: cả hai rig có vệt xanh lớn (Gaussian trời trôi nổi) và lá nhoè, Fixer làm mịn nhưng thêm hoa văn dạng lưới. PLY không rectify (`92e8`, rig mặc định, không Fixer) cũng có vệt trời tương tự, nên rectify không làm Reality View tốt hơn; điểm PSNR tăng nằm ở các khung test gần quỹ đạo thật, không phải ở góc nhìn lạ. Hai video không cùng góc camera ở cùng thời điểm (chưa tìm ra nguyên nhân; nghi `ncore_render_chase.py` ước lượng mặt đất từ PLY), nên chưa so được từng khung. Video: `results/long_drive_fullopt_0412/reality_view/rect2m_82db/`.
 
 Giá trị trong `summary.json` của `eval.ncore` (không ghép trời) lệch nhẹ so với cột trên (ví dụ N1 18,93, N2 19,19, `cae4` 19,32) vì hai lần chấm dùng hai đường chạy khác nhau của cùng công cụ; kết luận không đổi.
 
@@ -76,6 +93,7 @@ Kết luận:
 - Refine 30k → 81k: +0,26 dB (18,93 → 19,19). Gần hết lợi ích ở 30k.
 - pa-multiview chưa refine kém pa-front chưa refine (8,00 so với 10,9, khác split nên không so thẳng); sau refine ngang nhau. Chưa kiểm số học việc hiệu chỉnh camera mắt cá, nên chưa loại trừ lỗi calibration.
 - Mọi NuRec trên cảnh này đều dưới F1 (21,66) và C3 (25,16); PSNR cao nhất 19,3 dB.
+- **Không giới hạn Gaussian (`2650`, 05/12/2026)**: 29,2 triệu Gaussian (15,8 lần `cae4`), refine 30k bước mất 4.712 giây (so với 252 giây), train PSNR 14,15 → 19,41 (`cae4`: 15,97 → 21,23), test (khung 863, 2 view) PSNR 18,81, SSIM 0,565, LPIPS 0,397 (`cae4`: 19,32, 0,591, 0,479). PSNR và SSIM thấp hơn, LPIPS tốt hơn, nhưng chỉ có 2 view test nên chênh 0,5 dB nằm trong nhiễu. Rất đắt (79 phút, VRAM 11 GB khi refine) mà không tăng điểm trên số liệu hiện có. Một cách đọc: 30k bước chưa đủ để tối ưu 29 triệu Gaussian (train PSNR sau refine thấp hơn 1,8 dB); chưa thử nhiều bước hơn. Mặc định của NVIDIA (README Instant NuRec) là `--merge --n-gaussians 2000000` kèm `--max-chunks 8`, đúng cấu hình `cae4`. README cũng khuyên rectify camera nguồn về intrinsics huấn luyện (F-theta 120°, 784×448, `docs/camera_rectification.md`); `image_00` của KITTI-360 hiện đi thẳng vào `pa-front` mà chưa rectify (chỉ camera mắt cá được resample bằng `rectify120`), chưa thử.
 
 ## 5. Instant NuRec trên Waymo
 
@@ -99,7 +117,16 @@ Full data (context và refine dùng mọi khung trừ khung cuối; test = khung
 | pa-multiview 3 camera | 15,56 / 20,67 | **21,86** / 21,63 | 0,536 | 19,26 → 24,77 |
 | pa-multiview 5 camera | 15,26 / 20,62 | 21,84 / 21,16 | 0,536 | 19,52 → 24,60 |
 
-Chỉ 5 view test nên số rất nhiễu; không kết luận được mv3 hơn mv5. Chưa chạy full data cho `pa-front`.
+Chỉ 5 view test nên số rất nhiễu; không kết luận được mv3 hơn mv5.
+
+Chạy lại 05/12/2026 trên máy thuê mới (`envs/waymo_nurec/videos.sh`: full data, 2M Gaussian, refine 30k, không ghép trời, thêm video và Reality View + Fixer cho camera trước `camera_front_50fov`, 198 khung, hai rig như KITTI):
+
+| Model | Chưa refine | Refine | Ghi chú |
+|---|---|---|---|
+| pa-front | 15,85 | 20,82 | lần đầu chạy full data cho pa-front; camera trước 20,8, camera bên 19,5–22,9 |
+| pa-multiview 3 camera (chạy lại) | 15,56 | 22,24 | lần trước 21,86: refine lệch 0,4 dB giữa hai lần chạy, chưa kiểm nguyên nhân (không cố định seed ở mọi chỗ?) |
+
+Video ở `results/long_drive_fullopt_0412/waymo/full-{front,mv3}-2000000-r30000/videos/` (flythrough 3 camera trước, Reality View mặc định và chưa thấy, trước và sau Fixer, eval khung cuối). Xem mắt: render camera trước hợp lý, nhưng quanh giây 10 (khung ~100, chỗ nối hai chunk) có vùng xám trống ở camera trái và camera trước; chưa kiểm nguyên nhân. Reality View của NuRec Waymo nhoè và có vệt dọc như KITTI; Fixer làm mịn nhưng thêm hoa văn dạng lưới ở vùng cây, tường.
 
 ## 6. Reality View + Fixer
 
@@ -156,4 +183,4 @@ Giá chạy 0,575 USD/giờ; giữ máy ở trạng thái dừng tính khoảng 
 - Chunk 3 `038c`: thư mục `videos/` của `train.drivestudio` chỉ có thư mục rỗng `novel_30000` (log ghi đã lưu `front_center_interp.mp4` nhưng file không về máy). Mất khi huỷ máy. Còn `render.novel` (Reality View) và mọi metric.
 - `render.novel` của F1 còn hai thư mục `fixer_frames/` lẻ (3 khung, từ phép đo độ sắc, không có `novel.json`); `d2s render list` bỏ qua chúng, không ảnh hưởng.
 - Số khung đã kiểm bằng `ffprobe`: toàn cảnh 864 (full_set, flythrough NuRec), test 107 (21 cho chunk), Reality View 464 (F1, N2, C3 gộp), 160/144/160 cho ba chunk; lưới 3072×1152. Khung mẫu xem bằng mắt khớp mô tả mục 6 (F1 mềm, C3 sắc nhưng có hạt ở bìa cây, N2 vệt dọc, Fixer làm mềm).
-- Video Waymo NuRec không được giữ (chỉ metric ở `runs/waymo_nurec/`).
+- Video Waymo NuRec: lần đầu (04/12) chỉ chấm điểm, không lưu video; render lại và kéo về ngày 05/12 (mục 5, `runs/waymo_nurec/videos/`).
