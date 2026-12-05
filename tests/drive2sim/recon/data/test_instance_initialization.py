@@ -121,3 +121,21 @@ def test_frames_without_eligible_instances_do_not_read_colors() -> None:
     result = DrivingDataset.get_init_objects(dataset, "DeformableNodes", only_moving=False)
     assert result == {}
     assert dataset.lidar_source.colors.reads == 0
+
+
+def test_actor_initialization_from_camera_geometry_without_lidar() -> None:
+    dataset = _make_dataset()
+    source = dataset.lidar_source
+    points, colors, frames = [], [], []
+    for frame in range(2):
+        value = source.get_lidar_rays(frame)
+        points.append(value["lidar_origins"])
+        colors.append(source.colors[value["lidar_mask"]])
+        frames.append(torch.full((6,), frame))
+    expected = DrivingDataset.get_init_objects(dataset, "RigidNodes", only_moving=False)
+    dataset.depth_geometry = (torch.cat(points), torch.cat(colors), torch.cat(frames))
+    dataset.lidar_source = None
+    actual = DrivingDataset.get_init_objects(dataset, "RigidNodes", only_moving=False)
+    for actor, record in expected.items():
+        torch.testing.assert_close(actual[actor]["pts"], record["pts"])
+        torch.testing.assert_close(actual[actor]["colors"], record["colors"])

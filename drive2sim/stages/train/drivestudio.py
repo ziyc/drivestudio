@@ -410,6 +410,8 @@ def downscale_for_cameras(dataset_config: str, num_cameras: int) -> Optional[lis
 def view_extras(inputs: dict[str, Path]) -> dict[str, Path]:
     """Mask, SMPL và nhãn ``instances`` (từ cache) cần ghép vào cảnh ảo."""
     extra: dict[str, Path] = {}
+    if "depth" in inputs:
+        extra["depth_geometry"] = inputs["depth"]
     if "instances" in inputs:
         inst_root = inputs["instances"]
         for name in ("instances", "dynamic_masks"):
@@ -605,18 +607,23 @@ def has_dynamic_masks(scene_root: Path, extra: dict[str, Path]) -> bool:
     )
 
 
-def write_method_config(params: TrainDrivestudioParams, output_dir: Path) -> Path:
+def write_method_config(
+    params: TrainDrivestudioParams, output_dir: Path, *, has_depth: bool = False
+) -> Path:
     """Gộp ``extends`` của config method rồi ghi bản đầy đủ vào thư mục stage.
 
     Args:
         params: Tham số của stage, để biết file config.
         output_dir: Thư mục của stage.
+        has_depth: Có điểm G2 thay LiDAR; bỏ loss giám sát LiDAR khi bật.
 
     Returns:
         Đường dẫn ``method_config.yaml`` vừa ghi.
     """
     path = output_dir / METHOD_CONFIG
     config = load_config(params.config_file)
+    if has_depth:
+        config["trainer"]["losses"].pop("depth", None)
     if not params.lidar:
         # A-0: không khởi tạo nền từ LiDAR và không có loss depth so với LiDAR; giữ near/far
         # randoms. inverse_depth_smoothness không dùng LiDAR nên giữ nguyên.
@@ -644,14 +651,16 @@ class TrainDrivestudioStage(Stage):
     # ``lidar=False`` (LiDAR vẫn được nạp để đo depth). ``lidar_used`` báo run ``lidar=False``
     # không dùng LiDAR để train, để ``lidar_usage`` của run.json rỗng.
     uses_lidar: ClassVar[bool] = True
+    lidar_substitute: ClassVar[Optional[str]] = "points_init"
     inputs: ClassVar[dict[str, str]] = {
         "scene": "scene",
         "split": "split",
         "instances": "instances",
         "masks": "masks",
         "smpl": "smpl",
+        "depth": "points_init",
     }
-    optional_inputs: ClassVar[frozenset[str]] = frozenset({"instances", "masks", "smpl"})
+    optional_inputs: ClassVar[frozenset[str]] = frozenset({"instances", "masks", "smpl", "depth"})
     outputs: ClassVar[dict[str, str]] = {"model": "model"}
     Params: ClassVar[type[BaseModel]] = TrainDrivestudioParams
 
@@ -683,6 +692,15 @@ class TrainDrivestudioStage(Stage):
         # Cảnh không có box 3D (PVG, DeformableGS trên KITTI-360 không box): không có box, mask
         # vật động; loader DriveStudio phải bỏ hai bước đọc đó thay vì lỗi thiếu file.
         overrides = dict(params.overrides)
+        if "depth" in inputs:
+            overrides["data.depth_geometry"] = str(inputs["depth"].absolute())
+            overrides["data.lidar_source.load_lidar"] = False
+            overrides["data.lidar_source.aabb_from_cameras"] = True
+        elif not ctx.scene.manifest.available.lidar:
+            # A-0 vẫn được phép chạy với nền ngẫu nhiên; actor cần điểm G2.
+            if params.method not in LIDAR_FREE_METHODS or params.lidar:
+                raise ValueError("cảnh không có LiDAR cần artifact init.depth để train actor")
+            overrides["data.lidar_source.load_lidar"] = False
         if not has_dynamic_masks(ctx.scene.root, extra):
             overrides.setdefault("data.pixel_source.load_dynamic_mask", False)
         instances_dir = extra.get("instances", ctx.scene.root / "instances")
@@ -700,7 +718,7 @@ class TrainDrivestudioStage(Stage):
             ctx.output_dir,
             has_sky_masks="sky_masks" in extra,
             has_smpl=SMPL_ENTRY in extra,
-            config_file=write_method_config(params, ctx.output_dir),
+            config_file=write_method_config(params, ctx.output_dir, has_depth="depth" in inputs),
         )
         # Số Gaussian đổi liên tục (densify, cull): segment mở rộng đỡ phân mảnh bộ nhớ GPU
         # (lần hết bộ nhớ trên Kaggle có 2,2 GB đã giữ mà không dùng được).
