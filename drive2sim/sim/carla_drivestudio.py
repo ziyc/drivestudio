@@ -247,8 +247,16 @@ def run_tracks(renderer: "DriveStudioRenderer", stamps: list[int]) -> list[Track
     """Xe, người từ node vật của model: pose (vật → world) từng khung đã tối ưu khi train.
 
     Node ``RigidNodes``, ``SMPLNodes``, ``DeformableNodes`` (lớp con của ``RigidNodes``) có
-    ``instances_trans`` (khung, vật, 3), ``instances_quats`` (wxyz), ``instances_fv`` (vật có mặt ở
-    khung nào) và ``instances_size`` (dài, rộng, cao). Run không có node vật thì rỗng.
+    ``instances_trans`` (khung, vật, 3), ``instances_quats`` (wxyz; ``SMPLNodes`` lưu quat gốc dạng
+    (khung, người, 1, 4), được đưa về (khung, người, 4)), ``instances_fv`` (vật có mặt ở khung nào)
+    và ``instances_size`` (dài, rộng, cao). Run không có node vật thì rỗng.
+
+    Args:
+        renderer: Renderer của run, có ``trainer.models``.
+        stamps: Mốc thời gian (micro giây) của từng khung.
+
+    Returns:
+        Mỗi vật có mặt ở ít nhất một khung là một ``Track`` (``<tên node>_<chỉ số>``).
     """
     from scipy.spatial.transform import Rotation
 
@@ -258,8 +266,9 @@ def run_tracks(renderer: "DriveStudioRenderer", stamps: list[int]) -> list[Track
         if kind not in NODE_LABELS or getattr(node, "instances_trans", None) is None:
             continue
         trans = node.instances_trans.detach().cpu().numpy().astype(np.float64)
-        quats = node.instances_quats.detach().cpu().numpy().astype(np.float64)
         visible = node.instances_fv.detach().cpu().numpy().astype(bool)
+        quats = node.instances_quats.detach().cpu().numpy().astype(np.float64)
+        quats = quats.reshape(*visible.shape, 4)
         sizes = node.instances_size.detach().cpu().numpy().astype(np.float64)
         frames_total = min(len(stamps), len(trans))
         for i in range(trans.shape[1]):

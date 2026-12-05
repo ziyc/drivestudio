@@ -35,10 +35,11 @@ class RigidNodes:
 
 
 class SMPLNodes(RigidNodes):
-    """Node người giả."""
+    """Node người giả; quat gốc dạng (khung, người, 1, 4) như ``recon/models/nodes/smpl.py``."""
 
     def __init__(self) -> None:
         super().__init__()
+        self.instances_quats = self.instances_quats.unsqueeze(2)
         self.instances_size = torch.tensor([[0.6, 0.6, 1.7], [0.6, 0.6, 1.7]])
 
 
