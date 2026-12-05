@@ -62,6 +62,8 @@ export function EditVersionBar({ runId, fingerprint, trackIds, edit, onLoad, get
   const [diff, setDiff] = useState<ActorDiff[] | null>(null);
   const [recording, setRecording] = useState(false);
   const recorder = useRef<MediaRecorder | null>(null);
+  const draftQueue = useRef<Promise<unknown>>(Promise.resolve());
+  const recordedSource = useRef<{ edit: ActorEdit; cameraPath: string; base: string | null } | null>(null);
   const unsaved = !sameEdit(edit, baseEdit);
   const items = versions.data?.items ?? [];
   const meta: EditMetaItem | undefined = items.find((item) => item.edit_id === base);
@@ -100,11 +102,13 @@ export function EditVersionBar({ runId, fingerprint, trackIds, edit, onLoad, get
     if (!ready) return;
     const timer = window.setTimeout(() => {
       const url = `/api/runs/${seg(runId)}/edits/draft`;
-      const request = unsaved ? api(url, { method: "PUT", body: JSON.stringify({ base, name, edit }) }) : del(url);
-      request.catch((err) => setError(asApiError(err)));
+      // Giữ thứ tự PUT/DELETE: yêu cầu cũ chậm không ghi đè nháp mới.
+      draftQueue.current = draftQueue.current.catch(() => undefined).then(() =>
+        unsaved ? api(url, { method: "PUT", body: JSON.stringify({ base, name, edit }) }) : del(url)
+      ).catch((err) => setError(asApiError(err)));
     }, DRAFT_DEBOUNCE_MS);
     return () => window.clearTimeout(timer);
-  }, [edit, base, name, unsaved, ready]);
+  }, [edit, base, name, unsaved, ready, runId]);
 
   const run = async (work: () => Promise<void>) => {
     setBusy(true);
@@ -169,14 +173,25 @@ export function EditVersionBar({ runId, fingerprint, trackIds, edit, onLoad, get
   const startRecording = () => {
     const canvas = getCanvas();
     if (!canvas || typeof MediaRecorder === "undefined") return setError(asApiError(t("viewer.edits.record_unsupported")));
+    try {
     const type = ["video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm"].find((mime) => MediaRecorder.isTypeSupported(mime)) ?? "";
     const stream = canvas.captureStream(RECORD_FPS);
     const chunks: Blob[] = [];
-    const media = new MediaRecorder(stream, type ? { mimeType: type } : undefined);
+    let media: MediaRecorder;
+    try {
+      media = new MediaRecorder(stream, type ? { mimeType: type } : undefined);
+    } catch (err) {
+      stream.getTracks().forEach((track) => track.stop());
+      throw err;
+    }
     const started = new Date();
     const snapshot = { base, meta, edit, unsaved };
     media.ondataavailable = (event) => event.data.size && chunks.push(event.data);
+    recordedSource.current = { edit, cameraPath, base };
     media.onstop = () => {
+      recorder.current = null;
+      recordedSource.current = null;
+      setRecording(false);
       stream.getTracks().forEach((track) => track.stop());
       const stamp = started.toISOString().replace(/[-:]/g, "").replace(/\..*/, "Z");
       const tag = snapshot.base ? `${snapshot.base}${snapshot.unsaved ? "-unsaved" : ""}` : snapshot.unsaved ? "draft" : "recording";
@@ -197,18 +212,41 @@ export function EditVersionBar({ runId, fingerprint, trackIds, edit, onLoad, get
       };
       download(new Blob([JSON.stringify(sidecar, null, 2)], { type: "application/json" }), `${stem}.json`);
     };
-    media.start(1000);
+    media.onerror = () => {
+      stream.getTracks().forEach((track) => track.stop());
+      recorder.current = null;
+      setRecording(false);
+      setPlaying(false);
+      setError(asApiError(t("viewer.edits.record_unsupported")));
+    };
+    try {
+      media.start(1000);
+    } catch (err) {
+      stream.getTracks().forEach((track) => track.stop());
+      throw err;
+    }
     recorder.current = media;
     setRecording(true);
     setPlaying(true);
+    } catch (err) {
+      setError(asApiError(err));
+    }
   };
   const stopRecording = () => {
-    recorder.current?.stop();
+    if (recorder.current && recorder.current.state !== "inactive") recorder.current.stop();
     recorder.current = null;
     setRecording(false);
     setPlaying(false);
   };
-  useEffect(() => () => recorder.current?.stop(), []);
+  // Đổi cảnh khi đang quay phải kết thúc clip trước; sidecar mô tả một nguồn duy nhất.
+  useEffect(() => {
+    const source = recordedSource.current;
+    if (source && (source.edit !== edit || source.cameraPath !== cameraPath || source.base !== base)) stopRecording();
+  }, [edit, cameraPath, base]);
+  useEffect(() => () => {
+    const media = recorder.current;
+    if (media && media.state !== "inactive") media.stop();
+  }, []);
 
   return (
     <div className="stack edit-bar" style={{ gap: 8 }}>

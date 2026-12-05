@@ -802,11 +802,44 @@ có thể về đường `--run`. Không áp quy tắc mô phỏng này để c�
 có sẵn vẫn giữ mặc định cũ. Với gói có timeline thật, reader kiểm cả giá trị timestamp trùng
 USDZ, không chỉ số lượng khung.
 
-### 7.2 Phiên bản chỉnh actor (`edit.json`, L3, đang làm)
+### 7.2 Phiên bản chỉnh actor (`edit.json`, L3 MVP trên gói)
 
 Phiên bản chỉnh actor trên gói xem trước nằm ở `d2s/edits/<edit_id>/edit.json` (schema
-`ActorEdit`) cạnh `meta.json` (`ActorEditMeta`); nháp tự lưu ở `d2s/edits/draft.json`. Mô tả đầy
-đủ (công thức điểm mốc, vân tay gói, API) sẽ đồng bộ vào tài liệu này khi xong L3.
+`ActorEdit`) cạnh `meta.json` (`ActorEditMeta`); nháp tự lưu ở `d2s/edits/draft.json`.
+
+- `edit_id`: `YYYYMMDD-HHMMSS-<4 hex>`. Lưu tạo phiên bản mới trong thư mục `.partial`, sau đó
+  đổi tên nguyên tử; không có API cập nhật phiên bản. `parent` giữ cây phiên bản; xoá cha không
+  xoá con. Nháp có `base`, `name`, `updated_utc`, `edit`, được thay nguyên tử.
+- `package.fingerprint`: SHA-256 metadata và pose của gói theo thứ tự `preview.json`,
+  `actor_poses.json`, `human_poses.json`, `boxes.json` (file vắng bỏ qua). `track_ids` ghi danh
+  sách actor lúc tạo. Vân tay này không băm toàn bộ SPZ, skin hoặc sky; không chứng nhận nội
+  dung Gaussian bất biến. `meta.json` có `fingerprint` gói, `edit_fingerprint` SHA-256 byte của
+  `edit.json`, `name`, `parent`, `created_utc`, `summary` (`hidden`, `deleted`, `moved`).
+- Actor vắng trong `actors` giữ bản ghi. `state`: `visible`, `hidden` (bật lại được), `deleted`
+  (loại khỏi cảnh chỉnh); không sửa/xoá SPZ gốc. `box_only_actors` chỉ đổi trạng thái.
+- `keys` tăng dần, không trùng. `frame` tính từ 0 và actor phải có mặt; `T` gồm 16 số hữu hạn
+  theo hàng, phép xoay SO(3) (không scale, shear hay phản chiếu), hàng cuối `0 0 0 1`.
+  Tại mốc k, delta world `D_k = T_k · R_k⁻¹`. Giữa mốc, nội suy phần dời tuyến tính và phần
+  quay bằng quaternion slerp đường ngắn nhất; ngoài dải mốc giữ delta gần nhất. Pose mới
+  `P_f = D(f) · R_f`; bản ghi `null` vẫn vắng. Một mốc dời/xoay cả quỹ đạo. SMPL áp delta sau
+  khi uốn xương; không sửa dáng. Python và TS chạy cùng fixtures.
+- Lưu mới từ chối track lạ, mốc vắng và vân tay gói khác. Đọc bản cũ trả `fingerprint_ok` và
+  `missing_tracks`; viewer/`PackageScene` cảnh báo khi vân tay lệch. Video CLI từ chối gói lệch
+  và edit bị thay byte so với `meta.json`.
+
+Video trình duyệt: `.webm` kèm JSON có `run_id`, `edit_id` (có thể null), `edit_fingerprint`
+(null nếu nháp), `package_fingerprint`, `unsaved_changes`, nội dung `edit`, `camera_path`, FPS
+và thời điểm quay. Đây là ghi canvas theo thời gian thực, không đảm bảo từng khung gói có một
+khung video. Đổi phiên bản/chỉnh actor hoặc đường camera thì kết thúc clip đang quay.
+
+Video server qua `d2s edit render`: thư mục đích mới chứa `video.mp4`, bản sao byte `edit.json`,
+và `video.json` có `run_id`, `edit_id`, hai vân tay, `camera`, `camera_path: recorded`, `start`
+(bao gồm), `stop` (không bao gồm), `num_frames`, `width`, `height`, `fps`, `created_utc`. Không
+có `schema_version` vì đây là sidecar provenance, không phải artifact engine. Mặc định 640×360,
+camera đầu theo tên, hết timeline, FPS theo trung vị bước timeline (một khung: 10 Hz); kích
+thước chẵn dương. Ghi vào `<out>.partial`, lỗi thì dọn, xong đổi tên; không ghi đè output có
+sẵn. CLI chạy tại chỗ trong môi trường GPU, không gửi Kaggle/Colab; chưa có route queue Studio,
+chưa áp vào `render.novel` hoặc CARLA.
 
 ```json
 {
@@ -1139,6 +1172,8 @@ Lệnh có dạng `d2s <nhóm> <hành động> [tuỳ chọn]`. Tuỳ chọn dà
 | `d2s benchmark list` / `d2s benchmark <file.yaml\|tên> [--out <file.json>] [--allow-missing]` | Liệt kê file trong `benchmarks/` hoặc dựng bảng benchmark theo file định nghĩa (mục 6.5): xếp hạng từng nhóm run, chọn run thắng, liệt kê đoạn đường hỏng; chỉ đọc file kết quả của run, không chạy GPU; `--allow-missing` bỏ qua run thiếu trên máy và ghi cảnh báo |
 | `d2s pack <run_id>... --output <file.tar> [--dry-run]` | Gói đầy đủ các run đã chọn, gồm mọi checkpoint, cảnh chuẩn và cache được tham chiếu. `--dry-run` chỉ kiểm kê đường dẫn và dung lượng. Không ghi đè file có sẵn, không gói run đang chạy. Kèm mô hình SMPL cần thiết tại smpl_models/SMPL_NEUTRAL.pkl; bỏ view/viewer tạm có thể dựng lại và thông tin đăng nhập; không lấy dữ liệu gốc ngoài cảnh chuẩn. |
 | `d2s export ply <run_id>` / `d2s export preview <run_id>` | Chạy lại stage export cho một run |
+| `d2s edit list <run_id>`; `d2s edit show <run_id> <edit_id>`; `d2s edit delete <run_id> <edit_id>` | Liệt kê, đọc, xoá phiên bản chỉnh actor; xoá hỏi xác nhận hoặc `--yes` |
+| `d2s edit render <run_id> <edit_id> --out <thư_mục_mới> [--camera <id>] [--width <pixel>] [--height <pixel>] [--fps <Hz>] [--start <khung>] [--stop <khung>]` | Render camera ghi sẵn bằng PackageScene có edit; môi trường GPU; output và giới hạn ở mục 7.2 |
 | `d2s render novel <run_id> [--name <nhãn>] [--camera <camera_id>] [--shift-right <m>] [--shift-up <m>] [--yaw <độ>] [--pitch <độ>] [--trajectory <file>] [--model opencv_pinhole\|opencv_fisheye\|ftheta] [--fov <độ>] [--size <rộng>x<cao>] [--frames <đầu>,<cuối>] [--fps <số>] [--preset chase] [--fixer] [--fixer-mode full\|holes] [--fixer-dtype auto\|bf16\|fp16\|fp32]` | Chạy `render.novel` (L2, ARCHITECTURE mục 2.20): video theo quỹ đạo mới vào `render.novel/<render_id>/`, các lần render trước giữ nguyên; in `render_id`. Mặc định quỹ đạo của camera `--camera` (camera đầu của split) qua mọi khung; `--shift-right`, `--shift-up` dời camera theo trục phải và trục lên của chính nó (mét), `--yaw` (dương quay trái), `--pitch` (dương ngẩng lên) xoay quanh tâm camera; `--trajectory` đọc `trajectory.json` (mục 8.1) thay cho các tuỳ chọn dời, xoay. `--preset chase` dựng camera bay sau xe (mục 8.1). `--fixer` vá từng khung bằng Fixer và ghi thêm `novel_fixer.mp4` (cần `envs/install_fixer.sh`, thiếu thì lỗi tham số); `--fixer-mode holes` chỉ thay chỗ splat phủ ít; `--fixer-dtype` chọn kiểu số (T4: `auto` hoặc `fp32`). Approach dưới L2 hoặc run chưa có checkpoint trên máy (run Kaggle, Colab chưa `pull`): mã thoát `3` |
 | `d2s render list <run_id>` / `d2s render delete <run_id> <render_id>` | Liệt kê các lần render quỹ đạo mới của run (nội dung `novel.json`); xoá một lần render, hỏi xác nhận |
 | `d2s cache list [--scene <scene_id>]` / `d2s cache gc [--scene <scene_id>]` | Xem, dọn cache |
@@ -1275,6 +1310,10 @@ Route đã có (`drive2sim/studio/api/routes/`):
 | `DELETE /api/runs/{run_id}` | `{"removed": [...]}`; `409` khi run đang chạy | `run delete` |
 | `POST /api/runs/{run_id}/export` | Thân `{"kind": "ply" \| "preview"}`; đặt lại stage export rồi xếp run vào hàng đợi | `export ply`, `export preview` |
 | `GET /api/runs/{run_id}/renders` | Các lần render quỹ đạo mới của run, mới nhất trước: nội dung `novel.json` kèm `video_url` (`/files/...novel.mp4`), `fixer_video_url` (khi có vòng Fixer) và `trajectory_url` (`/files/...trajectory.json`) cho viewer phát lại | `render list` |
+| `GET /api/runs/{run_id}/actors` | Actor gói: `fingerprint`, `schema_version`, `num_frames`, `items`, `total`; mỗi item có track, loại, khoảng khung, editable |
+| `GET/POST /api/runs/{run_id}/edits` | GET: `items`, `total`, `fingerprint`, từng meta có `fingerprint_ok`, `parent_missing`. POST: `{name, parent, edit}`, trả meta (`201`); vân tay lệch `409`, nội dung sai `400` |
+| `GET/DELETE /api/runs/{run_id}/edits/{edit_id}` | GET: `meta`, `edit`, `fingerprint_ok`, `missing_tracks`; DELETE: `removed`; không có edit `404` |
+| `GET/PUT/DELETE /api/runs/{run_id}/edits/draft` | GET: `draft` hoặc null, `fingerprint_ok`; PUT: `{base, name, edit}`, trả `draft`; DELETE: `removed`. Khai báo route trước `{edit_id}`. Các route actor/edit yêu cầu gói có `done`, thiếu trả `409` |
 | `POST /api/runs/{run_id}/renders` | Thân `{"name": "...", "params": {...}}` với `params` cùng tên tham số của `render.novel` (`camera`, `shift_right_m`, `shift_up_m`, `yaw_deg`, `pitch_deg`, `model`, `fov_deg`, `width`, `height`, `frames`, `fps`, `preset`, `fixer`, `fixer_mode`, `fixer_dtype`); tạo `render_id`, đặt lại stage rồi xếp run vào hàng đợi; trả `{"render_id"}` (`202`). Approach dưới L2 hoặc run chưa có checkpoint trên máy (run Kaggle, Colab chưa `pull`): `422 level_too_low`; run đang chạy hoặc đang render: `409` | `render novel` |
 | `DELETE /api/runs/{run_id}/renders/{render_id}` | Xoá một lần render; `409` khi run đang chạy | `render delete` |
 | `GET /api/cache[?scene_id=&refresh=false]`, `POST /api/cache/gc` | Liệt kê (kèm `size_bytes`, `used_by`; đệm ngắn hạn 20 giây để tránh quét đĩa lặp lại trên ổ lớn, truyền `refresh=1` hoặc sau khi dọn/xoá/xong run sẽ tính lại ngay); dọn, thân `scene_id`, `dry_run` | `cache list`, `cache gc` |

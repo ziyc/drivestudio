@@ -182,3 +182,22 @@ def test_apply_to_human_rotates_about_the_human_origin() -> None:
         [out[1][0]],
         [[0.0, -1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 3.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]],
     )
+
+
+@pytest.mark.parametrize(
+    "rotation",
+    [
+        [2, 0, 0, 0, 1, 0, 0, 0, 1],
+        [1, 0.2, 0, 0, 1, 0, 0, 0, 1],
+        [-1, 0, 0, 0, 1, 0, 0, 0, 1],
+        [0, 0, 0, 0, 0, 0, 0, 0, 0],
+    ],
+)
+def test_actor_key_rejects_nonrigid_rotation(rotation: list[float]) -> None:
+    from drive2sim.core.schema import ActorKey
+
+    pose = translation()
+    for i in range(3):
+        pose[i * 4 : i * 4 + 3] = rotation[i * 3 : i * 3 + 3]
+    with pytest.raises(ValueError, match="rotation"):
+        ActorKey(frame=0, T=pose)

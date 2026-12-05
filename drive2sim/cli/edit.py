@@ -45,6 +45,17 @@ def register(
     delete.add_argument("run_id")
     delete.add_argument("edit_id")
     delete.set_defaults(handler=edit_delete)
+    render = actions.add_parser("render", parents=[common], help="render video gói có phiên bản")
+    render.add_argument("run_id")
+    render.add_argument("edit_id")
+    render.add_argument("--out", required=True, type=Path, help="thư mục kết quả mới")
+    render.add_argument("--camera", default=None, help="camera của gói")
+    render.add_argument("--width", type=int, default=640)
+    render.add_argument("--height", type=int, default=360)
+    render.add_argument("--fps", type=float, default=None)
+    render.add_argument("--start", type=int, default=0)
+    render.add_argument("--stop", type=int, default=None)
+    render.set_defaults(handler=edit_render)
 
 
 def _current_fingerprint(run_dir: Path) -> Optional[str]:
@@ -116,4 +127,31 @@ def edit_delete(args: argparse.Namespace) -> int:
     confirm(args, f"Xoá phiên bản {args.edit_id} của run {args.run_id}?", [rel])
     edits.delete_edit(run_dir, args.edit_id)
     emit(args, {"removed": args.edit_id}, f"đã xoá {rel}")
+    return 0
+
+
+def edit_render(args: argparse.Namespace) -> int:
+    """Render camera ghi sẵn từ gói có phiên bản trong môi trường GPU hiện tại.
+
+    Args:
+        args: Tham số dòng lệnh có run, edit, camera, kích thước và dải khung.
+
+    Returns:
+        Mã thoát 0 sau khi đã ghi video và nguồn gốc nguyên tử.
+    """
+    from drive2sim.sim.package_video import render_package_video
+
+    run_dir = Workdir.from_env(args.workdir).find_run(args.run_id)
+    result = render_package_video(
+        run_dir,
+        args.edit_id,
+        args.out,
+        camera_id=args.camera,
+        width=args.width,
+        height=args.height,
+        fps=args.fps,
+        start=args.start,
+        stop=args.stop,
+    )
+    emit(args, result, f"đã ghi {args.out / 'video.mp4'}")
     return 0

@@ -309,3 +309,20 @@ là L1; code không đổi):
    kiểm tra).
 2. Có plugin vẽ Gaussian trong UE5 nào chạy được với CARLA 1.0 (phương án D; chưa kiểm tra).
 3. Gói có nên mang LiDAR mô phỏng sau này không (hiện server trả `UNIMPLEMENTED`).
+
+
+### Chỉnh actor trên gói và video có phiên bản (L3 MVP, 05/12/2026)
+
+`PackageScene(..., edit=ActorEdit)` áp delta world lên xe và người sau uốn SMPL; bỏ actor
+`hidden`/`deleted`. Viewer Spark dùng cùng phép nội suy với fixtures Python/TS. API và kho phiên
+bản theo CONTRACTS mục 7.2, 11.3. Gói 0.2 chưa có `boxes.json` vẫn chỉnh Gaussian actor được;
+hộp chọn được suy từ Gaussian, nhãn và khoảng xuất hiện cho actor chỉ hộp có thể thiếu.
+
+`d2s edit render RUN EDIT --out THU_MUC_MOI --start 0 --stop 3` render camera ghi sẵn qua
+`PackageScene`, không nạp checkpoint, ghi MP4 và nguồn phiên bản. Cần môi trường GPU có torch,
+gsplat, imageio/ffmpeg. Đây là đường riêng với video canvas realtime và `render.novel`; chưa
+nhận quỹ đạo camera tuỳ ý từ viewer. Kiểm tự động dùng cảnh/encoder giả chỉ xác nhận luồng,
+provenance và dọn khi lỗi; không chứng nhận chất lượng ảnh hoặc tốc độ GPU.
+
+Chưa làm: thêm/nhân bản actor, lấp mặt chưa thấy, sửa dáng SMPL, nền/bóng theo actor, áp edit vào
+USDZ cho CARLA hoặc renderer checkpoint. Không nâng mức approach lên L3 chỉ vì gói có edit.
