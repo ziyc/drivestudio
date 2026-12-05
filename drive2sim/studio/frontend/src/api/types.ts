@@ -6,6 +6,8 @@ import type { Summary } from "./generated/summary";
 import type { EnvRecord } from "./generated/env";
 import type { ValidationReport } from "./generated/report";
 import type { Approach as ApproachFile } from "./generated/approach";
+import type { ActorEdit } from "./generated/actoredit";
+export type { ActorEdit, ActorEditEntry } from "./generated/actoredit";
 export type { Manifest } from "./generated/manifest";
 export type { RunRecord, StageRecord } from "./generated/run";
 export type { Split } from "./generated/split";
@@ -437,4 +439,62 @@ export interface KaggleStatus {
   /** Trạng thái notebook; null khi không hỏi được Kaggle (lý do ở status_error). */
   status: string | null;
   status_error: string | null;
+}
+
+/** Một actor của gói xem trước (GET /api/runs/{id}/actors, ``sim/actors.list_actors``). */
+export interface ActorItem {
+  track_id: string;
+  kind: "rigid" | "human" | "box_only";
+  /** Node DriveStudio suy từ tên track (RigidNodes, SMPLNodes, DeformableNodes, BezierNodes). */
+  node: string;
+  /** Nhãn từ boxes.json (gói 0.3); null ở gói 0.2. */
+  label: string | null;
+  size: number[] | null;
+  /** [đầu, cuối] khung có mặt; null nếu không biết (actor chỉ có hộp của gói 0.2). */
+  frames: [number, number] | null;
+  present_frames: number;
+  has_gaussians: boolean;
+  /** Nhận điểm mốc quỹ đạo (actor chỉ có hộp chỉ đổi được trạng thái). */
+  editable: boolean;
+}
+
+export interface ActorList {
+  fingerprint: string;
+  schema_version: string | null;
+  num_frames: number;
+  items: ActorItem[];
+  total: number;
+}
+
+/** meta.json của một phiên bản chỉnh actor, cộng cờ so với gói hiện tại (GET …/edits). */
+export interface EditMetaItem {
+  edit_id: string;
+  name: string;
+  parent: string | null;
+  created_utc: string;
+  fingerprint: string;
+  edit_fingerprint: string;
+  summary: { hidden: number; deleted: number; moved: number };
+  fingerprint_ok: boolean;
+  parent_missing: boolean;
+}
+
+export interface EditList {
+  items: EditMetaItem[];
+  total: number;
+  fingerprint: string;
+}
+
+export interface EditDetail {
+  meta: Omit<EditMetaItem, "fingerprint_ok" | "parent_missing">;
+  edit: ActorEdit;
+  fingerprint_ok: boolean;
+  missing_tracks: string[];
+}
+
+export interface EditDraft {
+  base: string | null;
+  name: string;
+  updated_utc: string;
+  edit: ActorEdit;
 }

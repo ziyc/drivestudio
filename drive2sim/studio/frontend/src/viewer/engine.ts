@@ -1,6 +1,8 @@
 // Lõi của trang xem 3D: một cảnh three.js vẽ Gaussian splat bằng Spark (World Labs, MIT), điều khiển
 // bằng chuột (OrbitControls). Tách khỏi React để trang chỉ gọi vài hàm: nạp file, đặt trục, đặt pose
 // của xe theo khung, căn lại góc nhìn. Máy xem chỉ cần WebGL2 (ARCHITECTURE mục 2.13).
+// Chỉnh actor (L3): chọn xe, người bằng click (tia chuột cắt hộp bao Gaussian của actor đặt theo pose
+// khung hiện tại), viền sáng actor đang chọn, đặt pose người đã áp phiên bản (setHumanPoses).
 import { SparkRenderer, SplatMesh, SplatSkinning, SplatSkinningMode } from "@sparkjsdev/spark";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
@@ -238,6 +240,31 @@ const SKY_FRAGMENT = /* glsl */ `
     gl_FragColor = vec4(texture2D(atlas, uv).rgb, 1.0);
   }`;
 
+/** Màu viền của actor đang chọn. */
+const SELECT_COLOR = 0x38bdf8;
+/** Nhấn rồi nhả chuột trong chừng này điểm ảnh và mili giây thì là click (không phải kéo xoay). */
+const CLICK_MAX_MOVE_PX = 5;
+const CLICK_MAX_MS = 500;
+
+/**
+ * Hộp bao của một actor trong hệ của actor: phân vị 1–99% tâm Gaussian trên mỗi trục (bỏ vài
+ * Gaussian rời xa thân xe). Gói 0.2 chưa có boxes.json nên đây là hộp dùng để chọn bằng click.
+ */
+function localBox(mesh: SplatMesh): THREE.Box3 | null {
+  const axes: number[][] = [[], [], []];
+  mesh.forEachSplat((_, center) => {
+    axes[0].push(center.x);
+    axes[1].push(center.y);
+    axes[2].push(center.z);
+  });
+  if (!axes[0].length) return null;
+  const sorted = axes.map((values) => Float32Array.from(values).sort());
+  return new THREE.Box3(
+    new THREE.Vector3(...sorted.map((v) => quantile(v, 0.01))),
+    new THREE.Vector3(...sorted.map((v) => quantile(v, 0.99))),
+  );
+}
+
 export class SplatViewer {
   private renderer: THREE.WebGLRenderer;
   private fovOverride: number | null = null;
@@ -278,6 +305,15 @@ export class SplatViewer {
   private raycaster = new THREE.Raycaster();
   /** Gọi khi người xem nhấp đúp bay tới một điểm (trang tắt "bám camera" để camera không bị kéo về). */
   onFly?: () => void;
+  /** Có thì click vào cảnh chọn actor: track id trúng tia chuột, null khi click ra ngoài actor. */
+  onPickActor?: (trackId: string | null) => void;
+  /** Hộp bao của từng actor trong hệ của actor (tính một lần khi cần). */
+  private boxes = new Map<string, THREE.Box3 | null>();
+  /** Pose người đã áp phiên bản chỉnh actor ([F][H], cùng thứ tự track_ids); null là theo gói. */
+  private humanPoses: (number[] | null)[][] | null = null;
+  private selected: string | null = null;
+  private highlight: THREE.LineSegments | null = null;
+  private pointerDown: { x: number; y: number; time: number } | null = null;
 
   constructor(private host: HTMLElement) {
     this.renderer = new THREE.WebGLRenderer({ antialias: false });
@@ -304,6 +340,8 @@ export class SplatViewer {
     this.observer.observe(host);
     this.resize();
     this.renderer.domElement.addEventListener("dblclick", this.onDoubleClick);
+    this.renderer.domElement.addEventListener("pointerdown", this.onPointerDown);
+    this.renderer.domElement.addEventListener("pointerup", this.onPointerUp);
     this.renderer.setAnimationLoop(() => this.frame());
   }
 
@@ -487,9 +525,10 @@ export class SplatViewer {
     const frames = motion.T_object_world.length;
     const a = Math.min(index, frames - 1);
     const b = Math.min(next, frames - 1);
+    const table = this.humanPoses ?? motion.T_object_world;
     for (const human of this.humans) {
-      const pose = motion.T_object_world[a]?.[human.index];
-      const after = motion.T_object_world[b]?.[human.index];
+      const pose = table[a]?.[human.index];
+      const after = table[b]?.[human.index];
       human.mesh.visible = pose != null;
       if (!pose) continue;
       // Người chỉ có mặt ở khung này thì không nội suy.
@@ -504,15 +543,115 @@ export class SplatViewer {
         human.skinning.setBoneQuatPos(bone, _rotA, _posA);
       }
       human.skinning.updateBones();
-      const end = after ?? pose;
-      human.mesh.matrix.makeTranslation(
-        pose[3] + (end[3] - pose[3]) * t,
-        pose[7] + (end[7] - pose[7]) * t,
-        pose[11] + (end[11] - pose[11]) * t,
-      );
+      // Gói chỉ có phần dời; phiên bản chỉnh actor có thể thêm phần xoay (quanh gốc của người).
+      blendPose(pose, after ?? pose, t, human.mesh.matrix);
       human.mesh.matrixWorldNeedsUpdate = true;
     }
+    this.updateHighlight();
     this.invalidate();
+  }
+
+  /** Pose người đã áp phiên bản ([F][H] như human_poses.json); null là theo gói. Gọi setHumanFrame sau. */
+  setHumanPoses(table: (number[] | null)[][] | null): void {
+    this.humanPoses = table;
+  }
+
+  /** Mesh của một actor (xe hoặc người) theo track id. */
+  private actorMesh(trackId: string): SplatMesh | null {
+    return this.actors.get(trackId) ?? this.humans.find((human) => this.motion?.track_ids[human.index] === trackId)?.mesh ?? null;
+  }
+
+  private actorBox(trackId: string): THREE.Box3 | null {
+    if (!this.boxes.has(trackId)) {
+      const mesh = this.actorMesh(trackId);
+      this.boxes.set(trackId, mesh ? localBox(mesh) : null);
+    }
+    return this.boxes.get(trackId) ?? null;
+  }
+
+  /** Mọi track id có Gaussian (xe, người) mà click chọn được. */
+  private pickable(): [string, SplatMesh][] {
+    const humans = this.humans.map((human) => [this.motion?.track_ids[human.index] ?? "", human.mesh] as [string, SplatMesh]);
+    return [...this.actors.entries(), ...humans].filter(([id]) => !!id);
+  }
+
+  /** Actor đang chọn (viền sáng theo hộp bao, đi theo pose); null là bỏ chọn. */
+  selectActor(trackId: string | null): void {
+    this.selected = trackId;
+    if (!trackId && this.highlight) this.highlight.visible = false;
+    this.updateHighlight();
+    this.invalidate();
+  }
+
+  private updateHighlight(): void {
+    const id = this.selected;
+    const mesh = id ? this.actorMesh(id) : null;
+    const box = id ? this.actorBox(id) : null;
+    if (!mesh || !box) {
+      if (this.highlight) this.highlight.visible = false;
+      return;
+    }
+    if (!this.highlight) {
+      const material = new THREE.LineBasicMaterial({ color: SELECT_COLOR, depthTest: false, transparent: true });
+      this.highlight = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1)), material);
+      this.highlight.matrixAutoUpdate = false;
+      this.highlight.renderOrder = 10;
+      this.highlight.frustumCulled = false;
+      this.root.add(this.highlight);
+    }
+    const size = box.getSize(new THREE.Vector3()).max(new THREE.Vector3(0.05, 0.05, 0.05));
+    const center = box.getCenter(new THREE.Vector3());
+    this.highlight.matrix.copy(mesh.matrix).multiply(new THREE.Matrix4().compose(center, new THREE.Quaternion(), size));
+    this.highlight.matrixWorldNeedsUpdate = true;
+    this.highlight.visible = mesh.visible;
+  }
+
+  private onPointerDown = (event: PointerEvent): void => {
+    this.pointerDown = event.button === 0 ? { x: event.clientX, y: event.clientY, time: performance.now() } : null;
+  };
+
+  /** Click (không kéo) vào cảnh: chọn actor có hộp bao trúng tia chuột gần camera nhất. */
+  private onPointerUp = (event: PointerEvent): void => {
+    const down = this.pointerDown;
+    this.pointerDown = null;
+    if (!down || !this.onPickActor || this.pickBlocked) return;
+    if (Math.hypot(event.clientX - down.x, event.clientY - down.y) > CLICK_MAX_MOVE_PX || performance.now() - down.time > CLICK_MAX_MS) return;
+    this.onPickActor(this.pickActor(event.clientX, event.clientY));
+  };
+
+  /** Khi true (đang kéo gizmo), click không đổi actor đang chọn. */
+  pickBlocked = false;
+
+  /** Track id của actor trúng tia chuột tại điểm (clientX, clientY), null nếu không trúng. */
+  pickActor(clientX: number, clientY: number): string | null {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    const pointer = new THREE.Vector2(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
+    this.raycaster.setFromCamera(pointer, this.camera);
+    this.root.updateMatrixWorld(true);
+    let best: { id: string; distance: number } | null = null;
+    const local = new THREE.Ray();
+    const hit = new THREE.Vector3();
+    for (const [id, mesh] of this.pickable()) {
+      if (!mesh.visible) continue;
+      const box = this.actorBox(id);
+      if (!box) continue;
+      const toLocal = this.root.matrixWorld.clone().multiply(mesh.matrix).invert();
+      local.copy(this.raycaster.ray).applyMatrix4(toLocal);
+      if (!local.intersectBox(box, hit)) continue;
+      const world = hit.applyMatrix4(this.root.matrixWorld.clone().multiply(mesh.matrix));
+      const distance = world.distanceTo(this.raycaster.ray.origin);
+      if (!best || distance < best.distance) best = { id, distance };
+    }
+    return best?.id ?? null;
+  }
+
+  /** Vị trí (toạ độ three.js) tâm hộp bao của actor ở pose hiện tại, để bay camera tới; null nếu đang vắng. */
+  actorCenter(trackId: string): THREE.Vector3 | null {
+    const mesh = this.actorMesh(trackId);
+    const box = this.actorBox(trackId);
+    if (!mesh || !box || !mesh.visible) return null;
+    this.root.updateMatrixWorld(true);
+    return box.getCenter(new THREE.Vector3()).applyMatrix4(this.root.matrixWorld.clone().multiply(mesh.matrix));
   }
 
   /** Nhấp đúp vào cảnh: tìm splat trúng tia từ chuột rồi bay tới gần điểm đó. */
@@ -651,6 +790,10 @@ export class SplatViewer {
     this.actors.clear();
     this.humans = [];
     this.motion = null;
+    this.humanPoses = null;
+    this.boxes.clear();
+    this.selected = null;
+    if (this.highlight) this.highlight.visible = false;
     void this.setSky(null);
   }
 
@@ -706,6 +849,7 @@ export class SplatViewer {
         mesh.matrixWorldNeedsUpdate = true;
       }
     });
+    this.updateHighlight();
     this.invalidate();
   }
 
@@ -848,6 +992,10 @@ export class SplatViewer {
   dispose(): void {
     this.clear();
     this.renderer.domElement.removeEventListener("dblclick", this.onDoubleClick);
+    this.renderer.domElement.removeEventListener("pointerdown", this.onPointerDown);
+    this.renderer.domElement.removeEventListener("pointerup", this.onPointerUp);
+    this.highlight?.geometry.dispose();
+    (this.highlight?.material as THREE.Material | undefined)?.dispose();
     this.observer.disconnect();
     this.renderer.setAnimationLoop(null);
     this.controls.dispose();

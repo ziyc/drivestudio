@@ -584,6 +584,19 @@ pre.log {
 .vpanel header { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 14px; border-bottom: 1px solid var(--line); }
 .vpanel header b { flex: 1; }
 .vpanel-body { padding: 14px; display: flex; flex-direction: column; gap: 16px; overflow-y: auto; }
+/* Tab Actor của Xem 3D (L3): danh sách actor, actor đang chọn, điểm mốc. */
+.actor-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; max-height: 320px; overflow-y: auto; }
+.actor-row { display: flex; align-items: center; gap: 2px; border-radius: 8px; }
+.actor-row.active { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
+.actor-row.hidden .actor-pick, .actor-row.deleted .actor-pick { opacity: 0.55; }
+.actor-row.deleted .actor-pick b { text-decoration: line-through; }
+.actor-pick { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 5px 8px; background: none; border: 0; color: inherit; text-align: left; cursor: pointer; border-radius: 8px; }
+.actor-pick:hover { background: var(--hover, rgba(127, 127, 127, 0.12)); }
+.actor-pick .ellipsis { max-width: 100%; }
+.actor-detail { border-top: 1px solid var(--line); padding-top: 10px; }
+.actor-keys { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.actor-keys li { display: flex; align-items: center; gap: 6px; }
+.actor-keys li.current { font-weight: 600; }
 .run-info { display: flex; flex-direction: column; gap: 18px; }
 .run-info section { display: flex; flex-direction: column; gap: 10px; }
 .run-info h4 { margin: 0; font-size: 13px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--faint); }

@@ -6,10 +6,14 @@
 //   DriveStudio (viser, POST /api/runs/{id}/gpu-viewer) và trang nhúng nó; viewer vẽ từ checkpoint
 //   bằng renderer gốc nên đủ mọi phần của model.
 // File kéo thả (.ply, .spz, .splat, .ksplat, .sog) chỉ đọc trong trình duyệt, không gửi lên server.
-import { ArrowLeft, Box, CheckCircle2, Crosshair, FileUp, Info, LoaderCircle, Maximize2, Minimize2, Pause, Play, Power, SlidersHorizontal, XCircle, Video as VideoIcon } from "lucide-react";
+// Gói xem trước có tab Actor (L3): liệt kê, chọn, ẩn, xoá actor; pose xe và người vẽ theo phiên bản
+// chỉnh sửa (viewer/actorEdit.ts) trước khi đưa vào SplatViewer.
+import { ArrowLeft, Box, CarFront, CheckCircle2, Crosshair, FileUp, Info, LoaderCircle, Maximize2, Minimize2, Pause, Play, Power, SlidersHorizontal, XCircle, Video as VideoIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, asApiError, del, post, playableUrl, preferredVideo, seg, useApi, type ApiError } from "../api/client";
-import type { ActorPoses, List, NovelRenderItem, Splats, Video } from "../api/types";
+import type { ActorEdit, ActorList, ActorPoses, List, NovelRenderItem, Splats, Video } from "../api/types";
+import { ActorPanel, type ActorState } from "../components/ActorPanel";
+import { applyActorEdit, emptyEdit, withoutActor, withState, type PoseTable } from "../viewer/actorEdit";
 import { useApproaches } from "../components/ConfigText";
 import { ErrorBox, InfoTip, Note, PageHead, Panel, Segmented } from "../components/ui";
 import { RoadScene } from "../components/Illustration";
@@ -57,13 +61,13 @@ const REEXPORT_POLL_MS = 3000;
 // Thanh bên: các tab xếp dọc thành icon; tab đang mở (hoặc thu gọn) nhớ theo trình duyệt (chỉ là
 // tiện lợi; lỗi bộ nhớ thì bỏ qua). Giá trị cũ "open" là tab điều khiển.
 const PANEL_KEY = "d2s.viewer.panel";
-type PanelTab = "controls" | "info";
+type PanelTab = "controls" | "actors" | "info";
 type PanelState = PanelTab | "closed";
 
 function readPanel(): PanelState {
   try {
     const value = window.localStorage.getItem(PANEL_KEY);
-    return value === "closed" || value === "info" ? value : "controls";
+    return value === "closed" || value === "info" || value === "actors" ? value : "controls";
   } catch {
     return "controls";
   }
@@ -145,6 +149,11 @@ export function ViewerPage({ runId }: { runId?: string }) {
   const [count, setCount] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [poses, setPoses] = useState<ActorPoses | null>(null);
+  // Pose người theo khung trong gói (human_poses.json), để áp phiên bản chỉnh actor.
+  const [humanTable, setHumanTable] = useState<PoseTable | null>(null);
+  // Chỉnh actor (L3): phiên bản đang chỉnh và actor đang chọn.
+  const [edit, setEdit] = useState<ActorEdit | null>(null);
+  const [selectedActor, setSelectedActor] = useState<string | null>(null);
   const [frame, setFrame] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -215,6 +224,7 @@ export function ViewerPage({ runId }: { runId?: string }) {
       setError(null);
       setCount(null);
       setPoses(null);
+      setHumanTable(null);
       setAffine(null);
       setProgress(0);
       let sources: SplatSource[] = [];
@@ -262,6 +272,7 @@ export function ViewerPage({ runId }: { runId?: string }) {
           ]);
           const added = await v.loadHumans(humans, { ...motion, bones: new Float32Array(bones) });
           if (!alive || added === null) return;
+          setHumanTable({ track_ids: motion.track_ids, T_object_world: motion.T_object_world });
           total += added;
         }
       }
@@ -335,13 +346,47 @@ export function ViewerPage({ runId }: { runId?: string }) {
     setCount(null);
     setPlaying(false);
   }, [runId]); // chỉ chạy khi đổi run, không chạy khi đổi nguồn xem
+  // Chỉnh actor: danh sách actor của gói, phiên bản rỗng khi mở gói, pose đã áp phiên bản.
+  const actorList = useApi<ActorList>(runId && source === "preview" && splats.data?.preview ? `/api/runs/${seg(runId)}/actors?_=${live.manualRefresh}` : null);
+  useEffect(() => {
+    setSelectedActor(null);
+    setEdit(actorList.data ? emptyEdit(actorList.data.fingerprint, actorList.data.items.map((item) => item.track_id)) : null);
+  }, [actorList.data]);
+  const editedPoses = useMemo(() => (poses && edit ? applyActorEdit(edit, poses) : null), [poses, edit]);
+  const editedHumans = useMemo(() => (humanTable && edit ? applyActorEdit(edit, humanTable) : null), [humanTable, edit]);
+  const actorErrors = useMemo(() => ({ ...(editedPoses?.errors ?? {}), ...(editedHumans?.errors ?? {}) }), [editedPoses, editedHumans]);
+  /** Pose xe theo khung để vẽ: đã áp phiên bản nếu có. */
+  const poseTable = editedPoses?.table.T_object_world ?? poses?.T_object_world ?? null;
+  const poseTableRef = useRef(poseTable);
+  poseTableRef.current = poseTable;
+  useEffect(() => {
+    viewer.current?.setHumanPoses(editedHumans?.table.T_object_world ?? null);
+    if (!playing) viewer.current?.setHumanFrame(frameRef.current);
+  }, [editedHumans]);
   // Đứng yên (kéo thanh khung): đặt đúng pose của khung số nguyên.
   useEffect(() => {
-    if (poses && !playing) {
-      viewer.current?.setPoses(poses.track_ids, poses.T_object_world[frame] ?? []);
+    if (poses && poseTable && !playing) {
+      viewer.current?.setPoses(poses.track_ids, poseTable[frame] ?? []);
       viewer.current?.setHumanFrame(frame);
     }
-  }, [frame, poses, playing]);
+  }, [frame, poses, poseTable, playing]);
+  // Track có mặt ở khung đang xem theo bản ghi (actor đang ẩn vẫn tính là có mặt).
+  const presentActors = useMemo(() => {
+    const out = new Set<string>();
+    for (const table of [poses, humanTable]) table?.track_ids.forEach((id, i) => table.T_object_world[frame]?.[i] && out.add(id));
+    return out;
+  }, [poses, humanTable, frame]);
+  useEffect(() => viewer.current?.selectActor(selectedActor), [selectedActor]);
+  const setActorState = (trackId: string, state: ActorState) => setEdit((current) => (current ? withState(current, trackId, state) : current));
+  const resetActor = (trackId: string) => setEdit((current) => (current ? withoutActor(current, trackId) : current));
+  // Click vào cảnh chọn actor chỉ khi tab Actor đang mở (lúc khác click không làm gì như trước).
+  const actorsOpen = panel === "actors" && source === "preview" && !!actorList.data && !!edit;
+  useEffect(() => {
+    const v = viewer.current;
+    if (!v) return;
+    v.onPickActor = actorsOpen ? (trackId) => setSelectedActor(trackId) : undefined;
+    if (!actorsOpen) setSelectedActor(null);
+  }, [actorsOpen, immersive]);
 
   const openFile = (picked: File | undefined) => {
     if (!picked) return;
@@ -443,7 +488,8 @@ export function ViewerPage({ runId }: { runId?: string }) {
       const sceneTime = activeTrajectory ? trajectorySceneFrame(activeTrajectory, time) : time;
       const sceneIndex = Math.floor(sceneTime);
       const sceneNext = Math.ceil(sceneTime);
-      if (poses) viewer.current?.setPoses(poses.track_ids, poses.T_object_world[sceneIndex] ?? [], poses.T_object_world[sceneNext] ?? [], sceneTime - sceneIndex);
+      const table = poseTableRef.current;
+      if (poses && table) viewer.current?.setPoses(poses.track_ids, table[sceneIndex] ?? [], table[sceneNext] ?? [], sceneTime - sceneIndex);
       viewer.current?.setHumanFrame(sceneIndex, sceneNext, sceneTime - sceneIndex);
       const cam = cameraRef.current;
       if (followRef.current && cam) {
@@ -634,6 +680,7 @@ export function ViewerPage({ runId }: { runId?: string }) {
   // Tab "Thông tin" chỉ có khi đang xem một run (file kéo thả không có cấu hình, kết quả đo).
   const panelTabs: { tab: PanelTab; icon: typeof Info }[] = [
     { tab: "controls", icon: SlidersHorizontal },
+    ...(source === "preview" && actorList.data && edit ? [{ tab: "actors" as PanelTab, icon: CarFront }] : []),
     ...(runId ? [{ tab: "info" as PanelTab, icon: Info }] : []),
   ];
   const activePanel: PanelTab | null = panel === "closed" ? null : panelTabs.some((item) => item.tab === panel) ? panel : "controls";
@@ -913,6 +960,26 @@ export function ViewerPage({ runId }: { runId?: string }) {
               </>
             )}
           </div>
+          )}
+          {activePanel === "actors" && actorList.data && edit && (
+            <div className="vpanel-body">
+              <ActorPanel
+                actors={actorList.data.items}
+                edit={edit}
+                schemaVersion={actorList.data.schema_version}
+                selected={selectedActor}
+                present={presentActors}
+                errors={actorErrors}
+                onSelect={setSelectedActor}
+                onState={setActorState}
+                onReset={resetActor}
+              />
+            </div>
+          )}
+          {activePanel === "actors" && actorList.error && (
+            <div className="vpanel-body">
+              <ErrorBox error={actorList.error} />
+            </div>
           )}
           {activePanel === "info" && runId && (
             <div className="vpanel-body">
