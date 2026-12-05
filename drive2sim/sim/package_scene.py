@@ -32,11 +32,11 @@ import numpy as np
 
 from drive2sim.recon.tools.spz import read_spz
 from drive2sim.sim import carla_scene
+from drive2sim.sim.package_validation import validate_package
 
 log = logging.getLogger("drive2sim.package_scene")
 
 PREVIEW_FILE = "preview.json"
-SUPPORTED_SCHEMAS = ("d2s-preview/0.2", "d2s-preview/0.3")
 # PVG bỏ Gaussian có hệ số sống exp(−(t−τ)²/(2β²)) không lớn hơn ngưỡng này (get_gaussians)
 PVG_MARGINAL_MIN = 0.05
 # Log độ lệch pose xe CARLA gửi so với bản ghi sau mỗi chừng này lần (một xe thường chỉ có mặt
@@ -343,8 +343,19 @@ class PackageScene:
     """
 
     def __init__(self, usdz: Path, package: Path, device: str = "cuda") -> None:
+        """Kiểm hợp đồng gói rồi nạp dữ liệu cảnh trên thiết bị render.
+
+        Args:
+            usdz: File cảnh có camera và quỹ đạo rig của cùng run.
+            package: Gói đã xuất; metadata phải hợp lệ trước khi nạp Gaussian.
+            device: Thiết bị Torch, mặc định CUDA; test toán dùng CPU.
+
+        Raises:
+            ValueError: Nếu gói thiếu năng lực, sai cấu trúc hoặc timeline khác USDZ.
+        """
         import torch
 
+        validated = validate_package(package)
         began = time.monotonic()
         with zipfile.ZipFile(usdz) as z:
             cameras = json.loads(z.read(carla_scene.CAMERAS_FILE))
@@ -357,10 +368,7 @@ class PackageScene:
         ]
         self.device = device
         package = Path(package)
-        self.preview = json.loads((package / PREVIEW_FILE).read_text())
-        schema = self.preview.get("schema_version")
-        if schema not in SUPPORTED_SCHEMAS:
-            raise ValueError(f"gói {package} có schema {schema!r}, chỉ đọc {SUPPORTED_SCHEMAS}")
+        self.preview = validated.model_dump()
         if self.preview.get("splat_format", "ply") != "spz":
             raise ValueError("gói 0.1 (PLY) chưa hỗ trợ: xuất lại bằng d2s export preview")
         # bậc SH lấy từ file Gaussian (sau khi đưa mọi phần về cùng số hệ số), không từ preview
@@ -384,7 +392,12 @@ class PackageScene:
             name: load_splats(package / "actors" / f"{name}.spz", device)
             for name in self.preview.get("rigid_actors", [])
         }
-        poses = json.loads((package / "actor_poses.json").read_text())
+        poses_path = package / "actor_poses.json"
+        poses = (
+            json.loads(poses_path.read_text())
+            if poses_path.exists()
+            else {"track_ids": [], "T_object_world": []}
+        )
         self.actor_poses = {
             name: [_pose(frame[k]) for frame in poses["T_object_world"]]
             for k, name in enumerate(poses["track_ids"])
@@ -443,6 +456,8 @@ class PackageScene:
         if self.preview.get("timeline"):
             stamps = json.loads((package / self.preview["timeline"]).read_text())
             frames = len(stamps["timestamps_us"])
+            if stamps["timestamps_us"] != self.timeline_us:
+                raise ValueError("timeline của gói và USDZ phải từ cùng một run")
         if frames != len(self.timeline_us):
             raise ValueError(
                 f"gói có {frames} khung nhưng quỹ đạo trong {usdz.name} có "

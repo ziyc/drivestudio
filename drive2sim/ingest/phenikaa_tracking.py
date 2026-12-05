@@ -22,6 +22,9 @@ script KITTI của DriveStudio.
 Rủi ro đã biết: hai vật cùng lớp đi sát nhau (xe máy chạy song song) có thể bị đổi ID cho nhau;
 ``tracking_stats`` báo số vật, độ dài và số lần nội suy để kiểm.
 
+``track`` nhận thêm ``gates``, ``class_map`` để converter khác (``custom_boxes``) dùng chung
+thuật toán với lớp của mình; mặc định giữ đúng hành vi cho Phenikaa-X.
+
 File này chứa ``CLASS_MAP``, ``GATES``, ``read_labels``, ``track``, ``tracking_stats``.
 """
 
@@ -29,6 +32,7 @@ import math
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Optional
 
 from drive2sim.ingest.kitti360_boxes import Box, Matrix
 
@@ -108,8 +112,14 @@ def read_labels(path: Path, vehicle_to_world: Matrix) -> list[LabelBox]:
     return boxes
 
 
-def _assign(tracks: list[_Track], boxes: list[LabelBox], frame: int) -> dict[int, int]:
+def _assign(
+    tracks: list[_Track],
+    boxes: list[LabelBox],
+    frame: int,
+    gates: Optional[dict[str, float]] = None,
+) -> dict[int, int]:
     """Ghép box với vật đang theo (Hungarian, trong ngưỡng của lớp): ``{box: vật}``."""
+    gates = GATES if gates is None else gates
     import numpy as np
     from scipy.optimize import linear_sum_assignment
 
@@ -123,7 +133,7 @@ def _assign(tracks: list[_Track], boxes: list[LabelBox], frame: int) -> dict[int
                 continue
             px, py = item.predict(frame)
             distance = math.hypot(box.center[0] - px, box.center[1] - py)
-            if distance <= GATES[box.label]:
+            if distance <= gates[box.label]:
                 cost[i, j] = distance
     rows, cols = linear_sum_assignment(cost)
     return {int(i): int(j) for i, j in zip(rows, cols) if cost[i, j] < big}
@@ -161,16 +171,25 @@ def _finish(item: _Track) -> tuple[list[int], list[LabelBox], int]:
     return frames, boxes, filled
 
 
-def track(labels: Sequence[list[LabelBox]]) -> tuple[list[Box], dict]:
+def track(
+    labels: Sequence[list[LabelBox]],
+    gates: Optional[dict[str, float]] = None,
+    class_map: Optional[dict[str, str]] = None,
+) -> tuple[list[Box], dict]:
     """Nối box qua các khung thành vật có ID.
 
     Args:
         labels: Box của từng khung (chỉ số khung trong cảnh), đã ở world của cảnh.
+        gates: Ngưỡng ghép (m) theo ``LabelBox.label``; mặc định ``GATES`` của Phenikaa-X.
+        class_map: ``LabelBox.label`` → lớp của loader KITTI; mặc định ``CLASS_MAP``. Converter
+            khác (``custom_boxes``) truyền nhãn đã chuẩn hoá cùng ngưỡng của chúng.
 
     Returns:
         ``(boxes, stats)``: mỗi box một khung, ``key = (-1, id vật)``; ``stats`` như
         ``tracking_stats``.
     """
+    gates = GATES if gates is None else gates
+    class_map = CLASS_MAP if class_map is None else class_map
     active: list[_Track] = []
     done: list[_Track] = []
     for frame, boxes in enumerate(labels):
@@ -178,7 +197,7 @@ def track(labels: Sequence[list[LabelBox]]) -> tuple[list[Box], dict]:
         for item in active:
             (done if frame - item.frames[-1] > MAX_AGE else still).append(item)
         active = still
-        matched = _assign(active, list(boxes), frame)
+        matched = _assign(active, list(boxes), frame, gates)
         for i, box in enumerate(boxes):
             if i in matched:
                 active[matched[i]].add(frame, box)
@@ -202,7 +221,7 @@ def track(labels: Sequence[list[LabelBox]]) -> tuple[list[Box], dict]:
             result.append(
                 Box(
                     key=(-1, kept),
-                    class_name=CLASS_MAP[item.label],
+                    class_name=class_map[item.label],
                     frames=(frame,),
                     rotation=[[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]],
                     center=list(box.center),
@@ -211,7 +230,9 @@ def track(labels: Sequence[list[LabelBox]]) -> tuple[list[Box], dict]:
             )
         kept += 1
     total = sum(len(boxes) for boxes in labels)
-    return result, tracking_stats(done, kept, lengths, total, dropped, filled_total)
+    return result, tracking_stats(
+        done, kept, lengths, total, dropped, filled_total, gates=gates, class_map=class_map
+    )
 
 
 def tracking_stats(
@@ -221,12 +242,17 @@ def tracking_stats(
     total: int,
     dropped: int,
     filled: int,
+    gates: Optional[dict[str, float]] = None,
+    class_map: Optional[dict[str, str]] = None,
 ) -> dict:
     """Số liệu để kiểm chất lượng tracking, ghi vào báo cáo của cảnh."""
+    gates = GATES if gates is None else gates
+    class_map = CLASS_MAP if class_map is None else class_map
     by_class: dict[str, int] = {}
     for item in tracks:
         if len(item.frames) >= MIN_LENGTH:
-            by_class[CLASS_MAP[item.label]] = by_class.get(CLASS_MAP[item.label], 0) + 1
+            name = class_map[item.label]
+            by_class[name] = by_class.get(name, 0) + 1
     ordered = sorted(lengths)
     return {
         "objects": kept,
@@ -235,7 +261,7 @@ def tracking_stats(
         "boxes_dropped_short_tracks": dropped,
         "boxes_interpolated": filled,
         "median_track_length": ordered[len(ordered) // 2] if ordered else 0,
-        "gates_m": GATES,
+        "gates_m": gates,
         "max_age": MAX_AGE,
         "min_length": MIN_LENGTH,
     }

@@ -347,11 +347,37 @@ def build_fixer_commands(params: "NovelParams", render_dir: Path) -> list[list[s
     return [patch, finish]
 
 
+def completed_render(render_dir: Path, params: "NovelParams") -> Optional[NovelRender]:
+    """Đọc kết quả chính đã hoàn thành để chạy lại bước dẫn xuất mà không render lại.
+
+    Args:
+        render_dir: Thư mục một lần render; ``novel.json`` là dấu kết quả đã ghi xong.
+        params: Tham số đầy đủ của lần chạy lại, phải khớp kết quả đã có.
+
+    Returns:
+        Metadata kết quả chính, hoặc ``None`` khi chưa có metadata hoàn thành.
+
+    Raises:
+        ValueError: Nếu kết quả thiếu file, sai định danh hoặc tham số không khớp; không ghi đè
+            kết quả đã có bằng một yêu cầu khác dùng trùng ``render_id``.
+    """
+    if not (render_dir / META_FILE).is_file():
+        return None
+    meta = files.load(render_dir / META_FILE, NovelRender)
+    if meta.render_id != params.render_id or meta.params != params.model_dump(mode="json"):
+        raise ValueError("render_id đã có kết quả với tham số khác")
+    for filename in (VIDEO_FILE, TRAJECTORY_FILE):
+        path = render_dir / filename
+        if not path.is_file() or path.stat().st_size == 0:
+            raise ValueError(f"kết quả đã hoàn thành nhưng thiếu {filename}")
+    return meta
+
+
 @register_stage("render.novel")
 class RenderNovelStage(Stage):
     """Render video quỹ đạo mới của một run qua ``Renderer`` L2 và giữ lại mọi lần render."""
 
-    version: ClassVar[str] = "0.1.0"
+    version: ClassVar[str] = "0.2.0"
     cacheable: ClassVar[bool] = False
     keep_outputs: ClassVar[bool] = True
     affects_run_status: ClassVar[bool] = False
@@ -369,8 +395,9 @@ class RenderNovelStage(Stage):
         ``fixer_frames/``.
 
         Log tiến trình con ghi vào ``<output_dir>/<render_id>/log.txt`` để xoá cùng lần render.
-        Nếu tiến trình con lỗi hoặc bị huỷ, chép log sang ``<output_dir>/failed-<render_id>.log``
-        rồi xoá thư mục con ``<render_id>/`` đang ghi dở để danh sách render không còn mục hỏng.
+        Nếu render chính lỗi hoặc bị huỷ, chép log rồi xoá thư mục đang ghi dở. Khi kết quả chính
+        đã hoàn tất, lỗi bước dẫn xuất chỉ ghi cảnh báo và giữ nguyên nguồn để chạy lại. Stage
+        vẫn báo lỗi hoặc huỷ, nên CLI/Studio không nhầm rằng mọi đầu ra yêu cầu đã hoàn thành.
 
         Args:
             ctx: Ngữ cảnh do engine tạo.
@@ -393,6 +420,8 @@ class RenderNovelStage(Stage):
         run_dir = ctx.output_dir.parents[2]  # <run>/d2s/stages/render.novel
         render_dir = ctx.output_dir / params.render_id
         render_dir.mkdir(parents=True, exist_ok=True)
+        meta = completed_render(render_dir, params)
+        primary_complete = meta is not None
         params_file = render_dir / PARAMS_FILE
         params_file.write_text(
             json.dumps(params.model_dump(mode="json"), indent=2, ensure_ascii=False) + "\n",
@@ -402,13 +431,15 @@ class RenderNovelStage(Stage):
         render_log = render_dir / LOG_FILE
         ctx.progress(0.05, f"đang render quỹ đạo mới ({params.render_id})")
         try:
-            run_logged(command, render_log, should_stop=ctx.should_stop)
+            if not primary_complete:
+                run_logged(command, render_log, should_stop=ctx.should_stop)
             for filename in (VIDEO_FILE, TRAJECTORY_FILE, META_FILE):
                 if not (render_dir / filename).is_file():
                     raise RuntimeError(
                         f"render_video.py xong nhưng thiếu {params.render_id}/{filename}"
                     )
             meta = files.load(render_dir / META_FILE, NovelRender)
+            primary_complete = True
             ctx.report_peak_vram(int(meta.peak_vram_mb))
             if params.fixer:
                 ctx.progress(0.7, f"đang vá bằng Fixer ({params.render_id})")
@@ -417,13 +448,33 @@ class RenderNovelStage(Stage):
                 if not (render_dir / FIXER_VIDEO_FILE).is_file():
                     raise RuntimeError(f"vòng Fixer xong nhưng thiếu {FIXER_VIDEO_FILE}")
                 shutil.rmtree(render_dir / FIXER_DIR, ignore_errors=True)
-        except BaseException:
+            meta = files.load(render_dir / META_FILE, NovelRender)
+            if meta.postprocess_error is not None:
+                meta.postprocess_error = None
+                files.dump(meta, render_dir / META_FILE)
+        except BaseException as error:
+            if not primary_complete:
+                # Tiến trình có thể bị huỷ ngay sau khi đã commit metadata cuối cùng.
+                try:
+                    meta = completed_render(render_dir, params)
+                    primary_complete = meta is not None
+                except (OSError, ValueError):
+                    pass
             if render_log.is_file():
                 try:
                     shutil.copy2(render_log, ctx.output_dir / f"failed-{params.render_id}.log")
                 except OSError:
                     pass
-            shutil.rmtree(render_dir, ignore_errors=True)
+            if primary_complete:
+                # Metadata chính đã commit; rollback của hậu xử lý không được xoá nguồn.
+                assert meta is not None
+                meta.postprocess_error = str(error) or type(error).__name__
+                try:
+                    files.dump(meta, render_dir / META_FILE)
+                except OSError:
+                    pass  # Giữ nguyên lỗi gốc và kết quả nguồn khi ổ đĩa không ghi được.
+            else:
+                shutil.rmtree(render_dir, ignore_errors=True)
             raise
         ctx.progress(1.0, f"đã render xong {params.render_id}")
         return {"videos": ctx.output_dir}

@@ -1387,6 +1387,7 @@
   "run.novel.video_fixer": "Fixer",
   "run.novel.retry": "Render lại",
   "run.novel.last_failed": "Lần render quỹ đạo mới gần nhất bị lỗi: {message}",
+  "run.novel.postprocess_failed": "Video gốc đã hoàn thành và vẫn xem được. Hậu xử lý chưa hoàn tất: {message}",
   "run.novel.last_cancelled": "Lần render quỹ đạo mới gần nhất đã bị huỷ.",
   "compare.save.button": "Lưu thành benchmark",
   "compare.save.help": "Ghi các run đang xem thành một nhóm của benchmarks/<tên>.yaml để trang Benchmark xếp hạng",

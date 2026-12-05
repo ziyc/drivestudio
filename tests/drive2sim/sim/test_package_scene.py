@@ -177,8 +177,12 @@ def write_package(root: Path, frames: int = 3) -> tuple[Path, Path]:
     return usdz, package
 
 
-def test_package_scene_places_actors_by_frame(tmp_path: Path) -> None:
+@pytest.mark.parametrize("schema", ["d2s-preview/0.2", "d2s-preview/0.4"])
+def test_package_scene_places_actors_by_frame(tmp_path: Path, schema: str) -> None:
     usdz, package = write_package(tmp_path)
+    preview = json.loads((package / "preview.json").read_text())
+    preview["schema_version"] = schema
+    (package / "preview.json").write_text(json.dumps(preview))
     scene = PackageScene(usdz, package, device="cpu")
     assert scene.scene_id == "scene-x" and list(scene.cameras) == ["front"]
     g0 = scene.gaussians_at(nearest_frame(scene.timeline_us, 1_000_000))
@@ -186,6 +190,16 @@ def test_package_scene_places_actors_by_frame(tmp_path: Path) -> None:
     assert torch.allclose(g0.means[-1], torch.tensor([10.5, 0.0, 0.0]), atol=1e-3)
     assert len(scene.gaussians_at(2).means) == 3  # xe vắng mặt ở khung cuối
     assert g0.sh.shape == (4, 4, 3)  # SH bậc 1: 4 hệ số
+
+
+def test_same_frame_count_does_not_allow_different_timestamps(tmp_path: Path) -> None:
+    usdz, package = write_package(tmp_path)
+    make_pvg(package)
+    stamps = json.loads((package / "timeline.json").read_text())
+    stamps["timestamps_us"] = [t + 1 for t in stamps["timestamps_us"]]
+    (package / "timeline.json").write_text(json.dumps(stamps))
+    with pytest.raises(ValueError, match="cùng một run"):
+        PackageScene(usdz, package, device="cpu")
 
 
 def test_package_scene_rejects_mismatched_run(tmp_path: Path) -> None:

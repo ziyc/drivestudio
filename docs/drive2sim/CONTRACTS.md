@@ -463,7 +463,7 @@ runs/<scene_id>/<approach_id>/<run_id>/
         │   └── done
         ├── eval.standard/               # summary.json, frames.jsonl, artifact.json, done
         ├── export.ply_world/            # scene.ply, scene.json, cameras.json, artifact.json, done
-        ├── render.novel/<render_id>/    # mỗi lần render quỹ đạo mới (L2): novel.mp4, trajectory.json, novel.json, log.txt, novel_fixer.mp4 (khi fixer: true; fixer_frames/ chỉ có lúc đang chạy); xoá lần render thì xoá cả log.txt; lần render lỗi/huỷ bị xoá thư mục thì chép log sang render.novel/failed-<render_id>.log
+        ├── render.novel/<render_id>/    # mỗi lần render quỹ đạo mới (L2): novel.mp4, trajectory.json, novel.json, log.txt, novel_fixer.mp4 (khi fixer: true; fixer_frames/ chỉ có lúc đang chạy); xoá lần render thì xoá cả log.txt; render chính lỗi/huỷ thì chép log sang render.novel/failed-<render_id>.log rồi xoá thư mục dở; hậu xử lý lỗi/huỷ sau khi render chính xong thì giữ thư mục và video nguồn
         └── eval.ply/                    # ply_gap.json, background/scene.ply, artifact.json, done
 ```
 
@@ -810,6 +810,24 @@ runs/.../<run_id>/d2s/stages/export.preview/
   - Gói 0.2 vẫn đọc được: thiếu trường thì lấy mặc định ở trên.
 - `map_lanes.json` (stage `export.preview` 0.3.2, không thêm trường vào `preview.json`): `map/lanes.json` của cảnh (mục 2.3) đổi sang hệ world của run rồi cắt, giữ làn và đoạn nối có điểm cách vị trí camera trong `cameras.json` không quá `map_radius` (tham số của stage, mặc định 50 m: ảnh dựng lại chỉ đúng gần chỗ camera đã đi qua). Phép đổi là `inv(ego_pose[data.start_timestep])`, đúng với dataset mà loader DriveStudio lấy world là pose xe ở khung đầu của run (`WORLD_FROM_FIRST_EGO_DATASETS` trong `sim/road_map.py`, hiện là nuPlan: `recon/data/loaders/nuplan.py`); dataset khác chưa ghi file này. Có file thì `scene.usdz` dựng từ gói dùng mạng làn của bản đồ (`sim/opendrive_lanes.py`).
 
+### 7.1 Kiểm hợp đồng trước khi dùng gói trong mô phỏng
+
+`sim/package_validation.py::validate_package` được bộ chọn CARLA (và nhãn `drivable` của
+Studio), bộ dựng USDZ và reader `PackageScene` dùng chung. Schema phải đúng loại/major theo
+`VersionedFile`; không liệt kê cứng minor. Nội dung thực tế phải thuộc năng lực reader: SPZ,
+nền static/PVG, vật cứng, người skinning; pose/nội tham số hữu hạn và hợp lệ, camera có số khung
+khớp timeline/track, timestamp nguyên tăng ngặt, các file tham chiếu phải tồn tại trong gói.
+Reader ưu tiên `sky_raw` nên không yêu cầu JPEG trời khi đã có trời float. Binary/Gaussian được
+kiểm sâu lúc nạp. Thiếu chuyển động hoặc thành phần không biết trong `omitted`, hay
+`box_only_actors` không rỗng, chặn đường mô phỏng từ gói. Ba giá trị `fisheye`, `sky`,
+`per_camera_color` trong `omitted` là thiếu sót trình bày đã biết; hỗ trợ camera vẫn kiểm theo
+`model` và hệ số thực tế. Gói cũ thiếu ống kính không dùng để dựng USDZ; run L2 còn checkpoint
+có thể về đường `--run`. Không áp quy tắc mô phỏng này để cấm browser xem gói xấp xỉ.
+Đường chọn tự động/dựng USDZ yêu cầu `render_mode`, `antialiased`, `near_plane`, `far_plane`
+được ghi tường minh từ model; không đoán thiết lập chỉ dựa vào minor. Đường đọc legacy với USDZ
+có sẵn vẫn giữ mặc định cũ. Với gói có timeline thật, reader kiểm cả giá trị timestamp trùng
+USDZ, không chỉ số lượng khung.
+
 ## 8. Interface theo mức năng lực
 
 ```python
@@ -876,6 +894,7 @@ Stage `render.novel` ghi quỹ đạo đã render vào `render.novel/<render_id>
 
 - `coverage` (`NovelCoverage`): phần ảnh splat không phủ. `frames`; `image_hole_frac`, `image_hole_frac_p90` (tỉ lệ pixel alpha < 0,5 của cả ảnh, kể cả trời); với camera pinhole và khi biết độ cao mặt đường: `ground_hole_frac`, `ground_thin_frac` (alpha < 0,5 và < 0,9 trên pixel nhìn xuống mặt đường trong `ground_range_m` = 40 m) cùng phân vị 90; `assumed_road_height` (`true` nếu độ cao mặt đường là giả định camera cao 1,6 m). `null` khi renderer không trả `alpha`.
 - `fixer` (`NovelFixer`, khi `fixer: true`): `video` (`novel_fixer.mp4`), `mode` (`full` hoặc `holes`), `dtype` đã dùng (`bf16`, `fp16`, `fp32`), `timestep`, `frames`, `seconds_per_image`, `mean_delta_hole`, `mean_delta_covered` (thay đổi trung bình |Δ| thang 0–1 so với ảnh render, ở pixel trống và đã phủ).
+- `postprocess_error` (`string`, tuỳ chọn): lý do bước hậu xử lý lỗi/huỷ sau khi render gốc đã hoàn tất. Video gốc và metadata vẫn được liệt kê, xem và tải; stage giữ `failed`/`cancelled`, `d2s render novel` trả lỗi. Chạy tiếp cùng `render_id` và tham số tái sử dụng nguồn; thành công thì xoá trường lỗi. Lỗi trước khi render chính hoàn tất vẫn dọn thư mục dở.
 - Tham số `preset: "chase"` dựng pose chase camera từ quỹ đạo camera nguồn (ARCHITECTURE mục 2.20); không dùng cùng `trajectory_file` hay offset dời, xoay khác 0 (lỗi kiểm tham số). Mặc định `opencv_pinhole` 1024×576, `fov_deg` ngang tính từ FOV dọc 50°; `width`, `height`, `fov_deg` ghi đè được. `trajectory.json` của lần render ghi pose chase đã dựng, nên dùng lại được bằng `--trajectory`.
 
 ```json

@@ -559,6 +559,14 @@ export function NovelRenders({
                   </div>
                 )}
 
+                {item.postprocess_error && (
+                  <div style={{ marginTop: 8 }}>
+                    <Note kind="warn" role="alert">
+                      {t("run.novel.postprocess_failed", { message: item.postprocess_error })}
+                    </Note>
+                  </div>
+                )}
+
                 {isOpen && (
                   <div style={{ marginTop: 10 }}>
                     {item.fixer_video_url && (

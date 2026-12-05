@@ -95,12 +95,13 @@ load_ports() {
 }
 endef
 
-.PHONY: help setup test test-py39 test-gpu lint format check types build studio dev demo demo-data down status clean vast-check vast-setup vast-push vast-run vast-status vast-pull
+.PHONY: help setup test test-py39 test-gpu test-numeric lint format check types build studio dev demo demo-data down status clean vast-check vast-setup vast-push vast-run vast-status vast-pull
 
 help:
 	@echo "drive2sim — lệnh có sẵn:"
 	@echo "  make setup       # tạo .venv và cài drive2sim[dev,studio,kaggle]; npm ci cho Studio"
 	@echo "  make test        # chạy pytest bằng .venv"
+	@echo "  make test-numeric # test số học/video CPU trong môi trường có .[dev,test-numeric]"
 	@echo "  make test-py39   # chạy pytest bằng Python 3.9 (qua uv)"
 	@echo "  make test-gpu    # chạy pytest bằng conda env GPU (GPU_ENV=drive2sim), gồm test cần PyTorch"
 	@echo "  make lint        # ruff check"
@@ -130,6 +131,13 @@ setup:
 test:
 	@"$(PY)" -m pytest -q
 
+# Python phải có đủ phụ thuộc; thiếu thì báo lỗi trước pytest, không âm thầm skip cả nhóm.
+NUMERIC_PYTHON ?= $(PY)
+test-numeric:
+	@"$(NUMERIC_PYTHON)" -c "import numpy, imageio, imageio_ffmpeg, cv2; imageio_ffmpeg.get_ffmpeg_exe()"
+	"$(NUMERIC_PYTHON)" -m pytest -q tests/drive2sim/sim/test_chase.py \
+	  tests/drive2sim/sim/test_coverage.py tests/drive2sim/sim/test_novel_fixer.py
+
 test-py39:
 	@uv run --python 3.9 --no-project $(PY39_DEPS) python -m pytest -q
 
@@ -139,6 +147,7 @@ GPU_ENV ?= drive2sim
 test-gpu:
 	@GPU_PY="$$(conda info --base)/envs/$(GPU_ENV)/bin/python"; \
 	"$$GPU_PY" -c "import pytest, httpx" 2>/dev/null || "$$GPU_PY" -m pip install -q pytest httpx; \
+	"$$GPU_PY" -c "import numpy, torch, imageio, imageio_ffmpeg; imageio_ffmpeg.get_ffmpeg_exe()"; \
 	"$$GPU_PY" -m pytest -q -p no:cacheprovider
 
 lint:

@@ -1037,10 +1037,8 @@ def test_l1_run_with_03_package_is_drivable(client: TestClient) -> None:
 
     assert drivable() is False
     package = run_dir / D2S_DIR / "stages" / "export.preview"
-    package.mkdir(parents=True)
-    (package / "preview.json").write_text(json.dumps({"schema_version": "d2s-preview/0.3"}))
-    camera = {"name": "front", "model": "opencv_pinhole"}
-    (package / "cameras.json").write_text(json.dumps({"cameras": [camera]}))
-    (package / "done").write_text("")
+    from tests.drive2sim.sim.package_samples import write_package
+
+    write_package(package)
     assert drivable() is True
     assert client.get(f"/api/runs/{run_id}").json()["drivable"] is True

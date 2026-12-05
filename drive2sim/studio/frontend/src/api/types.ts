@@ -193,6 +193,7 @@ export interface NovelRenderItem {
   peak_vram_mb: number;
   synthetic_timeline: boolean;
   warnings: string[];
+  postprocess_error?: string | null;
   /** Phần ảnh splat không phủ (alpha < 0,5 là trống, < 0,9 là mỏng); render cũ không có. */
   coverage?: {
     frames: number;

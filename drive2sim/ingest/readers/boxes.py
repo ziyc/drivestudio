@@ -26,13 +26,76 @@ from drive2sim.ingest.readers.geometry import (
 
 @dataclass(frozen=True)
 class Box3D:
-    """Một đối tượng box 3D tại một khung trong hệ toạ độ thế giới (world)."""
+    """Một đối tượng box 3D tại một khung trong hệ toạ độ thế giới (world).
+
+    ``tracked`` là ``False`` khi nguồn không ghi ID theo dõi (KITTI ``label_2`` 15 cột, JSON không
+    có ``track_id``/``id``): ``track_id`` khi đó chỉ là tên tạm của một box, converter phải nối box
+    qua các khung (``custom_boxes.prepare_boxes``) trước khi ghi ``instances/``.
+    """
 
     frame: int
     track_id: str
     class_name: str
     size_lwh: tuple[float, float, float]
     obj_to_world: Matrix4
+    tracked: bool = True
+
+
+# Lớp mà loader KITTI/chuẩn nhận (``OBJECT_CLASS_NODE_MAPPING`` của
+# ``drive2sim/recon/data/loaders/kitti.py``); tên khác làm loader lỗi ``KeyError`` lúc train.
+LOADER_CLASSES = ("Car", "Van", "Truck", "Tram", "Pedestrian", "Person_sitting", "Cyclist")
+# Tên lớp thường gặp (chữ thường, ``-``/khoảng trắng thành ``_``) → lớp của loader. Cùng quy ước
+# với ``kitti360_boxes.CLASS_MAP`` và ``phenikaa_tracking.CLASS_MAP``: xe lớn vào Truck (node
+# cứng), người đi xe hai bánh và chính xe hai bánh vào Cyclist (node biến dạng).
+CLASS_ALIASES = {
+    **{name.lower(): name for name in LOADER_CLASSES},
+    "vehicle": "Car",
+    "sedan": "Car",
+    "suv": "Car",
+    "taxi": "Car",
+    "police": "Car",
+    "ambulance": "Car",
+    "emergency": "Car",
+    "pickup": "Truck",
+    "bus": "Truck",
+    "trailer": "Truck",
+    "caravan": "Truck",
+    "construction": "Truck",
+    "construction_vehicle": "Truck",
+    "train": "Tram",
+    "pedestrian": "Pedestrian",
+    "person": "Pedestrian",
+    "human": "Pedestrian",
+    "adult": "Pedestrian",
+    "child": "Pedestrian",
+    "walker": "Pedestrian",
+    "construction_worker": "Pedestrian",
+    "police_officer": "Pedestrian",
+    "sitting_person": "Person_sitting",
+    "rider": "Cyclist",
+    "bicycle": "Cyclist",
+    "bike": "Cyclist",
+    "bicyclist": "Cyclist",
+    "motorcycle": "Cyclist",
+    "motorbike": "Cyclist",
+    "motorcyclist": "Cyclist",
+    "scooter": "Cyclist",
+}
+
+
+def normalize_class(name: str) -> Optional[str]:
+    """Đổi tên lớp của nguồn sang lớp của loader (``LOADER_CLASSES``); ``None`` khi không biết.
+
+    Tên phân cấp kiểu nuScenes (``vehicle.bus.rigid``, ``human.pedestrian.adult``) được thử từ phần
+    cụ thể nhất tới phần chung nhất, nên ``vehicle.bicycle`` là Cyclist chứ không phải Car.
+    """
+    key = name.strip().lower().replace("-", "_").replace(" ", "_")
+    if key in CLASS_ALIASES:
+        return CLASS_ALIASES[key]
+    for part in reversed(key.split(".")):
+        if part in CLASS_ALIASES:
+            return CLASS_ALIASES[part]
+    return None
 
 
 def _yaw_to_matrix4(yaw: float, center: tuple[float, float, float]) -> Matrix4:
@@ -129,7 +192,8 @@ def read_kitti_labels(
                 [-s, 0.0, c, z],
                 [0.0, 0.0, 0.0, 1.0],
             ]
-            track_id = parts[15] if len(parts) >= 16 else f"f{frame}_o{obj_idx}"
+            tracked = len(parts) >= 16
+            track_id = parts[15] if tracked else f"f{frame}_o{obj_idx}"
             boxes.append(
                 Box3D(
                     frame=frame,
@@ -137,6 +201,7 @@ def read_kitti_labels(
                     class_name=cls_name,
                     size_lwh=(length, w, h),
                     obj_to_world=mat_mul(cam0_to_world, obj_to_cam),
+                    tracked=tracked,
                 )
             )
     return boxes
@@ -183,6 +248,7 @@ def read_generic_boxes_json(
     boxes: list[Box3D] = []
     for idx, item in enumerate(entries):
         frame = int(item.get("frame", item.get("frame_index", 0)))
+        tracked = "track_id" in item or "id" in item
         track_id = str(item.get("track_id", item.get("id", f"obj_{idx}")))
         cls_name = str(item.get("class_name", item.get("class", item.get("type", "vehicle"))))
         center_raw = item.get("center") or item.get("translation")
@@ -202,7 +268,7 @@ def read_generic_boxes_json(
             mat = _yaw_to_matrix4(yaw, center)
         if item.get("frame_coord") == "ego" and ego_to_world and 0 <= frame < len(ego_to_world):
             mat = mat_mul(ego_to_world[frame], mat)
-        boxes.append(Box3D(frame, track_id, cls_name, size, mat))
+        boxes.append(Box3D(frame, track_id, cls_name, size, mat, tracked))
     return boxes
 
 

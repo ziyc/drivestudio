@@ -194,6 +194,11 @@ Kiểm chứng bắt buộc trước khi coi một exporter là xong:
 1. **Khớp ảnh:** cùng camera, cùng khung test, ảnh từ gói so với ảnh `Renderer` L2 (OmniRe,
    Street GS) hoặc ảnh `eval` của run (approach L1): PSNR giữa hai ảnh ≥ 37 dB ở mọi camera (chốt
    03/12/2026 sau lần đo ở mục 6.1, giữ SPZ), và PSNR so với ảnh thật chênh ≤ 0,1 dB.
+   Đo lại vế đầu cho run có `Renderer` L2: `python -m drive2sim.sim.package_check --run RUN_DIR
+   --workdir WORKDIR [--frames 3] [--out report.json]` (cần GPU; mã thoát 1 khi có camera dưới
+   ngưỡng). Lệnh vẽ cùng pose `scene.usdz` bằng `RendererScene` và `PackageScene`, in PSNR thấp
+   nhất, trung bình và ms mỗi ảnh theo camera. Chưa đo được: approach L1 (so với ảnh `eval`) và
+   vế so với ảnh thật. Lệnh chưa chạy trên run thật (04/12/2026).
 2. **Tốc độ:** ms mỗi ảnh ở độ phân giải camera trước, so với `--run` (Street GS khoảng 0,4 s mỗi
    ảnh, slide 30) và `--ply`.
 3. **Dung lượng gói** và VRAM của server.
