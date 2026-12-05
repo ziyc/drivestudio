@@ -597,6 +597,10 @@ pre.log {
 .actor-keys { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .actor-keys li { display: flex; align-items: center; gap: 6px; }
 .actor-keys li.current { font-weight: 600; }
+.vpanel[hidden], .vpanel-body[hidden] { display: none; }
+.edit-bar { padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.unsaved-dot { display: inline-block; width: 8px; height: 8px; margin-left: 6px; border-radius: 50%; background: var(--warn, #f59e0b); vertical-align: middle; }
+.edit-diff { margin: 4px 0 0; padding-left: 18px; }
 .run-info { display: flex; flex-direction: column; gap: 18px; }
 .run-info section { display: flex; flex-direction: column; gap: 10px; }
 .run-info h4 { margin: 0; font-size: 13px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--faint); }

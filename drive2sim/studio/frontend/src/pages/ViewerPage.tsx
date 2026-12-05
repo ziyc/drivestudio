@@ -13,6 +13,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api, asApiError, del, post, playableUrl, preferredVideo, seg, useApi, type ApiError } from "../api/client";
 import type { ActorEdit, ActorList, ActorPoses, List, NovelRenderItem, Splats, Video } from "../api/types";
 import { ActorPanel, type ActorState, type EditMode, type GizmoMode } from "../components/ActorPanel";
+import { EditVersionBar } from "../components/EditVersionBar";
 import { applyActorEdit, emptyEdit, withKey, withoutActor, withoutKey, withState, type PoseTable } from "../viewer/actorEdit";
 import { useApproaches } from "../components/ConfigText";
 import { ErrorBox, InfoTip, Note, PageHead, Panel, Segmented } from "../components/ui";
@@ -710,6 +711,7 @@ export function ViewerPage({ runId }: { runId?: string }) {
     ...(source === "preview" && actorList.data && edit ? [{ tab: "actors" as PanelTab, icon: CarFront }] : []),
     ...(runId ? [{ tab: "info" as PanelTab, icon: Info }] : []),
   ];
+  const editing = source === "preview" && !!actorList.data && !!edit;
   const activePanel: PanelTab | null = panel === "closed" ? null : panelTabs.some((item) => item.tab === panel) ? panel : "controls";
   return (
     <div
@@ -814,10 +816,11 @@ export function ViewerPage({ runId }: { runId?: string }) {
           </button>
         ))}
       </nav>
-      {activePanel && (
-        <aside className="vpanel glass" aria-label={t(`viewer.panel.${activePanel}`)}>
+      {/* Tab Actor giữ mount khi thu gọn hay sang tab khác: phiên bản đang mở và nháp không bị mất. */}
+      {(activePanel || editing) && (
+        <aside className="vpanel glass" hidden={!activePanel} aria-label={t(`viewer.panel.${activePanel ?? "actors"}`)}>
           <header>
-            <b>{t(`viewer.panel.${activePanel}`)}</b>
+            <b>{t(`viewer.panel.${activePanel ?? "actors"}`)}</b>
           </header>
           {activePanel === "controls" && (
           <div className="vpanel-body">
@@ -988,8 +991,18 @@ export function ViewerPage({ runId }: { runId?: string }) {
             )}
           </div>
           )}
-          {activePanel === "actors" && actorList.data && edit && (
-            <div className="vpanel-body">
+          {editing && actorList.data && edit && runId && (
+            <div className="vpanel-body" hidden={activePanel !== "actors"}>
+              <EditVersionBar
+                runId={runId}
+                fingerprint={actorList.data.fingerprint}
+                trackIds={actorList.data.items.map((item) => item.track_id)}
+                edit={edit}
+                onLoad={(next) => setEdit(next)}
+                getCanvas={() => host.current?.querySelector("canvas") ?? null}
+                setPlaying={setPlaying}
+                cameraPath={path}
+              />
               <ActorPanel
                 actors={actorList.data.items}
                 edit={edit}
