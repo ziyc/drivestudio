@@ -1,3 +1,14 @@
+"""Chạy 4D-Humans (PHALP + HMR2) trên video từng camera để ước lượng SMPL của người trong ảnh.
+
+File này chứa các lớp bọc PHALP của DriveStudio (``HMR2_4dhuman``) và ``run_4DHumans``: dựng video
+từ ``images/*_<camera>.jpg``, chạy PHALP, trả track dự đoán theo camera. ``smpl/run.py`` gọi hàm này
+sau bước chiếu box người, rồi ``postprocess.py`` ghép track dự đoán với box chiếu. Stage
+``prep.smpl`` (``drive2sim/stages/prep/smpl.py``) chạy cả quy trình. Xem ARCHITECTURE mục 7.1.
+
+drive2sim đổi so với DriveStudio: ngưỡng bỏ người nhỏ của PHALP (``PHALP_SMALL_W``,
+``PHALP_SMALL_H``) và tên file kết quả của PHALP theo chỉ số camera (``phalp_results_file``).
+"""
+
 import os
 import warnings
 import logging
@@ -172,6 +183,35 @@ class Human4DConfig(FullConfig):
     expand_bbox_shape: Optional[Tuple[int]] = (192,256)
     pass
 
+# drive2sim: PHALP bỏ mọi detection hẹp hơn small_w hoặc thấp hơn small_h pixel (mặc định 50 và
+# 100, chọn cho video quay người ở gần) trước khi theo dõi. Người đi bộ trong ảnh lái xe nhỏ hơn:
+# đo bằng ViTDet (điểm > 0.8) trên Waymo segment-10072231702153043603, trung vị 24x67 (camera 2) và
+# 40x96 (camera 4) pixel; KITTI-360 2013_05_28_drive_0002, trung vị 35x75 và 32x69. Chỉ 0-15%
+# detection qua ngưỡng mặc định, mà track cần 5 khung liên tiếp (n_init) nên không track nào thành
+# hình và smpl.pkl rỗng. Ngưỡng 20x40 giữ 71-100% detection, cỡ bộ lọc "too_small" của bước chiếu
+# box (diện tích >= 0.09% ảnh).
+PHALP_SMALL_W = 20
+PHALP_SMALL_H = 40
+
+
+def phalp_results_file(output_dir: str, cam_id: int) -> str:
+    """Trả đường dẫn file kết quả PHALP ghi cho video của một camera.
+
+    PHALP đặt tên file theo tên video nguồn (``<track_dataset>_<tên video>.pkl``, track_dataset
+    mặc định ``demo``), mà video được đặt tên theo chỉ số camera (``raw_videos/<cam_id>.mp4``). Mã
+    DriveStudio đọc theo thứ tự camera trong danh sách (``demo_{i}.pkl``), chỉ đúng khi danh sách là
+    0, 1, 2, ...; với ``--cameras 2 4`` nó tìm ``demo_0.pkl`` không có.
+
+    Args:
+        output_dir: Thư mục ``phalp_output`` truyền cho PHALP (``cfg.video.output_dir``).
+        cam_id: Chỉ số camera, cũng là tên video.
+
+    Returns:
+        Đường dẫn ``<output_dir>/results/demo_<cam_id>.pkl``.
+    """
+    return os.path.join(output_dir, "results", f"demo_{cam_id}.pkl")
+
+
 cs = ConfigStore.instance()
 cs.store(name="config", node=Human4DConfig)
 
@@ -182,19 +222,25 @@ def initialize_config(config_name="config"):
 
 def run_4DHumans(
     scene_dir: str, camera_list: List[int], save_temp: bool=True, verbose: bool=False, fps: int=12
-) -> Optional[float]:
-    """Main function for running the PHALP tracker.
-    
+) -> dict:
+    """Chạy PHALP + HMR2 trên video của từng camera, trả track người dự đoán kèm SMPL.
+
+    Mỗi camera: ghép ``images/*_<cam_id>.*`` thành ``humanpose/temp/raw_videos/<cam_id>.mp4``,
+    chạy PHALP với ngưỡng người nhỏ ``PHALP_SMALL_W`` x ``PHALP_SMALL_H`` (thay mặc định 50 x 100
+    của PHALP, xem chú thích ở hằng), rồi đọc file kết quả (``phalp_results_file``). Camera đã có
+    ``phalp_output/cam_<cam_id>.pkl`` từ lần trước thì bỏ qua bước chạy.
+
     Args:
-        scene_dir: Path to the scene directory containing the images files
-        camera_list: List of camera IDs to run the tracker on
-        save_temp: Whether to save temporary files or not,
-            recommended to set to True if you have enough disk space
-        verbose: Whether to visualize the smpl mesh in video or not
-        fps: Frames per second of the input images
-    
+        scene_dir: Thư mục cảnh (dạng ``<data_root>/000``), có ``images/``.
+        camera_list: Chỉ số các camera cần chạy, ví dụ ``[0, 1, 2]`` hoặc ``[2, 4]``.
+        save_temp: Giữ video và đổi tên kết quả thành ``phalp_output/cam_<cam_id>.pkl``; ``False``
+            thì xoá các file tạm.
+        verbose: Giữ video PHALP có vẽ lưới SMPL.
+        fps: Số khung mỗi giây của video ghép.
+
     Returns:
-        pred_tracks_allcam: Dictionary containing the predicted tracks for each camera
+        Từ điển chỉ số camera → kết quả PHALP của camera đó (từ điển tên khung → ``tid``,
+        ``bbox`` dạng ``[x, y, w, h]``, ``tracked_time``, ``smpl``, ``camera``...).
     """
     # make sure the scene directory exists
     assert os.path.exists(scene_dir), f"Scene directory {scene_dir} does not exist"
@@ -213,6 +259,8 @@ def run_4DHumans(
             continue
         
         cfg = initialize_config()
+        cfg.phalp.small_w = PHALP_SMALL_W
+        cfg.phalp.small_h = PHALP_SMALL_H
         
         cached_video_path = os.path.join(temp_dir, 'raw_videos', f'{cam_id}.mp4')
         if not os.path.exists(cached_video_path):
@@ -266,21 +314,20 @@ def run_4DHumans(
     
     # load those pickle files to return
     pred_tracks_allcam = {}
-    for i, cam_id in enumerate(camera_list):
+    output_dir = os.path.join(temp_dir, 'phalp_output')
+    for cam_id in camera_list:
         if already_done:
             pred_tracks_allcam[cam_id] = joblib.load(
-                os.path.join(temp_dir, 'phalp_output', f'cam_{cam_id}.pkl')
+                os.path.join(output_dir, f'cam_{cam_id}.pkl')
             )
         else:
-            pred_tracks_allcam[cam_id] = joblib.load(
-                os.path.join(temp_dir, 'phalp_output', 'results', f'demo_{i}.pkl')
-            )
+            pred_tracks_allcam[cam_id] = joblib.load(phalp_results_file(output_dir, cam_id))
     
     # move and rename saved pickle files if save_temp
     if save_temp and not already_done:
-        for i, cam_id in enumerate(camera_list):
+        for cam_id in camera_list:
             os.rename(
-                os.path.join(temp_dir, 'phalp_output', 'results', f'demo_{i}.pkl'),
+                phalp_results_file(output_dir, cam_id),
                 os.path.join(temp_dir, 'phalp_output', f'cam_{cam_id}.pkl')
             )
     os.system(f"rm -rf {os.path.join(temp_dir, 'phalp_output', 'results')}")
