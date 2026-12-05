@@ -183,6 +183,7 @@ def test_fcos3d_capabilities_and_mock_worker_end_to_end(
         AUTOLABEL_CAM_DIR_ENV,
         AUTOLABEL_CAM_PYTHON_ENV,
         FCOS3D_CKPT_NAME,
+        FCOS3D_CONFIG_NAME,
         backend_names,
     )
 
@@ -211,6 +212,8 @@ def test_fcos3d_capabilities_and_mock_worker_end_to_end(
     cam_env = tmp_path / "autolabel_cam"
     (cam_env / "checkpoints").mkdir(parents=True)
     (cam_env / "checkpoints" / FCOS3D_CKPT_NAME).write_bytes(b"fake-ckpt")
+    (cam_env / "configs").mkdir()
+    (cam_env / "configs" / FCOS3D_CONFIG_NAME).write_text("# fixture config\n")
     fake_py = tmp_path / "fake_cam_python.py"
     fake_py.write_text(
         "#!/usr/bin/env python3\n"
@@ -248,3 +251,24 @@ def test_fcos3d_capabilities_and_mock_worker_end_to_end(
     prov = json.loads((res.output_dir / "provenance.json").read_text(encoding="utf-8"))
     assert prov["backend"] == "fcos3d"
     assert prov["fixture_only"] is False
+
+
+def test_fcos3d_uses_sensor_intrinsics_and_rejects_distorted_images() -> None:
+    from dataclasses import replace
+
+    from drive2sim.autolabel.camera_worker import camera_matrix
+    from drive2sim.core.sensors import CameraFrame
+
+    camera = CameraFrame(
+        camera_id="front",
+        camera_idx=0,
+        frame_idx=0,
+        image_path=Path("frame.png"),
+        size_wh=(640, 480),
+        model="opencv_pinhole",
+        intrinsics=[500, 510, 320, 240],
+        T_cam_world=[[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]],
+    )
+    assert camera_matrix(camera) == [[500, 0, 320], [0, 510, 240], [0, 0, 1]]
+    with pytest.raises(ValueError, match="khử méo"):
+        camera_matrix(replace(camera, intrinsics=[500, 510, 320, 240, 0.1]))

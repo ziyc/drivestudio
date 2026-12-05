@@ -382,6 +382,8 @@ class Fcos3dBackend(AutoLabelBackend):
         ckpt = autolabel_cam_dir() / "checkpoints" / FCOS3D_CKPT_NAME
         if not ckpt.is_file():
             return f"chưa có checkpoint FCOS3D ({ckpt.name}) trong thư mục worker"
+        if not (autolabel_cam_dir() / "configs" / FCOS3D_CONFIG_NAME).is_file():
+            return "chưa có config FCOS3D cùng các file _base_ của MMDetection3D 1.4.0"
         return None
 
     def detect(self, ctx: BackendContext) -> list[Detection]:

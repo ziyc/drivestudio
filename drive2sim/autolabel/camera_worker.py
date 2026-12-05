@@ -27,7 +27,7 @@ from drive2sim.autolabel.classes import canonical_class
 from drive2sim.autolabel.detection import Detection
 from drive2sim.core import files
 from drive2sim.core.schema import SCHEMA_VERSIONS, ErrorInfo, JobResult, JobSpec, Manifest
-from drive2sim.core.sensors import CanonicalSensorReader
+from drive2sim.core.sensors import CameraFrame, CanonicalSensorReader
 
 DETECTIONS_RAW = "detections_raw.json"
 PINHOLE_MODELS = frozenset({"opencv_pinhole", "ideal_pinhole"})
@@ -49,6 +49,29 @@ NUSCENES_MONO_CLASSES: tuple[str, ...] = (
 
 def _emit(event: str, **fields: object) -> None:
     print(json.dumps({"event": event, **fields}, ensure_ascii=False), flush=True)
+
+
+def camera_matrix(camera: CameraFrame) -> list[list[float]]:
+    """Đọc nội tham số pinhole không méo theo contract của bộ đọc cảm biến.
+
+    Args:
+        camera: Khung camera có nội tham số ``fx, fy, cx, cy, ...distortion``.
+
+    Returns:
+        Ma trận K 3×3 dùng với API mono của MMDetection3D 1.4.0.
+
+    Raises:
+        ValueError: Nếu camera không phải pinhole không méo hoặc thông số không hợp lệ.
+    """
+    values = camera.intrinsics
+    if camera.model not in PINHOLE_MODELS or not isinstance(values, list) or len(values) < 4:
+        raise ValueError("FCOS3D cần nội tham số pinhole fx, fy, cx, cy")
+    if not all(math.isfinite(value) for value in values) or min(values[:2]) <= 0:
+        raise ValueError("FCOS3D cần nội tham số hữu hạn và tiêu cự dương")
+    if any(abs(value) > 1e-8 for value in values[4:]):
+        raise ValueError("FCOS3D cần ảnh pinhole đã khử méo trước khi gán nhãn")
+    fx, fy, cx, cy = values[:4]
+    return [[fx, 0.0, cx], [0.0, fy, cy], [0.0, 0.0, 1.0]]
 
 
 def camera_box_to_world(
@@ -201,26 +224,25 @@ def run_fcos3d(job: JobSpec, root: Path) -> tuple[Path, int]:
         for frame in range(total):
             for cam_id in cameras:
                 cal = reader.read_camera(frame, cam_id)
-                if cal.image_path is None or not cal.image_path.is_file() or cal.K is None:
+                if not cal.image_path.is_file():
                     continue
-                k_mat = [list(row) for row in cal.K]
+                k_mat = camera_matrix(cal)
                 ann_payload = {
-                    "images": [
+                    "data_list": [
                         {
-                            "file_name": cal.image_path.name,
-                            "id": 0,
-                            "width": cal.size_wh[0],
-                            "height": cal.size_wh[1],
-                            "cam_intrinsic": k_mat,
+                            "images": {
+                                "CAM_FRONT": {
+                                    "img_path": str(cal.image_path),
+                                    "cam2img": k_mat,
+                                }
+                            },
                         }
-                    ],
-                    "annotations": [],
-                    "categories": [
-                        {"id": i, "name": name} for i, name in enumerate(NUSCENES_MONO_CLASSES)
                     ],
                 }
                 tmp_ann.write_text(json.dumps(ann_payload), encoding="utf-8")
-                result, _ = inference_mono_3d_detector(model, str(cal.image_path), str(tmp_ann))
+                # API 1.4.0 đọc data_list/images/CAM_FRONT và trả một Det3DDataSample.
+                # Nguồn: mmdetection3d/v1.4.0/mmdet3d/apis/inference.py.
+                result = inference_mono_3d_detector(model, str(cal.image_path), str(tmp_ann))
                 pred = result.pred_instances_3d
                 boxes = pred.bboxes_3d.tensor.detach().cpu().numpy()
                 scores = pred.scores_3d.detach().cpu().numpy()
