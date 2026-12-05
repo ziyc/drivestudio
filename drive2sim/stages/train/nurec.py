@@ -75,7 +75,8 @@ class TrainNurecParams(BaseModel):
             học (``camera_front_wide_120fov``) rồi mới đưa cho NuRec suy luận, như
             ``docs/camera_rectification.md`` của NVIDIA khuyên. Chỉ ảnh context đổi: refine và
             eval vẫn đọc clip gốc. Phần ngoài trường nhìn của ``image_00`` (khoảng 55 % ảnh đích)
-            được inpaint và đánh dấu trong mask ego.
+            được inpaint và đánh dấu trong mask ego. Bật mặc định từ 0.5.0 (KITTI-360 0003, 107
+            khung test: 18,34 → 21,64 dB); split không có ``image_00`` thì bỏ qua và ghi log.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -85,7 +86,7 @@ class TrainNurecParams(BaseModel):
     max_chunks: int = Field(default=0, ge=0, le=MAX_CHUNKS)
     include_dynamic: bool = False
     render_preview: bool = False
-    rectify_front: bool = False
+    rectify_front: bool = True
 
     @field_validator("n_gaussians")
     @classmethod
@@ -311,7 +312,8 @@ def _vertex_count(ply: Path) -> int:
 class TrainNurecStage(Stage):
     """Dựng cảnh từ clip NCore bằng Instant NuRec."""
 
-    version: ClassVar[str] = "0.4.0"
+    # 0.5.0: rectify_front bật mặc định
+    version: ClassVar[str] = "0.5.0"
     cacheable: ClassVar[bool] = False
     uses_lidar: ClassVar[bool] = False
     inputs: ClassVar[dict[str, str]] = {"clip": "ncore_clip"}
@@ -377,10 +379,12 @@ class TrainNurecStage(Stage):
         shutil.rmtree(raw_dir, ignore_errors=True)  # bỏ phần của lần chạy trước (chạy tiếp)
         raw_dir.mkdir(parents=True, exist_ok=True)
         ctx.progress(0.0, f"Instant NuRec {params.model}, {chunks} đoạn")
+        front = record["sensors"].get("image_00")
+        if params.rectify_front and (front is None or front not in cameras):
+            # mặc định bật: split không có camera trước thì không có gì để rectify
+            ctx.progress(0.0, "bỏ rectify_front: split không có image_00 làm camera context")
+            params = params.model_copy(update={"rectify_front": False})
         if params.rectify_front:
-            front = record["sensors"].get("image_00")
-            if front is None or front not in cameras:
-                raise RuntimeError("rectify_front cần image_00 làm camera context")
             rectified = ctx.output_dir / RECTIFIED_DIR
             shutil.rmtree(rectified, ignore_errors=True)
             ctx.progress(0.0, "rectify image_00 về camera F-theta 120°")

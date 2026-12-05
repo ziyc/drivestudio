@@ -34,6 +34,7 @@ from drive2sim.stages.commands import LOG_FILE, run_logged
 
 RAW_SOURCE_FILE = "raw_source.json"
 INFOS_FILE = "official_infos.json"
+LIDAR_TO_POSE_KEY = "LIDAR_TO_POSE"  # khớp ``LIDAR_TO_POSE_KEY`` của converter
 RAW_ROOT_ENV = "D2S_KITTI360_ROOT"
 CLIP_FILE = "clip.json"
 ROSA_META = "ImageSets-rosa-6class"
@@ -53,12 +54,18 @@ class PrepNcoreParams(BaseModel):
         fisheye_model: ``rectify120``: camera mắt cá resample về camera F-theta 120° của NVIDIA
             (mô hình ``pa-multiview`` học trên loại này); ``ftheta``: giữ cả vòng mắt cá.
         lidar: Ghi LiDAR vào clip (cảnh không có LiDAR thì tự bỏ).
+        rig_frame: ``pose`` (mặc định): hệ rig lấy trục của hệ pose GPS/IMU của KITTI-360 (nằm
+            ngang theo thân xe) và world giữ trục lên của KITTI, nên ``+z`` của clip là phương
+            thẳng đứng. ``camera``: hệ rig theo trục camera ``image_00`` (cách cũ, trước 0.3.0):
+            camera chúc xuống khoảng 5° nên ``+z`` của world nghiêng theo, và Reality View của
+            NuRec (``ncore_render_chase.py`` coi ``+z`` là trục lên) bị nghiêng 4–8°.
     """
 
     model_config = ConfigDict(extra="forbid")
 
     fisheye_model: Literal["rectify120", "ftheta"] = "rectify120"
     lidar: bool = True
+    rig_frame: Literal["pose", "camera"] = "pose"
 
 
 def has_rosa_metadata(raw_dir: Path) -> bool:
@@ -78,7 +85,8 @@ def official_camera_infos(raw_dir: Path) -> dict[str, dict]:
         raw_dir: Thư mục KITTI-360 có ``calibration/``.
 
     Returns:
-        ``{"CAM_FRONT": {...}, ...}`` theo ``INFO_KEYS``, dạng JSON được.
+        ``{"CAM_FRONT": {...}, ...}`` theo ``INFO_KEYS`` và ``LIDAR_TO_POSE`` (Velodyne → hệ pose
+        GPS/IMU, 4×4), dạng JSON được.
     """
     from drive2sim.ingest import kitti360 as ingest
 
@@ -104,6 +112,8 @@ def official_camera_infos(raw_dir: Path) -> dict[str, dict]:
             "camera_intrinsic": intrinsic,
             "distortion_coefficients": distortion,
         }
+    # Velodyne → hệ pose GPS/IMU: converter lấy trục rig nằm ngang từ đây (``rig_frame=pose``)
+    infos[LIDAR_TO_POSE_KEY] = [list(row) for row in ingest.T_velo_pose(calib)]
     return infos
 
 
@@ -165,6 +175,7 @@ def build_command(
         "--data", str(raw_dir), "--out", str(out_dir), "--sequence", sequence,
         "--start", str(start), "--frames", str(frames), "--cameras", ",".join(cameras),
         "--sequence-id", sequence_id, "--fisheye-model", params.fisheye_model,
+        "--rig-frame", params.rig_frame,
     ]  # fmt: skip
     if ego_masks_dir is not None:
         command += ["--ego-masks", str(ego_masks_dir)]
@@ -179,7 +190,8 @@ def build_command(
 class PrepNcoreStage(Stage):
     """Chuyển đoạn khung của split sang clip NCore V4 (Instant NuRec đọc)."""
 
-    version: ClassVar[str] = "0.2.0"
+    # 0.3.0: rig nằm ngang theo hệ pose GPS/IMU (``rig_frame``); clip cũ có world nghiêng
+    version: ClassVar[str] = "0.3.0"
     cacheable: ClassVar[bool] = True
     uses_lidar: ClassVar[bool] = False
     inputs: ClassVar[dict[str, str]] = {"scene": "scene", "split": "split"}

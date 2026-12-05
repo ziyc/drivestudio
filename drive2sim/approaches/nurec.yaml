@@ -104,14 +104,15 @@ options:
     labels: ["Tắt", "Bật"]
   rectify_front:
     choices: [false, true]
-    default: false
+    default: true
     group: detail
     label: "Rectify camera trước"
     help: >-
       Rectify image_00 (pinhole, khoảng 103° ngang) về camera F-theta 120° mà pa-front đã học
       trước khi NuRec suy luận, như khuyến nghị của NVIDIA (docs/camera_rectification.md). Khoảng
       55 % ảnh đích nằm ngoài trường nhìn của image_00 nên bị inpaint. Chỉ ảnh context của NuRec
-      đổi; tối ưu tiếp và chấm điểm vẫn dùng ảnh gốc.
+      đổi; tối ưu tiếp và chấm điểm vẫn dùng ảnh gốc. Bật mặc định: trên KITTI-360 0003 tăng
+      PSNR từ 18,34 lên 21,64 dB.
     labels: ["Tắt", "Bật"]
 
 presets:

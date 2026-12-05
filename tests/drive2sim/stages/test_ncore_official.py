@@ -36,7 +36,8 @@ def test_official_infos_follow_the_ingest_extrinsics(tmp_path: Path) -> None:
     root = tmp_path / "raw"
     make_raw(root)
     infos = prep_ncore.official_camera_infos(root)
-    assert set(infos) == {"CAM_FRONT", "CAM_FRONT_RIGHT", "CAM_BACK_RIGHT", "CAM_BACK_LEFT"}
+    cameras = {"CAM_FRONT", "CAM_FRONT_RIGHT", "CAM_BACK_RIGHT", "CAM_BACK_LEFT"}
+    assert set(infos) == cameras | {prep_ncore.LIDAR_TO_POSE_KEY}
     calib = ingest_kitti360.read_calibration(root)
     extrinsics = ingest_kitti360.rig_extrinsics(calib)
     for camera, key in prep_ncore.INFO_KEYS.items():
@@ -76,3 +77,26 @@ def test_build_command_passes_infos_file(tmp_path: Path) -> None:
         tmp_path, tmp_path / "out", SEQ, 0, 10, ["image_00"], prep_ncore.PrepNcoreParams(), "seq"
     )
     assert "--infos" not in plain
+
+
+def test_official_infos_carry_lidar_to_pose(tmp_path: Path) -> None:
+    np = pytest.importorskip("numpy")
+    root = tmp_path / "raw"
+    make_raw(root)
+    infos = prep_ncore.official_camera_infos(root)
+    calib = ingest_kitti360.read_calibration(root)
+    expected = np.array(ingest_kitti360.T_velo_pose(calib))
+    assert np.allclose(np.array(infos[prep_ncore.LIDAR_TO_POSE_KEY]), expected)
+
+
+def test_build_command_passes_the_rig_frame(tmp_path: Path) -> None:
+    def command(params: prep_ncore.PrepNcoreParams) -> list[str]:
+        return prep_ncore.build_command(
+            tmp_path, tmp_path / "out", SEQ, 0, 10, ["image_00"], params, "seq_0_9"
+        )
+
+    default = command(prep_ncore.PrepNcoreParams())
+    assert default[default.index("--rig-frame") + 1] == "pose"
+    old = command(prep_ncore.PrepNcoreParams(rig_frame="camera"))
+    assert old[old.index("--rig-frame") + 1] == "camera"
+    assert prep_ncore.PrepNcoreStage.version == "0.3.0"  # clip cũ (rig nghiêng) không dùng lại
