@@ -128,13 +128,17 @@ def _tracks(root: Path, name: str, expected: list[str]) -> int:
     return len(rows)
 
 
-def validate_package(package: Path, *, require_cameras: bool = False) -> Preview:
+def validate_package(
+    package: Path, *, require_cameras: bool = False, preview_only: bool = False
+) -> Preview:
     """Kiểm tra gói theo năng lực reader, không dựa vào tên approach.
 
     Args:
         package: Thư mục gói đã xuất; dấu ``done`` do bộ chọn stage kiểm tra riêng.
         require_cameras: Yêu cầu camera có ống kính để dựng USDZ; đọc gói cũ với USDZ sẵn
             có không cần camera của gói.
+        preview_only: Chỉ vẽ phần đã xuất như viewer L3; cho phép thành phần bị bỏ và actor
+            chỉ hộp. Mặc định False để gói mô phỏng vẫn phải đầy đủ.
 
     Returns:
         Metadata đã kiểm tra. Minor tương thích theo ``VersionedFile``; đặc tính lạ hoặc
@@ -145,17 +149,18 @@ def validate_package(package: Path, *, require_cameras: bool = False) -> Preview
             reader chưa tái hiện được. File Gaussian/binary được reader kiểm sâu khi nạp.
     """
     try:
-        return _validate_package(Path(package), require_cameras)
+        return _validate_package(Path(package), require_cameras, preview_only)
     except (OSError, TypeError, KeyError, IndexError, OverflowError) as error:
         raise ValueError(f"gói {package} không hợp lệ: {error}") from error
 
 
-def _validate_package(package: Path, require_cameras: bool) -> Preview:
+def _validate_package(package: Path, require_cameras: bool, preview_only: bool = False) -> Preview:
     """Thực hiện kiểm tra metadata và tham chiếu file, không đọc mảng Gaussian.
 
     Args:
         package: Thư mục chứa gói cảnh.
         require_cameras: Có yêu cầu dựng USDZ tự động từ gói hay không.
+        preview_only: Cho phép phần cảnh đã bị bỏ khi chỉ xuất video xem trước.
 
     Returns:
         Metadata đã kiểm tra.
@@ -174,7 +179,7 @@ def _validate_package(package: Path, require_cameras: bool) -> Preview:
         if missing:
             raise ValueError(f"thiếu thông số render: {sorted(missing)}; xuất lại gói")
     unsupported = set(preview.omitted) - DISPLAY_OMISSIONS
-    if unsupported or preview.box_only_actors:
+    if not preview_only and (unsupported or preview.box_only_actors):
         raise ValueError(
             f"gói thiếu thành phần cảnh: {sorted(unsupported)}, {preview.box_only_actors}"
         )

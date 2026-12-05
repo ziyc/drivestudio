@@ -12,7 +12,7 @@ import pytest
 
 from drive2sim.core.schema import ActorEdit
 from drive2sim.engine import edits
-from drive2sim.sim import actors
+from drive2sim.sim import actors, package_video
 from drive2sim.sim.package_video import render_package_video
 from tests.drive2sim.sim.edit_samples import blank_edit, write_edit_package
 
@@ -38,7 +38,9 @@ def _fake_render(monkeypatch: pytest.MonkeyPatch, fail: bool = False) -> list:
         cameras = {"front": {}}
         timeline_us = [0, 100000, 200000]
 
-        def __init__(self, usdz: Path, package: Path, device: str, edit: ActorEdit) -> None:
+        def __init__(
+            self, usdz: Path, package: Path, device: str, edit: ActorEdit, **kwargs: object
+        ) -> None:
             assert edit.actors["rigid_0000"].state == "hidden"
 
         def intrinsics(self, *args: object) -> tuple:
@@ -66,16 +68,25 @@ def _fake_render(monkeypatch: pytest.MonkeyPatch, fail: bool = False) -> list:
     monkeypatch.setitem(
         sys.modules, "drive2sim.sim.package_scene", SimpleNamespace(PackageScene=Scene)
     )
-    monkeypatch.setitem(
-        sys.modules,
-        "drive2sim.sim.carla_package",
-        SimpleNamespace(write_package_usdz=lambda *a: None),
-    )
-    monkeypatch.setitem(
-        sys.modules,
-        "drive2sim.sim.package_check",
-        SimpleNamespace(camera_pose=lambda s, c, f: (f, s.timeline_us[f])),
-    )
+
+    def prepare(run: Path, package: Path, usdz: Path) -> dict:
+        identity = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+        (package / "cameras.json").write_text(
+            json.dumps(
+                {
+                    "cameras": [
+                        {
+                            "name": "front",
+                            "c2w": [identity] * 3,
+                            "K": [[1, 0, 0, 0, 1, 0, 0, 0, 1]] * 3,
+                        }
+                    ]
+                }
+            )
+        )
+        return {"render_settings": {"render_mode": "default"}}
+
+    monkeypatch.setattr(package_video, "prepare_video_scene", prepare)
     monkeypatch.setitem(
         sys.modules, "imageio", SimpleNamespace(v2=SimpleNamespace(get_writer=Writer))
     )

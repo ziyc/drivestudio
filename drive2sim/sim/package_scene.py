@@ -35,7 +35,7 @@ from typing import Optional
 
 import numpy as np
 
-from drive2sim.core.schema import ActorEdit
+from drive2sim.core.schema import ActorEdit, Preview
 from drive2sim.recon.tools.spz import read_spz
 from drive2sim.sim import actors as actor_edits
 from drive2sim.sim import carla_scene
@@ -363,6 +363,9 @@ class PackageScene:
         package: Path,
         device: str = "cuda",
         edit: Optional[ActorEdit] = None,
+        *,
+        preview_only: bool = False,
+        render_settings: Optional[dict[str, object]] = None,
     ) -> None:
         """Kiểm hợp đồng gói rồi nạp dữ liệu cảnh trên thiết bị render.
 
@@ -372,6 +375,9 @@ class PackageScene:
             device: Thiết bị Torch, mặc định CUDA; test toán dùng CPU.
             edit: Phiên bản chỉnh actor (``edit.json``) áp lên xe và người; ``None`` là đúng
                 bản ghi của gói.
+            preview_only: Chỉ vẽ phần đã xuất cho video L3, không chứng nhận gói mô phỏng.
+            render_settings: Thông số render gốc đã đọc từ config của run cho gói cũ; chỉ dùng
+                khi ``preview_only`` là True, không đoán renderer hoặc mặt cắt.
 
         Raises:
             ValueError: Nếu gói thiếu năng lực, sai cấu trúc, timeline khác USDZ, hoặc phiên
@@ -379,7 +385,11 @@ class PackageScene:
         """
         import torch
 
-        validated = validate_package(package)
+        validated = validate_package(package, preview_only=preview_only)
+        if render_settings:
+            if not preview_only:
+                raise ValueError("chỉ video xem trước được bổ sung thông số render của run")
+            validated = Preview.model_validate({**validated.model_dump(), **render_settings})
         began = time.monotonic()
         with zipfile.ZipFile(usdz) as z:
             cameras = json.loads(z.read(carla_scene.CAMERAS_FILE))
