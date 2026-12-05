@@ -949,12 +949,22 @@ class BasicTrainer(nn.Module):
         
         # load model
         model_state_dict = state_dict.pop("models")
-        for class_name in self.models.keys():
+        for class_name in list(self.models.keys()):
             model = self.models[class_name]
             model.step = step
             if class_name not in model_state_dict:
                 if class_name in self.gaussian_classes:
+                    # drive2sim: a Gaussian node missing from the checkpoint was removed at init
+                    # because it had no points (scene_graph.init_gaussians_from_dataset). Remove it
+                    # the same way here; DriveStudio kept the empty node, so resuming a scene
+                    # without humans crashed in initialize_optimizer (SMPLNodes.get_param_groups).
                     self.gaussian_classes.pop(class_name)
+                    del self.models[class_name]
+                    model_config = getattr(self, "model_config", None)
+                    if model_config is not None and class_name in model_config:
+                        del model_config[class_name]
+                    logger.warning(f"{class_name} is not in the checkpoint (empty at init), removed")
+                    continue
                 logger.warning(f"Cannot find {class_name} in the checkpoint")
                 continue
             msg = model.load_state_dict(model_state_dict[class_name], strict=strict)
