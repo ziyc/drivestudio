@@ -1516,7 +1516,7 @@ PNG được thay bằng rename nguyên tử; khoá trong tiến trình Studio b
   `ArtifactType` trong `drive2sim/core/schema.py` và lưu trong `cache/` theo cùng cơ chế khoá cache
   mục 5.2, không ghi đè `data/<scene_id>/`. Đường nối artifact `instances` từ cache vào
   `resolve.py`, `prep.masks_segformer`, `prep.smpl`, `train.drivestudio` và phép chiếu `ftheta` cho
-  `write_dynamic_masks` đã cài; các stage backend `prep.autolabel`, `prep.road`, `init.depth`,
+  `write_dynamic_masks` đã cài; các stage backend `prep.autolabel`, `init.depth`,
   `init.slam` thuộc Pha 2–5 chưa cài.
 - **Quy tắc ưu tiên nguồn nhãn & cấu trúc đầu ra G3:** mặc định dùng `data/<scene_id>/instances/`
   (nhãn gốc từ dataset) nếu có; khi cảnh chưa có box gốc hoặc người dùng chọn bật `prep.autolabel`,
@@ -1532,3 +1532,34 @@ PNG được thay bằng rename nguyên tử; khoá trong tiến trình Studio b
 - **Cảnh thuần camera (G2):** khi mở hỗ trợ cảnh không có `lidar/`, `TrainDrivestudioStage` cho
   phép chạy khi `lidar_source` là `None` và bỏ qua các metric độ sâu LiDAR trong `summary.json`
   thay vì yêu cầu file LiDAR tồn tại trên đĩa.
+
+
+### Artifact đường G4 (d2s-road/0.1, 05/12/2026)
+
+`prep.road` tạo `road.json`, `map.xodr`, `report.json` trong artifact cache (không ghi data).
+RoadFile chứa scene_id, driving_side, reference_line, lane_offset, lanes, provenance, quality,
+validation. Lane.source là observed/assumed/surface; quality.lane_width_source là data/default.
+Provenance.geometry_source là lidar/depth/trajectory. Schema nằm core/schema.py; chi tiết ở
+ROAD_DATA.md. Params: backend=lidar_traj, step=2.0 m, frame_stride=1, default_lane_width=3.5 m,
+driving_side=right, assume_opposite_lane=false. Inputs scene, instances tuỳ chọn, depth tuỳ chọn
+(loại init_points). GET /api/scenes/{scene_id}/road trả RoadFile hoặc null khi chưa có.
+
+Ví dụ đường một làn chỉ có quỹ đạo (không khẳng định có mặt đất đo được):
+
+```json
+{
+  "schema_version": "d2s-road/0.1",
+  "scene_id": "custom_test",
+  "driving_side": "right",
+  "reference_line": [
+    {"s": 0.0, "x": 0.0, "y": 0.0, "z": 0.0, "heading": 0.0},
+    {"s": 10.0, "x": 10.0, "y": 0.0, "z": 0.0, "heading": 0.0}
+  ],
+  "lane_offset": 1.75,
+  "lanes": [{"id": -1, "kind": "driving", "direction": "forward", "offset": 0.0,
+             "width": 3.5, "source": "observed", "support": 2}],
+  "provenance": {"backend": "lidar_traj", "geometry_source": "trajectory", "version": "0.1.0"},
+  "quality": {"length_m": 10.0, "driving_lanes": 1, "forward_lanes": 1,
+              "lane_width_m": 3.5, "lane_width_source": "default"}
+}
+```

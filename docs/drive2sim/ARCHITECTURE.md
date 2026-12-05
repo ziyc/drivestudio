@@ -777,6 +777,7 @@ drivestudio_plus/                          branch drive2sim
 │   │   ├── rendering/                     videos.py
 │   │   ├── utils/                         camera, geometry, logging, misc, visualization, backup
 │   │   └── tools/                         train.py, eval.py, viewer.py, export_ply.py, gather_results.py (thay dần bằng stage và CLI)
+│   ├── road/                              backends.py, lidar_traj.py, xodr.py, store.py (G4)
 │   ├── core/                              identifiers.py, schema.py, files.py, split.py, camera.py (khớp Mei → OpenCV fisheye), sensors.py (CanonicalSensorReader universal cho LiDAR đa cột và 4 mô hình camera) (đã có); transforms.py (chưa có)
 │   ├── ingest/                            detect.py (source inspect), dispatch.py (chọn chuỗi), drivestudio.py (converter chung cho 7 dataset), kitti360.py, kitti360_boxes.py, phenikaa.py, phenikaa_tracking.py, custom.py, custom_boxes.py (chuẩn hoá lớp, tracking, mask động kể cả ftheta), probe.py, checklist.py (bảng kiểm 12 vai trò & kiểm định role_overrides), readers/, ego_masks.py, images.py, manifest.py, reports.py, validate.py
 │   ├── stages/                            commands.py, scene_view.py; prep/ (masks_segformer, smpl, smpl_release, ncore, mcgs, observations), train/ (drivestudio, nurec, nurec_refine, mcgs, xsim), eval/ (standard, ply, ncore, mcgs, xsim), export/ (ply_world, nurec_ply, preview), render/ (carla, novel, nurec_video); init/ (khung)
@@ -818,6 +819,7 @@ Chạy script bằng `python -m`, ví dụ `python -m drive2sim.recon.tools.trai
 | Quỹ đạo dựng sẵn và số đo cho render L2 (chỉ numpy) | `drive2sim/sim/` | `chase.py` (preset `chase`), `coverage.py` (vùng trống); quỹ đạo dựng sẵn mới thêm hàm vào `chase.py` hoặc file `<tên>.py` cùng chỗ | Giá trị mới của `NovelParams.preset`, nhánh trong `render_video.py`; CONTRACTS mục 8.1 |
 | Phát quỹ đạo đã render trong viewer trình duyệt | `drive2sim/studio/frontend/src/viewer/` | `renderedTrajectory.ts`: đọc pose, nội tham số, ánh xạ bước phát sang khung cảnh | `ViewerPage.tsx`; API danh sách render cung cấp `trajectory_url` (CONTRACTS mục 11.1) |
 | Stage mới | `drive2sim/stages/<nhóm>/` | `<tên>.py`, lớp `<Nhóm><Tên>Stage`, `stage_id` là `<nhóm>.<tên>` | `@register_stage("<nhóm>.<tên>")` trong chính file đó |
+| Lớp đường cấp cảnh | `drive2sim/road/`, `stages/prep/road.py` | `RoadFile`, `PrepRoadStage`, backend `lidar_traj` | CONTRACTS 5.4; ROAD_DATA.md |
 | Loại artifact mới | `drive2sim/core/schema.py` | giá trị mới của `artifact_type` | Bảng CONTRACTS mục 5.4 |
 | Approach mới | `drive2sim/approaches/` | `<approach_id>.yaml` | Tự nạp khi engine khởi động |
 | Lựa chọn mới cho một mục cấu hình (ví dụ `init.slam`) | Stage mới như trên | | Thêm vào `options.<mục>.choices` của approach |
@@ -1484,3 +1486,14 @@ nhãn gốc và buộc ingest lại khi đổi backend, không chọn.
 5. **Pha 5 — G1 (`init.slam`) và backend chỉ camera cho G3, G4:**
    - Bọc `MCGS-SLAM` / SfM thành stage `init.slam` cho log thiếu pose tốt.
    - Thêm backend chỉ camera cho `prep.autolabel` và `prep.road` trên đúng contract đã khoá ở Pha 2–3.
+
+
+### G4 tối thiểu: lớp đường độc lập (05/12/2026)
+
+**Quyết định.** `road/` là artifact SceneEnricher, không là node Gaussian. Dùng canonical reader,
+đất LiDAR và quỹ đạo xe để dựng một đoạn OpenDRIVE; trường nguồn phân biệt suy luận và giả định.
+**Lý do.** Có đường dùng chung mọi approach mà không train lại; không âm thầm thêm làn đối diện
+hay vạch kẻ. **Đánh đổi.** Không có HD-map chuẩn, chỉ có kiểm tự nhất quán; chưa có ngã tư và
+topology; căn world CARLA phải do caller cung cấp. Phương án giữ tuyến hai làn giả định chỉ còn
+là fallback được đánh dấu. **Tiến độ 7.1.** Backend, schema, BEV, map writer và kiểm CPU thật
+đã có (ROAD_DATA.md); nhập CARLA và depth metric ngoài trời chưa nghiệm thu.

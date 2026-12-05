@@ -9,6 +9,7 @@ import { ago, Confirm, Empty, ErrorBox, InfoTip, Loading, Note, PageHead, Panel,
 import { useI18n } from "../i18n";
 import { lensGroup, lensOf, lensSummary, type Lens } from "../lens";
 import { ReadinessList } from "../components/ReadinessList";
+import { SceneRoad } from "../components/SceneRoad";
 import { SceneRig } from "../components/SceneRig";
 import { useApproaches } from "../components/ConfigText";
 import { ScenePreparation } from "../components/ScenePreparation";
@@ -222,6 +223,7 @@ export function ScenePage({ sceneId }: { sceneId: string }) {
         </div>
       </section>
       <aside className="inspector">
+        <SceneRoad sceneId={sceneId} />
         <h2>{t("workspace.details")}</h2>
         <dl className="facts">
           <div><dt>{t("scene.facts.source")}</dt><dd>{`${manifest.source.dataset} · ${manifest.source.sequence_id}`}</dd></div>

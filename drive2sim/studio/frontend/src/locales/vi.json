@@ -1637,5 +1637,11 @@
   "scene.prepare.failed": "Không chuẩn bị được cảnh",
   "scene.prepare.autolabel": "Tự động gán nhãn 3D",
   "scene.prepare.road": "Dựng đường từ LiDAR và quỹ đạo",
-  "scene.prepare.empty": "Chưa có dữ liệu chuẩn bị trong cache"
+  "scene.prepare.empty": "Chưa có dữ liệu chuẩn bị trong cache",
+  "road.title": "Lớp đường từ dữ liệu cảnh (BEV)",
+  "road.scope": "Làn suy từ quỹ đạo và điểm đất; chưa nhận dạng vạch, ngã tư hay topology đầy đủ.",
+  "road.metrics": "{length} m · rộng làn {width} m",
+  "road.width.data": "Bề rộng suy từ khoảng cách quỹ đạo",
+  "road.width.default": "Bề rộng cấu hình (chưa đo)",
+  "road.legend": "Xanh lá: cùng chiều; xanh dương: ngược chiều; xám: lề từ đất; nét đứt: làn giả định."
 }

@@ -29,6 +29,8 @@ from xml.sax.saxutils import escape
 
 import numpy as np
 
+from drive2sim.core.schema import RoadFile
+
 CAMERAS_FILE = "drive2sim_cameras.json"
 POLY_DEGREE = 5
 # Trục camera OpenCV (x phải, y xuống, z trước) -> rig FLU (x trước, y trái, z lên)
@@ -350,6 +352,7 @@ def write_usdz(
     shoulder: float = 1.5,
     step: float = 2.0,
     producer: str = "drive2sim carla_scene.py",
+    road_file: Optional["RoadFile"] = None,
 ) -> dict:
     """Ghi ``scene.usdz``.
 
@@ -367,6 +370,7 @@ def write_usdz(
         shoulder: Bề rộng lề (m).
         step: Khoảng cách điểm của đường trên bản đồ (m).
         producer: Ghi vào ``data_info.json``.
+        road_file: Lớp đường đã đưa về cùng world với rig; None dùng tuyến giả định cũ.
 
     Returns:
         Thống kê: số camera, số pose, chiều dài đường (m).
@@ -405,9 +409,22 @@ def write_usdz(
         "producer": producer,
     }
     road = resample_path(ground_rig_world[:, :3, 3], step)
+    road_text = opendrive(road, scene_id, lane_width, shoulder)
+    if road_file is not None:
+        from drive2sim.road.xodr import build_xodr, validate_xodr
+
+        road_text = build_xodr(road_file)
+        validation = validate_xodr(road_text)
+        if not validation.valid:
+            raise ValueError(f"invalid road map: {validation.errors}")
+        data_info["road_source"] = road_file.provenance.model_dump(mode="json")
+    else:
+        data_info["road_source"] = {"backend": "trajectory_assumption"}
     out.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
-        z.writestr("map.xodr", opendrive(road, scene_id, lane_width, shoulder))
+        z.writestr("map.xodr", road_text)
+        if road_file is not None:
+            z.writestr("road.json", road_file.model_dump_json())
         z.writestr("rig_trajectories.json", json.dumps(rig_trajectories))
         z.writestr("sequence_tracks.json", json.dumps(tracks or empty_tracks()))
         z.writestr("data_info.json", json.dumps(data_info, indent=2))
