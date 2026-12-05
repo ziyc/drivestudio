@@ -101,3 +101,5 @@ mới từ chối giải nén sdist vì trong tar có thư mục tên `pytorch:2
   thêm viền.
 - Với approach train theo cảnh (OmniRe, PVG...), Fixer chỉ vá video `render.novel`, chưa đưa ảnh vá vào tối ưu như vòng của NuRec.
 - Weights theo NVIDIA Open Model License; mã Fixer Apache-2.0.
+
+`keep_frames` (CLI `--keep-frames`, 04/12/2026) giữ `fixer_frames/` sau vòng Fixer để `scripts/novel_metrics.py` đo; `chase_distance_m`, `chase_elevation_deg`, `chase_shift_right_m` (CLI `--chase-distance --chase-elevation --chase-shift-right`) đổi rig chase mặc định. Số đo trên F1, C3 và NuRec: `docs/experiments/long_drive_fullopt_results.md` mục 6. Fixer làm giảm độ sắc |Laplace| của F1 (6,73 → 5,23) và C3 (12,73 → 7,41) nhưng tăng ở NuRec N2 (1,84 → 2,51, ảnh chưa vá rất nhoè).

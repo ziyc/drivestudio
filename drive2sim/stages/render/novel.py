@@ -253,6 +253,14 @@ class NovelParams(BaseModel):
             phủ ít (giữ vạch kẻ đường, xe đã dựng).
         fixer_dtype: Kiểu số của Fixer; ``auto`` dùng bf16 nếu GPU hỗ trợ, không thì thử fp16
             rồi fp32 (T4 cần fp32).
+        keep_frames: Giữ ``fixer_frames/`` (``render/``, ``alpha/``, ``fixed/``) sau khi vòng
+            Fixer xong, để ``scripts/novel_metrics.py`` đo; mặc định xoá cho đỡ tốn chỗ.
+        chase_distance_m: Với ``preset: chase``: khoảng cách pivot tới camera khi xe đứng yên
+            (mét); ``None`` giữ mặc định của ``ChaseRig``. Dùng để dựng rig "chưa thấy".
+        chase_elevation_deg: Với ``preset: chase``: góc nâng của camera (độ); ``None`` giữ mặc
+            định của ``ChaseRig``.
+        chase_shift_right_m: Với ``preset: chase``: dời thêm sang phải theo trục ``+x`` của
+            camera chase (mét), áp sau khi dựng pose chase.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -275,15 +283,27 @@ class NovelParams(BaseModel):
     fixer: bool = False
     fixer_mode: Literal["full", "holes"] = "full"
     fixer_dtype: Literal["auto", "bf16", "fp16", "fp32"] = "auto"
+    keep_frames: bool = False
+    chase_distance_m: Optional[float] = Field(None, gt=0, le=100)
+    chase_elevation_deg: Optional[float] = Field(None, ge=0, le=89)
+    chase_shift_right_m: float = Field(0.0, ge=-20, le=20)
 
     @model_validator(mode="after")
     def _check_preset(self) -> "NovelParams":
         """Không cho dùng ``preset`` cùng ``trajectory_file`` hay offset dời, xoay.
 
+        Ba tham số ``chase_*`` chỉ có nghĩa với ``preset: chase``.
+
         Raises:
-            ValueError: Nếu ``preset`` đi cùng ``trajectory_file`` hoặc offset khác 0.
+            ValueError: Nếu ``preset`` đi cùng ``trajectory_file`` hoặc offset khác 0, hoặc
+                ``chase_*`` được đặt mà không có ``preset``.
         """
         if self.preset is None:
+            chase_only = (self.chase_distance_m, self.chase_elevation_deg)
+            if any(value is not None for value in chase_only) or self.chase_shift_right_m:
+                raise ValueError(
+                    "chase_distance_m, chase_elevation_deg, chase_shift_right_m cần preset chase"
+                )
             return self
         if self.trajectory_file is not None:
             raise ValueError("preset và trajectory_file không dùng cùng nhau")
@@ -416,7 +436,8 @@ class RenderNovelStage(Stage):
                     run_logged(fixer_step, render_log, should_stop=ctx.should_stop)
                 if not (render_dir / FIXER_VIDEO_FILE).is_file():
                     raise RuntimeError(f"vòng Fixer xong nhưng thiếu {FIXER_VIDEO_FILE}")
-                shutil.rmtree(render_dir / FIXER_DIR, ignore_errors=True)
+                if not params.keep_frames:
+                    shutil.rmtree(render_dir / FIXER_DIR, ignore_errors=True)
         except BaseException:
             if render_log.is_file():
                 try:
