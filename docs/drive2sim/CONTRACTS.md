@@ -372,7 +372,7 @@ Gói job Kaggle/Colab có stage `init.depth` phải được cài worker qua `en
 trước khi chạy run. Kaggle dùng thư mục mặc định của worker; Colab đặt `D2S_DEPTH_DIR` dưới
 thư mục gốc của phiên, giữ venv và dấu băm script để dùng lại giữa các job trong cùng phiên.
 
-Riêng `train.*`: chạy tiếp bằng `checkpoint_resume.pth` (model, optimizer, grad scaler) trong thư mục run, truyền qua `--resume_from`; file `done` chỉ ghi khi train xong.
+Riêng `train.*`: chạy tiếp bằng `checkpoint_resume.pth` (model, optimizer, grad scaler) trong thư mục run, truyền qua `--resume_from`; file `done` chỉ ghi khi train xong. Checkpoint phải chứa mọi tensor mà train còn đọc: `SMPLNodes` lưu thêm `nn_ind` (và `on_mesh_x` khi bật `constrain_xyz_offset`), checkpoint cũ thiếu thì dựng lại lúc nạp. Node Gaussian bị xoá lúc khởi tạo vì không có điểm (ví dụ `SMPLNodes` ở cảnh không có người) thì checkpoint không có; khi chạy tiếp node đó cũng bị xoá khỏi trainer như lúc khởi tạo. Chạy tiếp một checkpoint đã ở bước cuối thì vòng train rỗng và đi thẳng tới đánh giá. `tests/drive2sim/recon/models/test_resume_state.py` kiểm mọi loại node giữ đủ tensor sau khi nạp lại.
 
 ### 5.3 `artifact.json`
 
@@ -1531,8 +1531,16 @@ PNG được thay bằng rename nguyên tử; khoá trong tiến trình Studio b
   engine truyền artifact `instances` từ `cache/` vào `prep.masks_segformer`, `prep.smpl` và gắn vào
   `scene_view` của `train.drivestudio` (tương tự `sky_masks/`). Thư mục artifact gồm
   `instances/{instances_info.json, frame_instances.json}`, `dynamic_masks/` (đủ mọi mô hình camera
-  kể cả `ftheta`), `provenance.json` (`source: "auto"`, `backend`, `version`, `sensor_summary`) và
-  `eval_report.json` (AP, tỷ lệ đổi track ID khi cảnh có ground truth).
+  kể cả `ftheta`), `provenance.json` (`source: "autolabel"`, hoặc `"fixture"` với `gt_noise`;
+  `backend`, `backend_version`, `params`, `sensor_summary`), `detections_raw.json` (box thô của
+  backend), `detections_tracked.json` (box sau tracking, có độ tin cậy) và `report.json`.
+  `report.json` có `metrics` khi cảnh có ground truth: AP theo lớp ở ngưỡng khoảng cách tâm
+  0,5/1/2/4 m (`center_distance_101point_envelope_v1`, không phải số chính thức của devkit
+  nuScenes), `mAP`, `tracking` (`id_switches`, `match_rate`), `jitter`, `max_range_m` và
+  `gt_filter`. Backend chỉ camera (`requires_cameras` mà không `requires_lidar`, như `fcos3d`) chỉ
+  được chấm trên GT có tâm chiếu vào ảnh của camera nó dùng (`camera_id`, không có thì mọi camera
+  pinhole); `gt_filter` ghi `cameras:<danh sách>`, backend LiDAR ghi `null`. Bộ lọc chỉ xét tâm box
+  rơi vào ảnh, không xét bị che.
 - **Lớp đường (`road/`, G4):** đầu ra của `prep.road` trong `cache/` (cảnh có sẵn HD map gốc đặt ở
   `data/<scene_id>/road/`), gồm hình học mặt đường, đường tim làn, mép/vạch làn, chiều, topology,
   `provenance.json` và báo cáo đối chiếu; dùng chung cho `sim/carla_scene.py` (`map.xodr`), gói mô
