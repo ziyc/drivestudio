@@ -326,3 +326,8 @@ provenance và dọn khi lỗi; không chứng nhận chất lượng ảnh ho�
 
 Chưa làm: thêm/nhân bản actor, lấp mặt chưa thấy, sửa dáng SMPL, nền/bóng theo actor, áp edit vào
 USDZ cho CARLA hoặc renderer checkpoint. Không nâng mức approach lên L3 chỉ vì gói có edit.
+
+Video L3 từ package cũ (05/12/2026): `d2s edit render` dùng metadata camera riêng, không yêu cầu
+package đủ cho CARLA. Thông số render thiếu được đọc từ config/run.json gốc, camera thiếu model
+hoặc hệ số méo được tra từ manifest/calibration. Video ghi `omitted`, `box_only_actors` và nguồn
+khôi phục; không được coi là chứng nhận mô phỏng. Không tìm được nguồn gốc thì yêu cầu xuất lại.

@@ -33,11 +33,14 @@ chất lượng mặt đường từ depth metric ngoài trời chưa được n
 null. Sơ đồ BEV trang Cảnh phân biệt chiều, làn giả định và lề; hiển thị nguồn bề rộng.
 Nút chuẩn bị cảnh dùng `SceneEnricher.run_stage(..., "prep.road", ...)` như các lớp khác.
 
-`sim.carla_scene.write_usdz(..., road_file=...)` đưa map và road.json vào scene.usdz, kiểm map
-trước khi ghi. Caller phải biến đổi road sang world của rig trước khi truyền; dùng
-`road.store.transform_road` cho phép quay yaw + tịnh tiến. Chưa tự căn canonical world sang world
-đã chuẩn hoá của từng run/package. Không truyền thì giữ tuyến quỹ đạo cũ và ghi rõ
-`data_info.road_source.backend: trajectory_assumption`.
+Studio cho chọn khoá artifact nhãn và depth trước khi dựng đường. CLI tương ứng dùng
+`d2s scene prepare <scene_id> prep.road --input instances=<key> --input depth=<key>`.
+
+`render.carla.road_cache_key` chọn đúng artifact đường cho run, đi tới cả nguồn package và
+renderer L2. `road.store.road_for_run` căn bằng camera chung tại đầu/giữa/cuối split rồi
+`write_usdz(..., road_file=...)` ghi map và road.json. Khoá nguồn và T_scene_run được lưu trong
+provenance.params. Phép căn không cứng, sai split hoặc đổi trục z-up bị từ chối; không tự dùng
+map chưa căn. Không chọn khoá thì giữ tuyến quỹ đạo cũ với nguồn `trajectory_assumption`.
 
 ## Kiểm chứng CPU ngày 05/12/2026
 

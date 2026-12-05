@@ -329,6 +329,9 @@ Bước đánh giá PLY bổ sung phải giữ khả năng mở báo cáo chính
   - **G1 (Pose ego):** `ego_pose/` khi log thiếu pose tốt (odometry LiDAR/GNSS hoặc `init.slam`).
   - **G2 (Hình học khởi tạo):** điểm khởi tạo nền và actor (`init.lidar` hoặc `init.depth`), đồng
     thời hỗ trợ chạy cảnh thuần camera không bắt buộc có file LiDAR để đo depth lúc đánh giá.
+    Cache `init.depth` phụ thuộc nội dung split: tạo lại cùng tên với tập ảnh train/test khác
+    phải sinh lại hình học, tránh dùng điểm từ ảnh đang dành cho đánh giá.
+    Job Kaggle/Colab có `init.depth` tự cài worker depth riêng trước khi chạy pipeline.
   - **G3 (Nhãn vật thể):** `instances/` (box 3D, track ID, class) và `dynamic_masks/` từ
     `prep.autolabel` (backend LiDAR, camera hoặc fusion).
   - **G4 (Lớp đường):** `road/` từ `prep.road` để sinh `map.xodr` sát hình học đường thật hơn thay
@@ -380,3 +383,16 @@ Bước đánh giá PLY bổ sung phải giữ khả năng mở báo cáo chính
 quỹ đạo ego/xe khác, đất từ LiDAR; bề rộng mặc định và làn giả định ghi nguồn rõ ràng. Không
 nhận dạng vạch, ngã tư hay topology đầy đủ. API CARLA nhận RoadFile đã căn hệ world; tự căn
 sang world của run và kiểm nhập CARLA thật còn cần nghiệm thu. Chi tiết và số đo CPU ở ROAD_DATA.md.
+
+### Hoàn thiện điểm nối chuẩn bị cảnh và video L3 (05/12/2026)
+
+- Trang Cảnh cho chọn artifact nhãn và hình học depth khi dựng đường; API/CLI kiểm khoá cùng
+  cảnh và đúng loại, không tự lấy bản cache mới nhất để chạy stage.
+- Khi xuất CARLA với `render.carla.road_cache_key`, bản đồ phải được căn với world của run bằng
+  camera đã ghi; không khớp thì dừng và báo lỗi. Không chọn khoá vẫn giữ tuyến giả định cũ.
+- Video L3 phía server vẽ phần đã có trong gói, theo đúng pose và K từng khung. Gói cũ được
+  khôi phục thông số từ config và calibration gốc, ghi rõ thành phần thiếu và timeline giả.
+  Đây là video xem trước; khả năng dùng gói để mô phỏng vẫn kiểm riêng theo hợp đồng đầy đủ.
+- Backend `fcos3d` nhận ảnh pinhole đã khử méo, không cần LiDAR hoặc box GT. Phụ thuộc worker
+  MMDetection3D 1.4.0 và checkpoint nuScenes do người dùng cài; không tự gửi job hoặc tải weights.
+  Chất lượng camera-only cần đo trên dữ liệu thật trước khi ghi đã nghiệm thu G3.

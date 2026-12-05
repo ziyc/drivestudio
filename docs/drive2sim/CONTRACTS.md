@@ -364,6 +364,14 @@ Stage đăng ký bằng `@register_stage("<stage_id>")`. Engine lo cache, file `
 
 `<hash8>` là 8 ký tự hex đầu của sha256 trên JSON chuẩn hoá của {tham số đã gộp, khoá cache của các artifact đầu vào}. Không băm nội dung dữ liệu: dữ liệu chuẩn sau ingest không đổi, `scene_id` cùng `source.converter_version` trong manifest là đủ để nhận diện. Thư mục đang ghi mang hậu tố `.partial`, chỉ đổi tên khi ghi xong.
 
+Stage `init.depth` khai báo `split_content_key: true`: khoá đầu vào split chứa SHA-256 của
+nội dung split, gồm camera và các cặp train/test. Xoá rồi tạo lại cùng `split_id` với nội dung
+khác phải tạo cache depth mới; không dùng cache theo tên split của bản cũ.
+
+Gói job Kaggle/Colab có stage `init.depth` phải được cài worker qua `envs/install_depth.sh`
+trước khi chạy run. Kaggle dùng thư mục mặc định của worker; Colab đặt `D2S_DEPTH_DIR` dưới
+thư mục gốc của phiên, giữ venv và dấu băm script để dùng lại giữa các job trong cùng phiên.
+
 Riêng `train.*`: chạy tiếp bằng `checkpoint_resume.pth` (model, optimizer, grad scaler) trong thư mục run, truyền qua `--resume_from`; file `done` chỉ ghi khi train xong.
 
 ### 5.3 `artifact.json`
@@ -1563,3 +1571,36 @@ Ví dụ đường một làn chỉ có quỹ đạo (không khẳng định có
               "lane_width_m": 3.5, "lane_width_source": "default"}
 }
 ```
+
+### Điểm nối artifact, road CARLA và FCOS3D (05/12/2026)
+
+- `POST /api/scenes/{scene_id}/prepare` thêm `input_keys: {tên_đầu_vào: cache_key}`, mặc định `{}`.
+  Với `prep.road`, tên hợp lệ gồm `instances` (artifact `instances`) và `depth` (`points_init`).
+  Sai tên/loại/cảnh hoặc artifact chưa hoàn tất trả 400 trước khi xếp job. Stage cần split chạy
+  trong run, không được xếp như stage cấp cảnh. Đầu vào đã chọn tham gia khoá cache, không dùng
+  lựa chọn mới nhất ngầm. `GET .../preparation` có trạng thái `points_init.cached` để chọn hình học.
+- CLI tương ứng: `d2s scene prepare <scene_id> prep.road --input instances=<cache_key>
+  --input depth=<cache_key>`; `--input NAME=CACHE_KEY` lặp được nhưng không lặp NAME.
+- `render.carla` thêm `road_cache_key: Optional[str] = None`, là artifact road của cảnh của run.
+  `sensorsim --road-cache-key <key> --workdir <root>` truyền lựa chọn cho cả nguồn `--run` và
+  `--package`. File `road.json` trong USDZ đã đổi sang world của run; provenance.params ghi
+  `source_cache_key`, `T_scene_run`, `alignment_max_error_m`. Camera kiểm ở ba mốc cho mọi camera
+  chung của split; sai vị trí > 0,05 m, sai ma trận quay > atol 1e-3 hoặc phép căn không giữ z-up
+  bị từ chối. Không chọn road giữ `road_source.backend: trajectory_assumption`.
+- Video L3: `video.json` thêm `render_settings`, `render_settings_source`, `omitted`,
+  `box_only_actors`, `synthetic_timeline`. Gói cũ thiếu metadata lấy từ config/render lựa chọn và
+  manifest của chính run; thiếu nguồn gốc thì báo xuất lại gói. Không sửa preview.json hoặc
+  fingerprint của edit. K và pose camera lấy từng khung, không giả định K bất biến.
+- Worker FCOS3D: `D2S_AUTOLABEL_CAM_DIR` chứa `checkpoints/<FCOS3D_CKPT_NAME>` và
+  `configs/<FCOS3D_CONFIG_NAME>` cùng cây `_base_` gốc; Python lấy từ `D2S_AUTOLABEL_CAM_PYTHON`.
+  Nhắm MMDetection3D 1.4.0; không dùng định dạng annotation COCO của API 0.x. Một ảnh được truyền
+  bằng `data_list[0].images.CAM_FRONT` có `img_path` và K `cam2img` 3×3; API mono trả một
+  Det3DDataSample. Camera lấy `intrinsics=[fx,fy,cx,cy,...distortion]`; distortion khác 0 bị từ
+  chối, ảnh phải khử méo trước. Kích thước camera box `[dx,dy,dz]` đổi thành `[dài,rộng,cao]`
+  `[dx,dz,dy]`; tâm đáy được nâng nửa chiều cao theo trục camera -y rồi đổi sang world.
+
+Nguồn kiểm contract FCOS3D:
+[API MMDetection3D 1.4.0](https://github.com/open-mmlab/mmdetection3d/blob/v1.4.0/mmdet3d/apis/inference.py),
+[CameraInstance3DBoxes](https://github.com/open-mmlab/mmdetection3d/blob/v1.4.0/mmdet3d/structures/bbox_3d/cam_box3d.py).
+Mã MMDetection3D theo Apache-2.0; điều khoản weights/dataset phải kiểm riêng, không suy từ
+license mã và không phân phối weights trong package. Suy luận model thật chưa kiểm trong đợt này.
