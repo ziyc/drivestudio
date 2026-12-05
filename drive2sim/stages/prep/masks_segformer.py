@@ -88,7 +88,8 @@ class PrepMasksSegformerStage(Stage):
     version: ClassVar[str] = "0.1.0"
     cacheable: ClassVar[bool] = True
     uses_lidar: ClassVar[bool] = False
-    inputs: ClassVar[dict[str, str]] = {"scene": "scene"}
+    inputs: ClassVar[dict[str, str]] = {"scene": "scene", "instances": "instances"}
+    optional_inputs: ClassVar[frozenset[str]] = frozenset({"instances"})
     outputs: ClassVar[dict[str, str]] = {"masks": "masks"}
     Params: ClassVar[type[BaseModel]] = PrepMasksSegformerParams
 
@@ -99,7 +100,8 @@ class PrepMasksSegformerStage(Stage):
 
         Args:
             ctx: Ngữ cảnh do engine tạo.
-            inputs: Không có đầu vào artifact.
+            inputs: Tuỳ chọn ``instances`` (artifact ``prep.autolabel`` từ cache) chứa
+                ``instances/`` và ``dynamic_masks/`` để đè lên cảnh gốc.
             params: ``PrepMasksSegformerParams`` đã kiểm tra.
 
         Returns:
@@ -110,11 +112,18 @@ class PrepMasksSegformerStage(Stage):
             RuntimeError: Nếu script lỗi hoặc không sinh ra ``sky_masks/``.
         """
         assert isinstance(params, PrepMasksSegformerParams)
-        if params.dynamic and not (ctx.scene.root / DYNAMIC_MASKS).is_dir():
+        extra: dict[str, Path] = {}
+        if "instances" in inputs:
+            inst_root = inputs["instances"]
+            for name in ("instances", DYNAMIC_MASKS):
+                if (inst_root / name).is_dir():
+                    extra[name] = inst_root / name
+        has_dynamic = DYNAMIC_MASKS in extra or (ctx.scene.root / DYNAMIC_MASKS).is_dir()
+        if params.dynamic and not has_dynamic:
             # Cảnh không có box: chỉ có mask bầu trời (approach chấm theo vùng như NuRec vẫn chạy).
             params = params.model_copy(update={"dynamic": False})
         view_root = ctx.output_dir / VIEW_DIR
-        view = build_view(ctx.scene.root, view_root, exclude=OUTPUT_NAMES)
+        view = build_view(ctx.scene.root, view_root, exclude=OUTPUT_NAMES, extra=extra)
         ctx.progress(0.0, f"sinh mask bằng {params.model}")
         run_logged(
             build_command(params, view_root),

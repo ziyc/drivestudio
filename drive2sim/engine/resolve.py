@@ -520,7 +520,15 @@ def _data_reasons(
         Lý do cho từng điều kiện không thoả; rỗng nếu thoả hết.
     """
     reasons = []
-    if approach.requires.cuboids == "required" and manifest.available.cuboids == "none":
+    produces_instances = any(
+        stage_id in registry and "instances" in registry.get(stage_id).outputs.values()
+        for stage_id in stage_ids
+    )
+    if (
+        approach.requires.cuboids == "required"
+        and manifest.available.cuboids == "none"
+        and not produces_instances
+    ):
         reasons.append(BlockReason("approach cần box 3D nhưng cảnh không có box"))
     # Stage cố định (không do mục cấu hình chọn) cần LiDAR mà cảnh không có: khoá cả approach.
     # Stage do mục cấu hình chọn thì đã báo ở lựa chọn đó (_choice_block).

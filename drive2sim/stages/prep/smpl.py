@@ -150,7 +150,8 @@ class PrepSmplStage(Stage):
     version: ClassVar[str] = "0.1.0"
     cacheable: ClassVar[bool] = True
     uses_lidar: ClassVar[bool] = False
-    inputs: ClassVar[dict[str, str]] = {"scene": "scene"}
+    inputs: ClassVar[dict[str, str]] = {"scene": "scene", "instances": "instances"}
+    optional_inputs: ClassVar[frozenset[str]] = frozenset({"instances"})
     outputs: ClassVar[dict[str, str]] = {"smpl": "smpl"}
     Params: ClassVar[type[BaseModel]] = NoParams
 
@@ -168,7 +169,7 @@ class PrepSmplStage(Stage):
 
         Args:
             ctx: Ngữ cảnh do engine tạo.
-            inputs: Không có đầu vào artifact.
+            inputs: Tuỳ chọn ``instances`` (artifact ``prep.autolabel`` từ cache).
             params: Không có tham số.
 
         Returns:
@@ -178,7 +179,18 @@ class PrepSmplStage(Stage):
             RuntimeError: Nếu quy trình lỗi hoặc không ghi ra ``humanpose/smpl.pkl``.
         """
         dataset = ctx.scene.manifest.source.dataset
-        if dataset in KITTI_LAYOUT_DATASETS and not scene_humans(ctx.scene.root):
+        extra: dict[str, Path] = {}
+        instances_root = ctx.scene.root
+        if "instances" in inputs:
+            inst_root = inputs["instances"]
+            if (inst_root / "instances" / "instances_info.json").is_file():
+                instances_root = inst_root
+            for name in ("instances", "dynamic_masks"):
+                if (inst_root / name).is_dir():
+                    extra[name] = inst_root / name
+        if (dataset in KITTI_LAYOUT_DATASETS or "instances" in extra) and not scene_humans(
+            instances_root
+        ):
             # Cảnh không có người: không có gì để dựng, khỏi chạy 4D-Humans (tốn GPU). Trả thư mục
             # rỗng; train.drivestudio thấy thiếu smpl.pkl thì tắt load_smpl.
             (ctx.output_dir / LOG_FILE).write_text(
@@ -204,7 +216,7 @@ class PrepSmplStage(Stage):
             )
         link_smpl_model(model, Path(os.environ.get("HOME", "~")).expanduser() / ".cache")
         view_root = ctx.output_dir / VIEW_DIR
-        view = build_view(ctx.scene.root, view_root, exclude=[OUTPUT_NAME])
+        view = build_view(ctx.scene.root, view_root, exclude=[OUTPUT_NAME], extra=extra)
         ctx.progress(0.0, "sinh SMPL bằng 4D-Humans")
         command = build_command(dataset, view_root, cameras)
         run_logged(command, ctx.output_dir / LOG_FILE, should_stop=ctx.should_stop)

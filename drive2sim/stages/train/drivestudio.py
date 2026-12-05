@@ -408,8 +408,13 @@ def downscale_for_cameras(dataset_config: str, num_cameras: int) -> Optional[lis
 
 
 def view_extras(inputs: dict[str, Path]) -> dict[str, Path]:
-    """Mask và SMPL (từ cache) cần ghép vào cảnh ảo, theo đầu vào ``masks``, ``smpl`` của stage."""
+    """Mask, SMPL và nhãn ``instances`` (từ cache) cần ghép vào cảnh ảo."""
     extra: dict[str, Path] = {}
+    if "instances" in inputs:
+        inst_root = inputs["instances"]
+        for name in ("instances", "dynamic_masks"):
+            if (inst_root / name).is_dir():
+                extra[name] = inst_root / name
     if "masks" in inputs:
         extra.update(
             {
@@ -587,13 +592,17 @@ def build_command(
 
 
 def has_dynamic_masks(scene_root: Path, extra: dict[str, Path]) -> bool:
-    """Cảnh có mask vật động không: ``dynamic_masks/`` của cảnh, hoặc mask tinh của SegFormer.
+    """Cảnh có mask vật động không: ``dynamic_masks/`` của cảnh/cache, hoặc mask tinh SegFormer.
 
     Args:
         scene_root: Thư mục cảnh.
         extra: Mục ghép thêm vào cảnh ảo (``view_extras``).
     """
-    return (scene_root / "dynamic_masks").is_dir() or "fine_dynamic_masks" in extra
+    return (
+        (scene_root / "dynamic_masks").is_dir()
+        or "dynamic_masks" in extra
+        or "fine_dynamic_masks" in extra
+    )
 
 
 def write_method_config(params: TrainDrivestudioParams, output_dir: Path) -> Path:
@@ -638,10 +647,11 @@ class TrainDrivestudioStage(Stage):
     inputs: ClassVar[dict[str, str]] = {
         "scene": "scene",
         "split": "split",
+        "instances": "instances",
         "masks": "masks",
         "smpl": "smpl",
     }
-    optional_inputs: ClassVar[frozenset[str]] = frozenset({"masks", "smpl"})
+    optional_inputs: ClassVar[frozenset[str]] = frozenset({"instances", "masks", "smpl"})
     outputs: ClassVar[dict[str, str]] = {"model": "model"}
     Params: ClassVar[type[BaseModel]] = TrainDrivestudioParams
 
@@ -675,7 +685,8 @@ class TrainDrivestudioStage(Stage):
         overrides = dict(params.overrides)
         if not has_dynamic_masks(ctx.scene.root, extra):
             overrides.setdefault("data.pixel_source.load_dynamic_mask", False)
-        if not (ctx.scene.root / "instances" / "instances_info.json").is_file():
+        instances_dir = extra.get("instances", ctx.scene.root / "instances")
+        if not (instances_dir / "instances_info.json").is_file():
             overrides.setdefault("data.pixel_source.load_objects", False)
         if overrides != params.overrides:
             params = params.model_copy(update={"overrides": overrides})

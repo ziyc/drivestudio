@@ -79,6 +79,8 @@ SplitStrategyName = Literal["every_nth_frame", "custom"]
 OptionValue = Union[bool, int, float, str]
 ArtifactType = Literal[
     "scene_subset",
+    "instances",
+    "road",
     "masks",
     "smpl",
     "ncore_clip",
@@ -92,6 +94,7 @@ ArtifactType = Literal[
     "export_ply",
     "preview",
 ]
+LabelSource = Literal["gt", "autolabel", "none"]
 RunStatus = Literal["pending", "running", "succeeded", "failed", "cancelled"]
 JobKind = Literal["stage", "render"]
 JobStatus = Literal["succeeded", "failed"]
