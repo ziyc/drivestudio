@@ -89,7 +89,12 @@ def log(msg: str) -> None:
 
 
 # ------------------------------------------------------------------ KITTI-360 input
-def load_items(data: Path, seq: str) -> list[dict]:
+def load_items(data: Path, seq: str, infos: str = "") -> list[dict]:
+    if infos:
+        # drive2sim: không có pickle ROSA; thông tin camera dựng từ calib chính thức (prep.ncore)
+        import official_infos
+
+        return official_infos.official_items(data, seq, json.loads(Path(infos).read_text()))
     items = []
     for split in ("val", "train"):
         path = data / f"ImageSets-rosa-6class/kitti360_rosa_infos_{split}.pkl"
@@ -411,7 +416,7 @@ def fisheye_ego_mask(gray_frames: np.ndarray, persist: float = 0.5) -> Image.Ima
 # ------------------------------------------------------------------ conversion
 def convert(args) -> Path:
     data, seq = Path(args.data), args.sequence
-    items = load_items(data, seq)
+    items = load_items(data, seq, getattr(args, "infos", ""))
     poses = load_poses(data, seq)
     frames = select_frames(items, poses, args.start, args.frames, args.max_gap)
     fids = [x["frame_id"] for x in frames]
@@ -559,6 +564,7 @@ def convert(args) -> Path:
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--data", default="./kitti360", help="KITTI-360 archive root")
+    p.add_argument("--infos", default="", help="drive2sim: official_infos.json thay cho pickle ROSA")
     p.add_argument("--ego-masks", default=None, help="drive2sim: official mask snapshot directory")
     p.add_argument("--out", required=True, help="output directory for the NCore clip")
     p.add_argument("--sequence", default="2013_05_28_drive_0003_sync")

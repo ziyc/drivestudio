@@ -69,6 +69,7 @@ def finite_mean(values) -> "float | None":
 
 REGIONS = {  # metric name -> mask file under the masks dir; "occupied" is the complement of sky
     "occupied_psnr": "sky_masks",
+    "sky_psnr": "sky_masks",  # drive2sim: PSNR chỉ trên vùng trời (mask SegFormer), để thấy tác dụng của ghép trời
     "dynamic_psnr": "fine_dynamic_masks/all",
     "human_psnr": "fine_dynamic_masks/human",
     "vehicle_psnr": "fine_dynamic_masks/vehicle",
@@ -98,7 +99,16 @@ def main():
     p.add_argument("--fill-holes-only", action="store_true",
                    help="drive2sim: with --renders-from, take the PNG only where the render is not opaque "
                         "(rgb = alpha * render + (1 - alpha) * png), so observed pixels are kept")
+    p.add_argument("--sky-views", default="",
+                   help="drive2sim: sky_views.npz của ncore_sky_views.py; ghép trời (A·(rgb+(1-alpha)·trời)+b) "
+                        "vào ảnh render trước khi chấm")
+    p.add_argument("--sky-mode", choices=["sky+affine", "sky", "affine"], default="sky+affine",
+                   help="drive2sim: với --sky-views, ghép trời và/hoặc áp ma trận affine màu của NuRec")
     a = p.parse_args()
+    sky_views = None
+    if a.sky_views:
+        with np.load(a.sky_views, allow_pickle=True) as z:
+            sky_views = {k: z[k] for k in z.files}
     plan = json.loads(Path(a.views_json).read_text()) if a.views_json else None
     if plan is not None:
         from drive2sim.recon.rendering.videos import color_matched_metrics, compute_image_metrics, compute_psnr
@@ -159,6 +169,15 @@ def main():
             )
         rgb = rgb[0].clamp(0, 1).cpu().numpy()
         alpha = alpha[0, ..., 0].cpu().numpy()
+        if sky_views is not None:  # công thức composite_sky_and_affine của instant_nurec
+            affine = sky_views["affine"][i]
+            if a.sky_mode == "sky":
+                affine = np.concatenate([np.eye(3), np.zeros((3, 1))], 1).astype(np.float32)
+            sky_rgb = sky_views["sky"][i].astype(np.float32)
+            if a.sky_mode == "affine":
+                sky_rgb = np.zeros_like(sky_rgb)
+            rgb = np.clip((rgb + (1 - alpha[..., None]) * sky_rgb) @ affine[:, :3].T
+                          + affine[:, 3], 0, 1).astype(np.float32)
         name = f"{i:04d}_{cam}.png"
         if a.save_renders:
             Path(a.save_renders).mkdir(parents=True, exist_ok=True)
