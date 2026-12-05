@@ -245,22 +245,43 @@ def dup_in_optim(optimizer, dup_mask, param_dict, n=2):
             del old_params
     
 def k_nearest_sklearn(x: torch.Tensor, k: int):
+    """Tìm ``k`` điểm lân cận gần nhất bằng ``sklearn.neighbors.NearestNeighbors``.
+
+    Dùng khi khởi tạo kích thước ban đầu của Gaussian từ đám mây điểm (background,
+    rigid, deformable, bezier). Khi số điểm ``n <= k`` (ví dụ vật thể xa chỉ có 1–3
+    điểm từ depth camera-only), hàm tự hạ số lân cận thực tế hoặc dùng khoảng cách
+    mặc định ``0.1`` m thay vì lỗi ``ValueError`` từ scikit-learn, giữ nguyên dạng
+    đầu ra ``(n, k)``.
+
+    Args:
+        x: Tensor điểm dạng ``(num_samples, num_features)``.
+        k: Số lân cận gần nhất cần lấy (không tính chính điểm đó).
+
+    Returns:
+        Bộ ``(distances, indices)`` kiểu ``np.float32``, cùng dạng ``(num_samples, k)``.
     """
-    Find k-nearest neighbors using sklearn's NearestNeighbors.
-    x: The data tensor of shape [num_samples, num_features]
-    k: The number of neighbors to retrieve
-    """
-    # Convert tensor to numpy array
     x_np = x.cpu().numpy()
+    n_samples = x_np.shape[0]
+    if n_samples == 0:
+        empty = np.empty((0, k), dtype=np.float32)
+        return empty, empty.copy()
+    if n_samples == 1:
+        # Không có điểm lân cận khác: dùng khoảng cách 0.1 m để scale khởi tạo hợp lệ.
+        return np.full((1, k), 0.1, dtype=np.float32), np.zeros((1, k), dtype=np.float32)
 
-    # Build the nearest neighbors model
-    nn_model = NearestNeighbors(n_neighbors=k + 1, algorithm="auto", metric="euclidean").fit(x_np)
-
-    # Find the k-nearest neighbors
+    eff_k = min(k, n_samples - 1)
+    nn_model = NearestNeighbors(
+        n_neighbors=eff_k + 1, algorithm="auto", metric="euclidean"
+    ).fit(x_np)
     distances, indices = nn_model.kneighbors(x_np)
-
-    # Exclude the point itself from the result and return
-    return distances[:, 1:].astype(np.float32), indices[:, 1:].astype(np.float32)
+    real_d = distances[:, 1:].astype(np.float32)
+    real_i = indices[:, 1:].astype(np.float32)
+    if eff_k < k:
+        pad_d = np.repeat(real_d.mean(axis=-1, keepdims=True), k - eff_k, axis=1)
+        pad_i = np.repeat(real_i[:, -1:], k - eff_k, axis=1)
+        real_d = np.concatenate([real_d, pad_d], axis=1)
+        real_i = np.concatenate([real_i, pad_i], axis=1)
+    return real_d, real_i
 
 if __name__ == "__main__":
     quats_prev_frame = torch.tensor([
