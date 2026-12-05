@@ -1647,5 +1647,9 @@
   "ingest.slam.height": "Camera height above road (m)",
   "ingest.slam.note": "CPU COLMAP: measure height for approximate scale; assumes flat road. Requires pycolmap.",
   "ingest.slam.start": "Estimate poses (COLMAP)",
-  "ingest.slam.running": "Estimating poses…"
+  "ingest.slam.running": "Estimating poses…",
+  "scene.prepare.road_instances": "Labels for road preparation",
+  "scene.prepare.original_instances": "Original scene labels (if available)",
+  "scene.prepare.road_depth": "Geometry for road preparation",
+  "scene.prepare.original_geometry": "Original LiDAR or trajectory"
 }

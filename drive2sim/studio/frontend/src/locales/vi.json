@@ -1647,5 +1647,9 @@
   "ingest.slam.height": "Chiều cao camera so với mặt đường (m)",
   "ingest.slam.note": "COLMAP CPU: đo chiều cao để ước lượng scale; giả định mặt đường phẳng. Cần pycolmap.",
   "ingest.slam.start": "Ước lượng pose (COLMAP)",
-  "ingest.slam.running": "Đang ước lượng pose…"
+  "ingest.slam.running": "Đang ước lượng pose…",
+  "scene.prepare.road_instances": "Nhãn dùng để dựng đường",
+  "scene.prepare.original_instances": "Nhãn gốc của cảnh (nếu có)",
+  "scene.prepare.road_depth": "Hình học dùng để dựng đường",
+  "scene.prepare.original_geometry": "LiDAR gốc hoặc quỹ đạo"
 }
