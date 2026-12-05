@@ -1548,5 +1548,11 @@
   "appearance.workspace.hint": "Indigo accents, compact layout",
   "appearance.light": "Light",
   "appearance.dark": "Dark",
-  "appearance.system": "System"
+  "appearance.system": "System",
+  "road.title": "Road from scene observations (BEV)",
+  "road.scope": "Trajectory-derived lanes and ground support; markings, intersections and full topology are unavailable.",
+  "road.metrics": "{length} m · lane width {width} m",
+  "road.width.data": "Width inferred from trajectory spacing",
+  "road.width.default": "Configured width (not measured)",
+  "road.legend": "Green: forward; blue: opposing; grey: ground shoulder; dashed: assumed lane."
 }

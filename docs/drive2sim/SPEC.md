@@ -312,7 +312,7 @@ Bước đánh giá PLY bổ sung phải giữ khả năng mở báo cáo chính
   bằng revision và tải lại khi có xung đột.
 
 
-### Tiền đề L3/L4 cho log tự thu: khung universal G0–G4 (05/12/2026; Pha 1 nền tảng & Ingest Checklist đã cài, G1–G4 backend chưa cài)
+### Tiền đề L3/L4 cho log tự thu: khung universal G0–G4 (05/12/2026; Pha 1 nền tảng & Ingest Checklist đã cài, G4 tối thiểu đã cài; G1–G3 xem trạng thái từng pha)
 
 - Tầng chuẩn bị dữ liệu cho cảnh tự thu (có LiDAR hoặc chỉ camera) được tổ chức thành năm nhóm
   theo **loại dữ liệu đầu ra**, mỗi nhóm có một định dạng đầu ra duy nhất và nhiều backend theo
@@ -364,3 +364,11 @@ Bước đánh giá PLY bổ sung phải giữ khả năng mở báo cáo chính
 - Khi cảnh có ground truth (như nuScenes `scene-0061`, KITTI-360 `0003`, PHENIKAA), stage phải
   ghi báo cáo đo chất lượng kèm theo kết quả; nghiệm thu G3 bắt buộc chạy kiểm chứng trên ít nhất
   hai kiến trúc LiDAR khác nhau (ví dụ 32 tia `lidar_pose` và 64 tia `ego_pose`).
+
+
+### G4 tối thiểu (05/12/2026)
+
+`prep.road` đã có backend `lidar_traj`, artifact có cache và sơ đồ BEV ở trang Cảnh. Làn suy từ
+quỹ đạo ego/xe khác, đất từ LiDAR; bề rộng mặc định và làn giả định ghi nguồn rõ ràng. Không
+nhận dạng vạch, ngã tư hay topology đầy đủ. API CARLA nhận RoadFile đã căn hệ world; tự căn
+sang world của run và kiểm nhập CARLA thật còn cần nghiệm thu. Chi tiết và số đo CPU ở ROAD_DATA.md.

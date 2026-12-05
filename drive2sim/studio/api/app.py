@@ -60,6 +60,7 @@ from drive2sim.studio.api.routes import (
     libraries,
     renders,
     report,
+    roads,
     runs,
     scenes,
     sources,
@@ -327,8 +328,10 @@ def create_app(
     routers = (
         sources,
         scenes,
+        roads,
         approaches,
         runs,
+    roads,
         renders,
         edits,
         report,

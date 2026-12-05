@@ -1548,5 +1548,11 @@
   "appearance.workspace.hint": "Indigo, bố cục gọn",
   "appearance.light": "Sáng",
   "appearance.dark": "Tối",
-  "appearance.system": "Hệ thống"
+  "appearance.system": "Hệ thống",
+  "road.title": "Lớp đường từ dữ liệu cảnh (BEV)",
+  "road.scope": "Làn suy từ quỹ đạo và điểm đất; chưa nhận dạng vạch, ngã tư hay topology đầy đủ.",
+  "road.metrics": "{length} m · rộng làn {width} m",
+  "road.width.data": "Bề rộng suy từ khoảng cách quỹ đạo",
+  "road.width.default": "Bề rộng cấu hình (chưa đo)",
+  "road.legend": "Xanh lá: cùng chiều; xanh dương: ngược chiều; xám: lề từ đất; nét đứt: làn giả định."
 }
