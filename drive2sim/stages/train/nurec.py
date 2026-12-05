@@ -46,6 +46,8 @@ CHUNK_SECONDS = 13.5
 # thì hết VRAM 48 GB. tools/nurec_predict.py tách đầu ra mỗi lượt thành <clip>_partNN.ply.
 BATCH_CHUNKS = 8
 PREDICT_TOOL = "nurec_predict.py"
+RECTIFY_TOOL = "rectify_ncore_camera.py"
+RECTIFIED_DIR = "rectified_clip"
 FRAME_RATE_HZ = 10.0  # chỉ số khung KITTI-360 đếm ở 10 Hz (ROSA lấy mỗi 5 khung)
 MAX_CHUNKS = 64  # clip KITTI-360 dài nhất (~8 phút ở 2 Hz) cần khoảng 55 đoạn
 STATS_FILE = "train_stats.json"
@@ -69,6 +71,11 @@ class TrainNurecParams(BaseModel):
         include_dynamic: Dựng cả vật chuyển động (chỉ model ``pa-*``).
         render_preview: Ghi thêm ảnh render xem trước (cần gsplat, nvdiffrast trong môi trường
             NuRec).
+        rectify_front: Rectify ``image_00`` (pinhole) về camera F-theta 120° mà ``pa-front`` đã
+            học (``camera_front_wide_120fov``) rồi mới đưa cho NuRec suy luận, như
+            ``docs/camera_rectification.md`` của NVIDIA khuyên. Chỉ ảnh context đổi: refine và
+            eval vẫn đọc clip gốc. Phần ngoài trường nhìn của ``image_00`` (khoảng 55 % ảnh đích)
+            được inpaint và đánh dấu trong mask ego.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -78,6 +85,7 @@ class TrainNurecParams(BaseModel):
     max_chunks: int = Field(default=0, ge=0, le=MAX_CHUNKS)
     include_dynamic: bool = False
     render_preview: bool = False
+    rectify_front: bool = False
 
     @field_validator("n_gaussians")
     @classmethod
@@ -132,6 +140,20 @@ def chunks_for(params: TrainNurecParams, frame_ids: list[int]) -> int:
         return params.max_chunks
     span = (max(frame_ids) - min(frame_ids)) / FRAME_RATE_HZ if frame_ids else 0.0
     return max(1, min(MAX_CHUNKS, math.ceil(span / CHUNK_SECONDS - 1e-9)))
+
+
+def build_rectify_command(clip: Path, output_dir: Path, sensor: str) -> list[str]:
+    """Câu lệnh rectify một camera của clip về camera F-theta 120° của NVIDIA.
+
+    Args:
+        clip: File JSON của clip NCore gốc.
+        output_dir: Thư mục ghi clip đã rectify (cùng tên file JSON).
+        sensor: Tên sensor NCore của camera cần rectify (camera ``image_00``).
+    """
+    return [
+        str(nurec.nurec_python()), "-u", str(nurec.TOOLS_DIR / RECTIFY_TOOL),
+        "--clip", str(clip), "--out-dir", str(output_dir), "--camera", sensor,
+    ]  # fmt: skip
 
 
 def build_command(
@@ -289,7 +311,7 @@ def _vertex_count(ply: Path) -> int:
 class TrainNurecStage(Stage):
     """Dựng cảnh từ clip NCore bằng Instant NuRec."""
 
-    version: ClassVar[str] = "0.3.0"
+    version: ClassVar[str] = "0.4.0"
     cacheable: ClassVar[bool] = False
     uses_lidar: ClassVar[bool] = False
     inputs: ClassVar[dict[str, str]] = {"clip": "ncore_clip"}
@@ -355,6 +377,20 @@ class TrainNurecStage(Stage):
         shutil.rmtree(raw_dir, ignore_errors=True)  # bỏ phần của lần chạy trước (chạy tiếp)
         raw_dir.mkdir(parents=True, exist_ok=True)
         ctx.progress(0.0, f"Instant NuRec {params.model}, {chunks} đoạn")
+        if params.rectify_front:
+            front = record["sensors"].get("image_00")
+            if front is None or front not in cameras:
+                raise RuntimeError("rectify_front cần image_00 làm camera context")
+            rectified = ctx.output_dir / RECTIFIED_DIR
+            shutil.rmtree(rectified, ignore_errors=True)
+            ctx.progress(0.0, "rectify image_00 về camera F-theta 120°")
+            run_logged(
+                build_rectify_command(clip, rectified, front),
+                ctx.output_dir / LOG_FILE,
+                cwd=nurec.nurec_dir(),
+                should_stop=ctx.should_stop,
+            )
+            clip = rectified / clip.name  # chỉ bước suy luận đọc clip đã rectify
         began = time.monotonic()
         command = build_command(params, clip, raw_dir, cameras)
         command += ["--context-frames", str(context_path.resolve())]
@@ -385,6 +421,7 @@ class TrainNurecStage(Stage):
                 sensor: len(frames) for sensor, frames in allowed_frames.items()
             },
             "max_chunks": chunks,
+            "rectify_front": params.rectify_front,
             "parts": len(parts) or 1,
             "source_ply": str(source.relative_to(ctx.output_dir)),
         }

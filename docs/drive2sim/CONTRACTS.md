@@ -1314,6 +1314,8 @@ Mask hiệu lực ưu tiên file cảnh, xác nhận `none`, rồi asset mặc �
 vẫn được giữ. NuRec rectify mask theo ảnh; MCGS khử méo ảnh pinhole và mask theo cùng K.
 Camera `test_only_cameras` không vào context hoặc refinement của NuRec; metric ghi ở `shifted`.
 
+Từ `train.nurec` 0.4.0, tham số `rectify_front` (mặc định tắt) ghi clip rectify của `image_00` vào `<model>/rectified_clip/` (cùng tên file JSON, itar khác symlink); chỉ lệnh `nurec_predict.py` đọc clip này. `train_stats.json` có thêm `rectify_front`. Intrinsics đích ở `external/nurec/tools/nv_front_wide_120.json`.
+
 Từ `train.nurec` 0.3.0, stage ghi `context_frames.json` trong thư mục model: ánh xạ tên sensor
 NCore sang danh sách timestamp micro giây được phép lấy làm context. Danh sách là giao của
 `split.train` với các khung thực có trong clip; mốc 0 vẫn là khung gốc đầu tiên của clip,

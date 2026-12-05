@@ -665,6 +665,15 @@ def test_unlimited_gaussians_skips_voxelization(nurec_home: Path, tmp_path: Path
         train_nurec.TrainNurecParams(n_gaussians=50000)
 
 
+def test_rectify_front_command_and_default(nurec_home: Path, tmp_path: Path) -> None:
+    assert train_nurec.TrainNurecParams().rectify_front is False
+    command = train_nurec.build_rectify_command(tmp_path / "c.json", tmp_path / "rect", "cam_00")
+    assert command[0] == str(nurec_home / ".venv" / "bin" / "python")
+    assert Path(command[2]).name == "rectify_ncore_camera.py"
+    assert command[command.index("--camera") + 1] == "cam_00"
+    assert command[command.index("--out-dir") + 1] == str(tmp_path / "rect")
+
+
 def test_refine_command_passes_gpus(tmp_path: Path) -> None:
     from drive2sim.stages.train import nurec_refine
 

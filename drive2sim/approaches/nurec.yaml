@@ -102,6 +102,17 @@ options:
     label: "Vật chuyển động"
     help: "Dựng cả xe, người chuyển động."
     labels: ["Tắt", "Bật"]
+  rectify_front:
+    choices: [false, true]
+    default: false
+    group: detail
+    label: "Rectify camera trước"
+    help: >-
+      Rectify image_00 (pinhole, khoảng 103° ngang) về camera F-theta 120° mà pa-front đã học
+      trước khi NuRec suy luận, như khuyến nghị của NVIDIA (docs/camera_rectification.md). Khoảng
+      55 % ảnh đích nằm ngoài trường nhìn của image_00 nên bị inpaint. Chỉ ảnh context của NuRec
+      đổi; tối ưu tiếp và chấm điểm vẫn dùng ảnh gốc.
+    labels: ["Tắt", "Bật"]
 
 presets:
   front: {model: pa-front}
@@ -125,6 +136,7 @@ stages:
       model: "${options.model}"
       n_gaussians: "${options.n_gaussians}"
       include_dynamic: "${options.include_dynamic}"
+      rectify_front: "${options.rectify_front}"
   - stage: train.nurec_refine
     params:
       iters: "${options.refine_iters}"
