@@ -1246,7 +1246,7 @@
   "ingest.probe.auto_prefix": "Auto-generate later:",
   "ingest.probe.hint.intrinsics": "No calibration: run COLMAP externally, then ingest the COLMAP folder directly.",
   "ingest.probe.hint.extrinsics": "1 camera: identity is used (cam = ego); for several uncalibrated cameras use COLMAP.",
-  "ingest.probe.hint.ego_pose": "Can be estimated with COLMAP; pose initialisation (init.slam) is coming soon.",
+  "ingest.probe.hint.ego_pose": "Estimate poses before ingest with COLMAP (CPU, requires pycolmap and calibration).",
   "ingest.probe.hint.timestamps": "Nominal 10 Hz timestamps are generated at ingest when no file is provided.",
   "ingest.probe.hint.lidar": "Use an image-only method (MCGS); automatic depth estimation (init.depth) is coming soon.",
   "ingest.probe.hint.ego_masks": "Generate after ingest on the Scene page → Prepare data → Ego-car mask (SAM2.1).",
@@ -1548,5 +1548,9 @@
   "appearance.workspace.hint": "Indigo accents, compact layout",
   "appearance.light": "Light",
   "appearance.dark": "Dark",
-  "appearance.system": "System"
+  "appearance.system": "System",
+  "ingest.slam.height": "Camera height above road (m)",
+  "ingest.slam.note": "CPU COLMAP: measure height for approximate scale; assumes flat road. Requires pycolmap.",
+  "ingest.slam.start": "Estimate poses (COLMAP)",
+  "ingest.slam.running": "Estimating poses…"
 }

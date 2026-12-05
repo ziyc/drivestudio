@@ -43,6 +43,8 @@ export function IngestDrawer({ onClose }: { onClose: () => void }) {
   const [numFrames, setNumFrames] = useState("");
   const [customChoices, setCustomChoices] = useState<Record<string, string>>({});
   const [roleOverrides, setRoleOverrides] = useState<Record<string, string>>({});
+  const [slamJob, setSlamJob] = useState<string | null>(null);
+  const [cameraHeight, setCameraHeight] = useState(1.65);
   const [pickingRole, setPickingRole] = useState<ProbeChecklistItem | null>(null);
 
   const [picking, setPicking] = useState(false);
@@ -103,6 +105,42 @@ export function IngestDrawer({ onClose }: { onClose: () => void }) {
     setPickingRole(null);
     await inspect(inspected || path, calib, next);
   };
+
+  const estimatePoses = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const job = await post<Job>("/api/sources/slam", {
+        path: inspected || path, role_overrides: roleOverrides, camera_height: cameraHeight,
+      });
+      setSlamJob(job.job_id);
+    } catch (err) {
+      setError(asApiError(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!slamJob) return;
+    let active = true;
+    const timer = window.setInterval(async () => {
+      try {
+        const job = await api<Job>(`/api/jobs/${slamJob}`);
+        if (!active) return;
+        if (job.status === "succeeded" && job.result) {
+          setSlamJob(null);
+          await applyRoleOverride("ego_pose", job.result);
+        } else if (job.status === "failed") {
+          setSlamJob(null);
+          setError(asApiError(new Error(job.error || "COLMAP failed")));
+        }
+      } catch (err) {
+        if (active) setError(asApiError(err));
+      }
+    }, 1500);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [slamJob]);
 
   const clearRoleOverride = async (role: string) => {
     const next = { ...roleOverrides };
@@ -423,6 +461,20 @@ export function IngestDrawer({ onClose }: { onClose: () => void }) {
                                 </div>
                               </td>
                               <td className="nowrap">
+                                {item.role === "ego_pose" && item.status !== "ok" && (
+                                  <div className="stack" style={{ gap: 4 }}>
+                                    <label className="small">{t("ingest.slam.height")}
+                                      <input type="number" min={0.2} max={6} step={0.01}
+                                        value={cameraHeight} disabled={busy || Boolean(slamJob)}
+                                        onChange={(event) => setCameraHeight(Number(event.target.value))} />
+                                    </label>
+                                    <span className="small muted">{t("ingest.slam.note")}</span>
+                                    <button type="button" className="btn ghost sm"
+                                      disabled={busy || Boolean(slamJob)} onClick={() => void estimatePoses()}>
+                                      {t(slamJob ? "ingest.slam.running" : "ingest.slam.start")}
+                                    </button>
+                                  </div>
+                                )}
                                 {item.can_override && (
                                   <div className="row" style={{ gap: 4 }}>
                                     <button
