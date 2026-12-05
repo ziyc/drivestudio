@@ -1548,5 +1548,14 @@
   "appearance.workspace.hint": "Indigo accents, compact layout",
   "appearance.light": "Light",
   "appearance.dark": "Dark",
-  "appearance.system": "System"
+  "appearance.system": "System",
+  "scene.prepare.title": "Scene preparation",
+  "scene.prepare.detail": "Results share the run cache. Follow progress in background jobs.",
+  "scene.prepare.backend": "Label backend",
+  "scene.prepare.fixture": "GT fixture only",
+  "scene.prepare.queued": "Scene preparation queued",
+  "scene.prepare.failed": "Scene preparation failed",
+  "scene.prepare.autolabel": "Generate 3D labels",
+  "scene.prepare.road": "Build road from LiDAR and trajectories",
+  "scene.prepare.empty": "No prepared data in cache"
 }

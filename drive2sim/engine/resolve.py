@@ -672,6 +672,13 @@ def _build_stages(
         stage_ids.append(stage_id)
         all_params.append(validate_params(stage_id, raw_params, registry))
 
+    # Nguồn nhãn tự sinh chỉ được chọn tường minh qua tham số prep.autolabel.
+    if "prep.autolabel" in stage_params and "prep.autolabel" not in stage_ids:
+        stage_ids.insert(0, "prep.autolabel")
+        all_params.insert(
+            0, validate_params("prep.autolabel", stage_params["prep.autolabel"], registry)
+        )
+
     unknown = set(stage_params) - set(stage_ids)
     if unknown:
         raise ResolveError(
@@ -786,7 +793,10 @@ def resolve(
     # Gom mọi lý do bị khoá trước khi dựng danh sách stage, để người dùng sửa một lần.
     stage_ids = [str(_substitute(entry.stage, chosen)) for entry in approach.stages]
     reasons += _constraint_reasons(approach, chosen)
-    reasons += _data_reasons(approach, manifest, split, stage_ids, registry)
+    data_stage_ids = list(stage_ids)
+    if "prep.autolabel" in (stage_params or {}) and "prep.autolabel" not in data_stage_ids:
+        data_stage_ids.append("prep.autolabel")
+    reasons += _data_reasons(approach, manifest, split, data_stage_ids, registry)
     if reasons:
         raise BlockedError(reasons)
     params = {stage_id: dict(values) for stage_id, values in (stage_params or {}).items()}

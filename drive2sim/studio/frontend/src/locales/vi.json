@@ -1548,5 +1548,14 @@
   "appearance.workspace.hint": "Indigo, bố cục gọn",
   "appearance.light": "Sáng",
   "appearance.dark": "Tối",
-  "appearance.system": "Hệ thống"
+  "appearance.system": "Hệ thống",
+  "scene.prepare.title": "Chuẩn bị cảnh",
+  "scene.prepare.detail": "Kết quả được lưu trong cache dùng chung với run. Theo dõi tiến độ trong danh sách việc nền.",
+  "scene.prepare.backend": "Backend gán nhãn",
+  "scene.prepare.fixture": "chỉ kiểm thử từ GT",
+  "scene.prepare.queued": "Đã xếp hàng chuẩn bị cảnh",
+  "scene.prepare.failed": "Không chuẩn bị được cảnh",
+  "scene.prepare.autolabel": "Tự động gán nhãn 3D",
+  "scene.prepare.road": "Dựng đường từ LiDAR và quỹ đạo",
+  "scene.prepare.empty": "Chưa có dữ liệu chuẩn bị trong cache"
 }

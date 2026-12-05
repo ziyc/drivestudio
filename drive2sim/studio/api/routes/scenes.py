@@ -552,3 +552,83 @@ def discard_ego_mask_draft(
         camera=camera,
         revision=revision,
     )
+
+
+class PrepareSceneBody(BaseModel):
+    """Chọn stage làm giàu cảnh và tham số được kiểm theo schema của stage."""
+
+    model_config = ConfigDict(extra="forbid")
+    stage_id: str = "prep.autolabel"
+    params: dict[str, object] = Field(default_factory=dict)
+
+
+@router.get("/{scene_id}/preparation")
+def scene_preparation(scene_id: str, request: Request) -> dict:
+    """Trả trạng thái dữ liệu làm giàu và backend gán nhãn của một cảnh."""
+    from drive2sim.autolabel.backends import backend_infos
+    from drive2sim.engine.enrich import SceneEnricher
+
+    state = state_of(request)
+    scene = state.workdir.load_scene(scene_id)
+    return {
+        "status": SceneEnricher(state.workdir, state.registry).status(scene_id),
+        "autolabel_backends": backend_infos(scene.root, scene.manifest),
+    }
+
+
+@router.post("/{scene_id}/prepare", status_code=202)
+def prepare_scene(scene_id: str, body: PrepareSceneBody, request: Request) -> dict:
+    """Đưa stage làm giàu cấp cảnh vào hàng đợi nền chung của Studio.
+
+    Args:
+        scene_id: Cảnh chuẩn đã có trên máy.
+        body: Stage và tham số đã chọn; backend kiểm tra trước khi xếp hàng.
+        request: Yêu cầu chứa Workdir và registry của Studio.
+
+    Returns:
+        Job nền; client theo dõi bằng API jobs hiện có.
+
+    Raises:
+        HTTPException: 400 nếu stage hoặc backend không hợp lệ; 409 nếu cảnh đang có việc nền.
+    """
+    from drive2sim.engine.enrich import SceneEnricher
+    from drive2sim.engine.resolve import validate_params
+    from drive2sim.stages.prep.autolabel import PrepAutolabelStage
+
+    state = state_of(request)
+    scene = state.workdir.load_scene(scene_id)
+    try:
+        cls = state.registry.get(body.stage_id)
+        if not cls.cacheable or not body.stage_id.startswith(("prep.", "init.")):
+            raise ValueError("chỉ chạy stage prep.* hoặc init.* có cache ở cấp cảnh")
+        params = validate_params(body.stage_id, body.params, state.registry)
+        if body.stage_id == "prep.autolabel":
+            reason = PrepAutolabelStage.backend_reason(
+                str(params["backend"]), scene.manifest, scene.root
+            )
+            if reason:
+                raise ValueError(reason)
+    except (KeyError, ValueError) as error:
+        raise HTTPException(400, str(error)) from None
+
+    def work() -> str:
+        result = SceneEnricher(state.workdir, state.registry).run_stage(
+            scene_id,
+            body.stage_id,
+            params,
+            sink=lambda event: state.jobs.report(
+                float(event.get("fraction", 0)), 1, str(event.get("message", ""))
+            ),
+        )
+        return result.cache_key
+
+    try:
+        return state.jobs.submit(
+            "scene_prepare",
+            f"{scene_id}: {body.stage_id}",
+            work,
+            target=f"scene:{scene_id}",
+            exclusive=True,
+        )
+    except ValueError as error:
+        raise HTTPException(409, str(error)) from None

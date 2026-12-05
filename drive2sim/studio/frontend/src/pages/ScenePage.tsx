@@ -11,6 +11,7 @@ import { lensGroup, lensOf, lensSummary, type Lens } from "../lens";
 import { ReadinessList } from "../components/ReadinessList";
 import { SceneRig } from "../components/SceneRig";
 import { useApproaches } from "../components/ConfigText";
+import { ScenePreparation } from "../components/ScenePreparation";
 import { EgoMaskEditor } from "../components/EgoMaskEditor";
 import { LidarOverlay } from "../components/LidarOverlay";
 import { useLive } from "../live";
@@ -85,6 +86,7 @@ export function ScenePage({ sceneId }: { sceneId: string }) {
         </Note>
       )}
 
+      <ScenePreparation sceneId={sceneId} />
       <div className="workspace-grid">
       <section className="panel">
         <Tabs<Tab>
