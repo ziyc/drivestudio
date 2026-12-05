@@ -175,19 +175,42 @@ def package_parts(
     }
 
 
-def write_package_usdz(package: Path, out: Path, scene_id: str, **kwargs: object) -> dict:
+def write_package_usdz(
+    package: Path,
+    out: Path,
+    scene_id: str,
+    *,
+    workdir_root: Optional[Path] = None,
+    road_cache_key: Optional[str] = None,
+    **kwargs: object,
+) -> dict:
     """Dựng và ghi ``scene.usdz`` từ gói; trả thống kê (server in ra log).
 
     Args:
         package: Thư mục gói.
         out: File ``scene.usdz`` cần ghi.
         scene_id: ``sequence_id`` trong CARLA.
+        workdir_root: Nguồn cảnh và cache khi chọn road_cache_key.
+        road_cache_key: Artifact đường cùng cảnh; None giữ tuyến giả định cũ.
         **kwargs: ``rig_height``, ``objects``, ``cameras`` của ``package_parts``.
 
     Returns:
         Thống kê của ``carla_scene.write_usdz`` cộng độ cao rig, nguồn đo, số track, camera bị bỏ.
     """
     parts = package_parts(Path(package), scene_id, **kwargs)
+    road = None
+    if road_cache_key:
+        from drive2sim.road.store import road_for_run
+
+        if workdir_root is None:
+            raise ValueError("gắn road từ gói cần workdir")
+        cameras = json.loads((package / CAMERAS_FILE).read_text())["cameras"]
+        road = road_for_run(
+            workdir_root,
+            package.resolve().parents[2],
+            road_cache_key,
+            {camera["name"]: camera["c2w"] for camera in cameras},
+        )
     stats = carla_scene.write_usdz(
         Path(out),
         parts["scene_id"],
@@ -197,6 +220,7 @@ def write_package_usdz(package: Path, out: Path, scene_id: str, **kwargs: object
         parts["rig_height"],
         tracks=parts["tracks"],
         producer="drive2sim carla_package.py",
+        road_file=road,
     )
     stats.update(
         {

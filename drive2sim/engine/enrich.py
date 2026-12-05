@@ -4,7 +4,7 @@ File này chứa:
 - ``EnrichmentResult``: kết quả sau khi chạy hoặc tái sử dụng cache của một stage cấp cảnh.
 - ``SceneEnricher``: chạy các stage ``prep.*`` / ``init.*`` ở mức một cảnh (``scene_id``) mà
   không cần tạo ``RunRecord``, ghi kết quả nguyên tử vào ``CacheStore`` theo đúng khoá cache và
-  ``artifact.json`` của ``engine/run.py``, đồng thời báo cáo trạng thái 5 lớp dữ liệu của cảnh
+  ``artifact.json`` của ``engine/run.py``, đồng thời báo cáo trạng thái 6 lớp dữ liệu của cảnh
   (``ego_masks``, ``instances``, ``sky_masks``, ``smpl``, ``road``).
 
 Trang Cảnh, CLI (``d2s scene prepare``) và luồng mô phỏng CARLA gọi ``SceneEnricher`` trực tiếp;
@@ -198,6 +198,39 @@ class SceneEnricher:
         key = self.cache_key(scene, stage_id, params, extra_input_keys)
         return self.cache.lookup(key)
 
+    def resolve_inputs(
+        self, scene_id: str, stage_id: str, input_keys: dict[str, str]
+    ) -> dict[str, tuple[Path, str]]:
+        """Nối đầu vào được chọn tường minh với artifact hoàn chỉnh của cùng cảnh.
+
+        Args:
+            scene_id: Cảnh sẽ chạy stage.
+            stage_id: Stage nhận artifact.
+            input_keys: Tên đầu vào của stage ánh xạ tới khoá cache bất biến.
+
+        Returns:
+            Đường dẫn và khoá của từng artifact, để truyền vào ``run_stage``.
+
+        Raises:
+            ValueError: Nếu đầu vào sai tên, sai loại, thuộc cảnh khác hoặc chưa hoàn tất.
+        """
+        stage = self.registry.get(stage_id)
+        resolved: dict[str, tuple[Path, str]] = {}
+        for name, key in input_keys.items():
+            kind = stage.inputs.get(name)
+            if kind is None or kind in (SCENE_INPUT, SPLIT_INPUT):
+                raise ValueError(f"stage {stage_id} không nhận artifact ở đầu vào {name!r}")
+            if not key.startswith(scene_id + "/"):
+                raise ValueError(f"artifact {key!r} không thuộc cảnh {scene_id}")
+            path = self.cache.lookup(key)
+            if path is None:
+                raise ValueError(f"artifact {key!r} chưa hoàn tất hoặc không tồn tại")
+            record = files.load(path / ARTIFACT_FILE, ArtifactRecord)
+            if record.cache_key != key or record.artifact_type != kind:
+                raise ValueError(f"artifact {key!r} không đúng loại {kind} cho {name}")
+            resolved[name] = (path, key)
+        return resolved
+
     def run_stage(
         self,
         scene_id: str,
@@ -389,13 +422,14 @@ class SceneEnricher:
         return found
 
     def status(self, scene_id: str) -> dict[str, dict[str, object]]:
-        """Trả về trạng thái 5 lớp dữ liệu làm giàu của một cảnh (cho Studio và CLI).
+        """Trả về trạng thái 6 lớp dữ liệu làm giàu của một cảnh (cho Studio và CLI).
 
         Args:
             scene_id: Định danh cảnh.
 
         Returns:
-            Dict gồm 5 khoá: ``ego_masks``, ``instances``, ``sky_masks``, ``smpl``, ``road``.
+            Dict gồm ``ego_masks``, ``instances``, ``sky_masks``, ``smpl``, ``road`` và
+            ``points_init`` (có danh sách artifact hình học để chọn cho stage khác).
         """
         scene = self._load_scene(scene_id)
         mask_states = camera_states(scene.root, scene.manifest)
@@ -404,6 +438,7 @@ class SceneEnricher:
         cached_masks = self._cached_entries(scene_id, "masks")
         cached_smpl = self._cached_entries(scene_id, "smpl")
         cached_road = self._cached_entries(scene_id, "road")
+        cached_points = self._cached_entries(scene_id, "points_init")
 
         has_gt_instances = (scene.root / "instances" / "instances_info.json").is_file()
         has_gt_road = (scene.root / "road").is_dir()
@@ -411,6 +446,7 @@ class SceneEnricher:
         has_gt_smpl = (scene.root / "humanpose").is_dir()
 
         return {
+            "points_init": {"ready": bool(cached_points), "cached": cached_points},
             "ego_masks": {
                 "ready": mask_done == len(mask_states) and len(mask_states) > 0,
                 "done": mask_done,

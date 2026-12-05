@@ -560,6 +560,7 @@ class PrepareSceneBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     stage_id: str = "prep.autolabel"
     params: dict[str, object] = Field(default_factory=dict)
+    input_keys: dict[str, str] = Field(default_factory=dict)
 
 
 @router.get("/{scene_id}/preparation")
@@ -602,6 +603,10 @@ def prepare_scene(scene_id: str, body: PrepareSceneBody, request: Request) -> di
         if not cls.cacheable or not body.stage_id.startswith(("prep.", "init.")):
             raise ValueError("chỉ chạy stage prep.* hoặc init.* có cache ở cấp cảnh")
         params = validate_params(body.stage_id, body.params, state.registry)
+        enricher = SceneEnricher(state.workdir, state.registry)
+        extra_inputs = enricher.resolve_inputs(scene_id, body.stage_id, body.input_keys)
+        if "split" in cls.inputs.values():
+            raise ValueError("stage cần split phải chạy trong run, không chạy độc lập cấp cảnh")
         if body.stage_id == "prep.autolabel":
             reason = PrepAutolabelStage.backend_reason(
                 str(params["backend"]), scene.manifest, scene.root
@@ -616,6 +621,7 @@ def prepare_scene(scene_id: str, body: PrepareSceneBody, request: Request) -> di
             scene_id,
             body.stage_id,
             params,
+            extra_inputs=extra_inputs,
             sink=lambda event: state.jobs.report(
                 float(event.get("fraction", 0)), 1, str(event.get("message", ""))
             ),

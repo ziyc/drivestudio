@@ -481,6 +481,9 @@ def load_run_scene(a: argparse.Namespace) -> object:
             rig_height=a.rig_height,
             objects=not a.no_objects,
             cameras=[c for c in a.cameras.split(",") if c] or None,
+            workdir_root=getattr(a, "workdir", None),
+            run_dir=a.run,
+            road_cache_key=getattr(a, "road_cache_key", None),
         )
         # stage render.carla đọc dòng này để ghi thống kê cảnh
         print("USDZ " + json.dumps(stats, default=str), flush=True)
@@ -504,6 +507,8 @@ def load_package_scene(a: argparse.Namespace) -> object:
             rig_height=a.rig_height,
             objects=not a.no_objects,
             cameras=[c for c in a.cameras.split(",") if c] or None,
+            workdir_root=getattr(a, "workdir", None),
+            road_cache_key=getattr(a, "road_cache_key", None),
         )
         print("USDZ " + json.dumps(stats, default=str), flush=True)
     elif not a.usdz.is_file():
@@ -531,6 +536,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--rig-height", type=float, default=None, help="m; mặc định đo từ Gaussian nền")
     p.add_argument("--no-objects", action="store_true", help="không đưa xe, người vào CARLA")
     p.add_argument("--cameras", default="", help="camera đưa vào usdz, cách nhau dấu phẩy")
+    p.add_argument(
+        "--road-cache-key",
+        default=None,
+        help="artifact prep.road cùng cảnh; cần --workdir và camera khớp hệ world",
+    )
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=46435)
     p.add_argument(

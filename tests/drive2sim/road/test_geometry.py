@@ -86,3 +86,61 @@ def test_noisy_opposite_track_cannot_remove_ego_lane() -> None:
     samples = LaneSample(np.full(100, 0.5), np.zeros(100, dtype=bool))
     layout = lane_layout(samples, 2, 3.5)
     assert layout.lanes[0][2] == "forward"
+
+
+def test_run_road_alignment_rejects_wrong_camera_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from types import SimpleNamespace
+
+    from drive2sim.core import files, sensors
+    from drive2sim.engine.cache import CacheStore
+    from drive2sim.engine.workdir import Workdir
+    from drive2sim.road.store import road_for_run
+
+    key = "custom_test/prep.road@0.1.0-1234abcd"
+    road = RoadFile(
+        schema_version="d2s-road/0.1",
+        scene_id="custom_test",
+        reference_line=[
+            RoadStation(s=0, x=0, y=0, z=0, heading=0),
+            RoadStation(s=10, x=10, y=0, z=0, heading=0),
+        ],
+        lanes=[RoadLane(id=-1, width=3.5, offset=0)],
+        provenance=RoadProvenance(backend="lidar_traj", version="0.1.0"),
+    )
+
+    def load(path: Path, model: type) -> object:
+        if model.__name__ == "RunRecord":
+            return SimpleNamespace(scene_id="custom_test", split_id="all")
+        if model.__name__ == "ArtifactRecord":
+            return SimpleNamespace(artifact_type="road", cache_key=key)
+        assert model is RoadFile
+        return road
+
+    class Reader:
+        def __init__(self, *args: object) -> None:
+            pass
+
+        def read_camera(self, frame: int, name: str) -> object:
+            pose = np.eye(4)
+            pose[0, 3] = frame
+            return SimpleNamespace(T_cam_world=pose)
+
+    monkeypatch.setattr(files, "load", load)
+    monkeypatch.setattr(CacheStore, "lookup", lambda self, k: tmp_path)
+    monkeypatch.setattr(
+        Workdir, "load_split", lambda *args: SimpleNamespace(cameras=["front"], frame_range=(0, 2))
+    )
+    monkeypatch.setattr(
+        Workdir, "load_scene", lambda *args: SimpleNamespace(root=tmp_path, manifest=None)
+    )
+    monkeypatch.setattr(sensors, "CanonicalSensorReader", Reader)
+    poses = np.array([Reader().read_camera(frame, "front").T_cam_world for frame in range(3)])
+    poses[:, 1, 3] += 5
+    aligned = road_for_run(tmp_path, tmp_path, key, {"front": poses})
+    assert aligned.reference_line[0].y == pytest.approx(5)
+    assert aligned.provenance.params["source_cache_key"] == key
+    poses[-1, 0, 3] += 1
+    with pytest.raises(ValueError, match="căn cứng"):
+        road_for_run(tmp_path, tmp_path, key, {"front": poses})

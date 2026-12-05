@@ -206,3 +206,20 @@ def test_cached_instances_artifact_wires_into_prep_and_train_stages(tmp_path: Pa
     assert extra["dynamic_masks"] == cached_artifact / "dynamic_masks"
     assert has_dynamic_masks(scene_root, extra) is True
     assert has_dynamic_masks(scene_root, {}) is False
+
+
+def test_resolve_selected_artifacts_checks_scene_and_input_type(tmp_path: Path) -> None:
+    workdir, manifest, _ = _setup_scene_without_gt(tmp_path)
+    registry = StageRegistry()
+    registry.register("prep.autolabel")(PrepAutolabelStage)
+    registry.register("train.fake")(TrainFakeStage)
+    enricher = SceneEnricher(workdir, registry)
+    result = enricher.run_stage(manifest.scene_id, "prep.autolabel", {"backend": "fake_lidar"})
+    selected = enricher.resolve_inputs(
+        manifest.scene_id, "train.fake", {"instances": result.cache_key}
+    )
+    assert selected == {"instances": (result.output_dir, result.cache_key)}
+    with pytest.raises(ValueError, match="không thuộc cảnh"):
+        enricher.resolve_inputs("custom_other", "train.fake", {"instances": result.cache_key})
+    with pytest.raises(ValueError, match="không nhận artifact"):
+        enricher.resolve_inputs(manifest.scene_id, "prep.autolabel", {"scene": result.cache_key})
