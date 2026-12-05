@@ -34,8 +34,15 @@ from drive2sim.core.sensors import BackendCapabilities, check_backend_compatible
 
 AUTOLABEL_DIR_ENV = "D2S_AUTOLABEL_DIR"
 AUTOLABEL_PYTHON_ENV = "D2S_AUTOLABEL_PYTHON"
+AUTOLABEL_CAM_DIR_ENV = "D2S_AUTOLABEL_CAM_DIR"
+AUTOLABEL_CAM_PYTHON_ENV = "D2S_AUTOLABEL_CAM_PYTHON"
 DETECTIONS_RAW = "detections_raw.json"
 WORKER_LOG = "worker.log"
+FCOS3D_CONFIG_NAME = "fcos3d_r101-caffe-dcn_fpn_head-gn_8xb2-1x_nus-mono3d_finetune.py"
+FCOS3D_CKPT_NAME = (
+    "fcos3d_r101_caffe_fpn_gn-head_dcn_2x8_1x_nus-mono3d_finetune_20210717_095645-8d806dc2.pth"
+)
+_PINHOLE_MODELS = frozenset({"opencv_pinhole", "ideal_pinhole"})
 
 
 def autolabel_dir() -> Path:
@@ -49,6 +56,21 @@ def autolabel_python() -> Path:
     if override:
         return Path(override).expanduser()
     return autolabel_dir() / ".venv" / "bin" / "python"
+
+
+def autolabel_cam_dir() -> Path:
+    """Đọc thư mục worker chỉ camera (FCOS3D) từ ``D2S_AUTOLABEL_CAM_DIR`` hoặc cache mặc định."""
+    return Path(
+        os.environ.get(AUTOLABEL_CAM_DIR_ENV, "~/.cache/drive2sim/autolabel_cam")
+    ).expanduser()
+
+
+def autolabel_cam_python() -> Path:
+    """Python của worker FCOS3D: ``D2S_AUTOLABEL_CAM_PYTHON`` hoặc ``<thư mục cài>/.venv``."""
+    override = os.environ.get(AUTOLABEL_CAM_PYTHON_ENV)
+    if override:
+        return Path(override).expanduser()
+    return autolabel_cam_dir() / ".venv" / "bin" / "python"
 
 
 @dataclass
@@ -325,5 +347,107 @@ class CenterPointBackend(AutoLabelBackend):
         if result.job_id != job.job_id or result.status != "succeeded":
             message = result.error.message if result.error else "không rõ"
             raise RuntimeError(f"worker CenterPoint lỗi: {message}")
+        data = json.loads((out / DETECTIONS_RAW).read_text("utf-8"))
+        return [Detection.from_json(item) for item in data["detections"]]
+
+
+@register_backend
+class Fcos3dBackend(AutoLabelBackend):
+    """FCOS3D (MMDetection3D, nuScenes 10 lớp) chỉ dùng ảnh camera pinhole qua ``d2s-worker``."""
+
+    name: ClassVar[str] = "fcos3d"
+    version: ClassVar[str] = "0.1.0"
+    description: ClassVar[str] = (
+        "FCOS3D (MMDetection3D, nuScenes 10 lớp, có xe đạp và xe máy) dự đoán box 3D chỉ từ ảnh "
+        "camera pinhole (không cần LiDAR), khử trùng đa camera rồi tracking chung. Cần GPU và "
+        "môi trường worker FCOS3D."
+    )
+    capabilities: ClassVar[BackendCapabilities] = BackendCapabilities(
+        name="fcos3d",
+        requires_lidar=False,
+        requires_cameras=True,
+        worker_env="autolabel_cam",
+    )
+
+    @classmethod
+    def unavailable_reason(cls, scene_root: Optional[Path], manifest: Manifest) -> Optional[str]:
+        """Kiểm tra có camera pinhole, Python worker và checkpoint FCOS3D trước khi chạy."""
+        reason = super().unavailable_reason(scene_root, manifest)
+        if reason:
+            return reason
+        if not any(cam.model in _PINHOLE_MODELS for cam in manifest.cameras):
+            return "backend fcos3d cần ít nhất một camera pinhole (opencv_pinhole/ideal_pinhole)"
+        if not autolabel_cam_python().is_file():
+            return "chưa cài Python worker FCOS3D (đặt D2S_AUTOLABEL_CAM_PYTHON hoặc cài mmdet3d)"
+        ckpt = autolabel_cam_dir() / "checkpoints" / FCOS3D_CKPT_NAME
+        if not ckpt.is_file():
+            return f"chưa có checkpoint FCOS3D ({ckpt.name}) trong thư mục worker"
+        return None
+
+    def detect(self, ctx: BackendContext) -> list[Detection]:
+        """Ghi ``job.json``, chạy ``camera_worker``, đọc ``detections_raw.json``.
+
+        Raises:
+            RuntimeError: Nếu chưa cài môi trường hoặc worker không trả đúng kết quả.
+        """
+        from drive2sim.core import files
+        from drive2sim.core.schema import SCHEMA_VERSIONS, JobResult, JobSpec
+        from drive2sim.stages.commands import run_logged
+
+        python = autolabel_cam_python()
+        if not python.exists():
+            raise RuntimeError(
+                f"chưa có môi trường worker FCOS3D ({python}): "
+                "cài mmdet3d rồi đặt D2S_AUTOLABEL_CAM_PYTHON"
+            )
+        root = ctx.workdir.absolute()
+        out = ctx.output_dir.absolute()
+
+        def rel(path: Path) -> str:
+            try:
+                return path.absolute().relative_to(root).as_posix()
+            except ValueError:
+                return str(path.absolute())
+
+        cam_dir = autolabel_cam_dir()
+        job = JobSpec(
+            schema_version=SCHEMA_VERSIONS["job"],
+            job_id=ctx.job_id,
+            kind="stage",
+            stage_id="prep.autolabel",
+            params={
+                **ctx.params,
+                "config": str(cam_dir / "configs" / FCOS3D_CONFIG_NAME),
+                "checkpoint": str(cam_dir / "checkpoints" / FCOS3D_CKPT_NAME),
+            },
+            inputs={"scene": rel(ctx.scene_root)},
+            output_dir=rel(out),
+            env="autolabel_cam",
+        )
+        job_path, result_path = out / "job.json", out / "result.json"
+        files.dump(job, job_path)
+        result_path.unlink(missing_ok=True)
+        command = [
+            str(python),
+            "-m",
+            "drive2sim.autolabel.camera_worker",
+            "--job",
+            str(job_path),
+            "--result",
+            str(result_path),
+        ]
+        ctx.progress(0.05, "chạy FCOS3D chỉ camera (worker)")
+        run_logged(
+            command,
+            out / WORKER_LOG,
+            env={"D2S_WORKDIR": str(root), "PYTHONUNBUFFERED": "1"},
+            should_stop=ctx.should_stop,
+        )
+        if not result_path.is_file():
+            raise RuntimeError(f"worker FCOS3D không ghi result.json (xem {WORKER_LOG})")
+        result = files.load(result_path, JobResult)
+        if result.job_id != job.job_id or result.status != "succeeded":
+            message = result.error.message if result.error else "không rõ"
+            raise RuntimeError(f"worker FCOS3D lỗi: {message}")
         data = json.loads((out / DETECTIONS_RAW).read_text("utf-8"))
         return [Detection.from_json(item) for item in data["detections"]]

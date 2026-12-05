@@ -143,3 +143,108 @@ def test_stage_fixture_writes_cache_and_reuses_it(tmp_path: Path) -> None:
     again = enricher.run_stage(manifest.scene_id, "prep.autolabel", params)
     assert again.cache_hit
     assert again.output_dir == result.output_dir
+
+
+def test_fcos3d_camera_box_to_world_and_cross_camera_dedup() -> None:
+    from drive2sim.autolabel.camera_worker import camera_box_to_world, dedup_cross_camera_boxes
+
+    # Camera OpenCV nhìn dọc trục +X của world FLU: +Z_cam -> +X_w, +X_cam -> -Y_w, +Y_cam -> -Z_w
+    cam_to_world = [
+        [0.0, 0.0, 1.0, 1.0],
+        [-1.0, 0.0, 0.0, 0.0],
+        [0.0, -1.0, 0.0, 1.5],
+        [0.0, 0.0, 0.0, 1.0],
+    ]
+    # Đáy giữa (0, 1.5, 10) với cao 1.6m -> tâm hình học cam (0, 0.7, 10) -> world (11.0, 0.0, 0.8)
+    center_w, size_lwh, yaw_w = camera_box_to_world(
+        (0.0, 1.5, 10.0), (4.5, 2.0, 1.6), -math.pi / 2.0, cam_to_world, center_is_bottom=True
+    )
+    assert center_w == pytest.approx((11.0, 0.0, 0.8), abs=1e-6)
+    assert size_lwh == (4.5, 2.0, 1.6)
+    # yaw_cam = -pi/2 -> hướng +Z_cam -> hướng +X_w -> yaw_w = 0
+    assert yaw_w == pytest.approx(0.0, abs=1e-6)
+
+    # Hai camera cùng thấy 1 xe gần trùng vị trí -> giữ box điểm cao hơn, không xoá xe máy kế bên
+    dets = [
+        Detection(0, "car", 0.72, (10.0, 0.0, 0.8), (4.5, 2.0, 1.6), 0.0),
+        Detection(0, "car", 0.91, (10.2, 0.1, 0.8), (4.5, 2.0, 1.6), 0.0),
+        Detection(0, "motorcycle", 0.85, (10.1, 0.0, 0.6), (2.0, 0.8, 1.3), 0.0),
+    ]
+    kept = dedup_cross_camera_boxes(dets, iou_threshold=0.35)
+    assert len(kept) == 2
+    cars = [d for d in kept if d.class_name == "car"]
+    assert len(cars) == 1 and cars[0].score == 0.91
+
+
+def test_fcos3d_capabilities_and_mock_worker_end_to_end(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from drive2sim.autolabel.backends import (
+        AUTOLABEL_CAM_DIR_ENV,
+        AUTOLABEL_CAM_PYTHON_ENV,
+        FCOS3D_CKPT_NAME,
+        backend_names,
+    )
+
+    assert "fcos3d" in backend_names()
+    assert PrepAutolabelStage.lidar_used({"backend": "fcos3d"}) is False
+
+    # Cảnh thuần camera pinhole (không LiDAR, không box GT)
+    workdir = Workdir(tmp_path / "work")
+    raw = copy.deepcopy(MANIFEST)
+    raw["available"]["lidar"] = False
+    raw["available"]["cuboids"] = "none"
+    raw["lidars"] = []
+    manifest = Manifest.model_validate(raw)
+    scene_dir = workdir.scene_dir(manifest.scene_id)
+    scene_dir.mkdir(parents=True)
+    files.dump(manifest, scene_dir / "manifest.yaml")
+
+    # Fisheye-only phải bị từ chối rõ
+    fisheye_raw = copy.deepcopy(raw)
+    for cam in fisheye_raw["cameras"]:
+        cam["model"] = "opencv_fisheye"
+    fisheye_manifest = Manifest.model_validate(fisheye_raw)
+    assert "pinhole" in (PrepAutolabelStage.backend_reason("fcos3d", fisheye_manifest) or "")
+
+    # Tạo môi trường worker giả lập (executable python script) + checkpoint giả
+    cam_env = tmp_path / "autolabel_cam"
+    (cam_env / "checkpoints").mkdir(parents=True)
+    (cam_env / "checkpoints" / FCOS3D_CKPT_NAME).write_bytes(b"fake-ckpt")
+    fake_py = tmp_path / "fake_cam_python.py"
+    fake_py.write_text(
+        "#!/usr/bin/env python3\n"
+        "import argparse, json\n"
+        "from pathlib import Path\n"
+        "p = argparse.ArgumentParser()\n"
+        "p.add_argument('-m'); p.add_argument('--job'); p.add_argument('--result')\n"
+        "a = p.parse_args()\n"
+        "job = json.loads(Path(a.job).read_text())\n"
+        "out = Path(a.result).parent / 'detections_raw.json'\n"
+        "dets = [{'frame': f, 'class_name': 'motorcycle', 'score': 0.88, "
+        "'center': [float(10 + f), 0.0, 0.7], 'size': [2.0, 0.8, 1.3], 'yaw': 0.0, "
+        "'track_id': None} for f in range(3)]\n"
+        "out.write_text(json.dumps({'detections': dets}))\n"
+        "Path(a.result).write_text(json.dumps({'schema_version': 'd2s-result/0.1', "
+        "'job_id': job['job_id'], 'status': 'succeeded', 'outputs': {'detections': str(out)}, "
+        "'duration_s': 0.01, 'peak_vram_mb': 0}))\n",
+        encoding="utf-8",
+    )
+    fake_py.chmod(0o755)
+    monkeypatch.setenv(AUTOLABEL_CAM_DIR_ENV, str(cam_env))
+    monkeypatch.setenv(AUTOLABEL_CAM_PYTHON_ENV, str(fake_py))
+
+    assert PrepAutolabelStage.backend_reason("fcos3d", manifest, scene_dir) is None
+    registry = StageRegistry()
+    registry.register("prep.autolabel")(PrepAutolabelStage)
+    enricher = SceneEnricher(workdir, registry)
+    res = enricher.run_stage(
+        manifest.scene_id,
+        "prep.autolabel",
+        {"backend": "fcos3d", "tracker": "greedy", "min_hits": 1, "max_range_m": None},
+    )
+    assert res.cache_hit is False
+    assert (res.output_dir / "instances" / "instances_info.json").is_file()
+    prov = json.loads((res.output_dir / "provenance.json").read_text(encoding="utf-8"))
+    assert prov["backend"] == "fcos3d"
+    assert prov["fixture_only"] is False

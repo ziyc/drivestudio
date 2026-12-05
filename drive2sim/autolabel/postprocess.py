@@ -159,9 +159,15 @@ def write_autolabel_artifact(
                 ),
                 "utf-8",
             )
+            py_bin = autolabel_python()
+            if not py_bin.is_file():
+                raise RuntimeError(
+                    f"chưa cài môi trường SimpleTrack ({py_bin}): chạy bash "
+                    "envs/install_autolabel.sh hoặc chọn tracker='greedy'"
+                )
             run_logged(
                 [
-                    str(autolabel_python()),
+                    str(py_bin),
                     "-m",
                     "drive2sim.autolabel.simpletrack",
                     "--input",
