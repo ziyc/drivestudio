@@ -101,13 +101,29 @@ class InitDepthStage(Stage):
 
     version: ClassVar[str] = "0.1.0"
     cacheable: ClassVar[bool] = True
+    split_content_key: ClassVar[bool] = True
     inputs: ClassVar[dict[str, str]] = {"scene": "scene", "split": "split"}
     outputs: ClassVar[dict[str, str]] = {"depth": "points_init"}
     Params: ClassVar[type[BaseModel]] = InitDepthParams
 
     @classmethod
-    def unavailable_reason(cls, manifest: Manifest, split: Split) -> Optional[str]:
-        """Khoá model metric khi split có camera ngoài miền pinhole đã được hỗ trợ."""
+    def unavailable_reason(
+        cls, manifest: Manifest, split: Optional[Split] = None
+    ) -> Optional[str]:
+        """Khoá model metric khi split chọn camera ngoài miền pinhole đã hỗ trợ.
+
+        Studio có thể hỏi trước khi chọn split; lúc đó chưa áp điều kiện theo camera,
+        theo CONTRACTS mục 4.2 và 10.5.
+
+        Args:
+            manifest: Manifest của cảnh cần kiểm tra.
+            split: Split đã chọn; ``None`` khi chưa chọn split.
+
+        Returns:
+            Lý do không hỗ trợ camera đã chọn, hoặc ``None`` khi chưa có điều kiện chặn.
+        """
+        if split is None:
+            return None
         if any(
             manifest.camera(name).model not in ("ideal_pinhole", "opencv_pinhole")
             for name in split.cameras

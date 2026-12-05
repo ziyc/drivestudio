@@ -44,6 +44,46 @@ CACHE_KEY = f"{SCENE}/prep.smpl@0.1.0-0123abcd"
 REPO = Path(__file__).resolve().parents[3]
 REAL_RUN_CLI = client_module._run_cli  # lấy lúc nạp file, trước khi conftest chặn lệnh colab
 
+
+@pytest.mark.parametrize("uses_depth", [False, True])
+def test_colab_depth_bootstrap_installs_and_reuses_worker(
+    tmp_path: Path, uses_depth: bool
+) -> None:
+    root = tmp_path / "session"
+    bundle = root / "bundle"
+    bundle.mkdir(parents=True)
+    venv = root / "venv"
+    (venv / "bin").mkdir(parents=True)
+    (venv / "bin/python").symlink_to(sys.executable)
+    (bundle / "run.json").write_text(
+        json.dumps({"stages": [{"stage_id": "init.depth" if uses_depth else "init.lidar"}]})
+    )
+    repo = root / "repo"
+    (repo / "envs").mkdir(parents=True)
+    installer = repo / "envs/install_depth.sh"
+    installer.write_text(
+        'set -e\nmkdir -p "$D2S_DEPTH_DIR/.venv/bin"\n'
+        'ln -s "$VENV/bin/python" "$D2S_DEPTH_DIR/.venv/bin/python"\n'
+        'echo installed >> "$ROOT/install.calls"\n'
+    )
+    source = executor.TEMPLATE.read_text().split("# Worker depth", 1)[1]
+    source = "# Worker depth" + source.split('step "run"', 1)[0]
+    env = {**os.environ, "ROOT": str(root), "VENV": str(venv), "BUNDLE": str(bundle)}
+    for _ in range(2):
+        subprocess.run(
+            ["bash", "-c", "set -euo pipefail\nstep() { :; }\n" + source],
+            cwd=repo,
+            env=env,
+            check=True,
+        )
+    if uses_depth:
+        assert (root / "install.calls").read_text().splitlines() == ["installed"]
+        assert (root / "depth.done").is_file()
+    else:
+        assert not (root / "install.calls").exists()
+        assert not (root / "depth.done").exists()
+
+
 # Job giả thay templates/job.sh: cùng tham số, nhưng chỉ dựng thư mục làm việc từ gói job như
 # "d2s kaggle run" rồi ghi kết quả. Lần đầu run lỗi; lần sau (cùng VM, hoặc VM mới đã nhận bản run
 # upload từ máy) thì xong.

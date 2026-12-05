@@ -71,6 +71,18 @@ if [ "$XSIM" = "1" ]; then
   fi
 fi
 
+# Worker depth dùng venv riêng vì transformers của môi trường chính không hỗ trợ model metric.
+DEPTH_REQUIRED=$("$VENV/bin/python" -c 'import json, sys; print(int(any(s["stage_id"] == "init.depth" for s in json.load(open(sys.argv[1]))["stages"])))' "$BUNDLE/run.json")
+if [ "$DEPTH_REQUIRED" = "1" ]; then
+  step "môi trường depth"
+  export D2S_DEPTH_DIR="$ROOT/depth"
+  DEPTH_KEY="$(sha256sum envs/install_depth.sh | cut -c1-16)"
+  if [ ! -x "$D2S_DEPTH_DIR/.venv/bin/python" ] || [ "$(cat "$ROOT/depth.done" 2>/dev/null || true)" != "$DEPTH_KEY" ]; then
+    bash envs/install_depth.sh
+    echo "$DEPTH_KEY" > "$ROOT/depth.done"
+  fi
+fi
+
 step "run"
 # Chạy rồi luôn xoá symlink trong runs/ và cache/ (cảnh ảo trỏ vào thư mục cảnh), kể cả khi run lỗi,
 # như notebook Kaggle: output tải về chỉ còn kết quả. Mã lỗi của run được trả lại sau khi dọn.
