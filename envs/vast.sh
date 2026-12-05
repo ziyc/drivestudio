@@ -75,7 +75,7 @@ cmd_setup() {
   remote "mkdir -p '$VAST_DIR'"
   # Chép cả file chưa commit (máy phát triển là nơi sửa code), ghi commit và cờ "bẩn" để truy vết.
   # Mẫu có "/" đầu chỉ khớp ở gốc: "data" không gốc sẽ loại cả drive2sim/recon/data (mã nguồn).
-  sync_to "$REPO/" "$VAST_DIR/" --exclude .git --exclude .venv --exclude node_modules \
+  sync_to "$REPO/" "$VAST_DIR/" --exclude .git --exclude '.venv*' --exclude node_modules \
     --exclude /data --exclude /runs --exclude /cache --exclude /.demo --exclude /.d2s \
     --exclude '__pycache__' --exclude '*.pyc' --exclude /drive2sim/studio/frontend/src
   local commit dirty
