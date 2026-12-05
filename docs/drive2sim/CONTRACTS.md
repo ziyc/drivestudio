@@ -1314,7 +1314,9 @@ Mask hiệu lực ưu tiên file cảnh, xác nhận `none`, rồi asset mặc �
 vẫn được giữ. NuRec rectify mask theo ảnh; MCGS khử méo ảnh pinhole và mask theo cùng K.
 Camera `test_only_cameras` không vào context hoặc refinement của NuRec; metric ghi ở `shifted`.
 
-Từ `train.nurec` 0.4.0, tham số `rectify_front` (mặc định tắt) ghi clip rectify của `image_00` vào `<model>/rectified_clip/` (cùng tên file JSON, itar khác symlink); chỉ lệnh `nurec_predict.py` đọc clip này. `train_stats.json` có thêm `rectify_front`. Intrinsics đích ở `external/nurec/tools/nv_front_wide_120.json`.
+Từ `train.nurec` 0.4.0, tham số `rectify_front` (mặc định tắt; bật mặc định từ 0.5.0, split không có `image_00` thì bỏ qua) ghi clip rectify của `image_00` vào `<model>/rectified_clip/` (cùng tên file JSON, itar khác symlink); chỉ lệnh `nurec_predict.py` đọc clip này. `train_stats.json` có thêm `rectify_front`. Intrinsics đích ở `external/nurec/tools/nv_front_wide_120.json`.
+
+Từ `prep.ncore` 0.3.0 (tham số `rig_frame`, mặc định `pose`), clip KITTI-360 có hệ rig lấy trục của hệ pose GPS/IMU (FLU, nằm ngang theo thân xe), gốc vẫn ở camera `image_00`; world đặt gốc ở vị trí rig khung đầu, `+x` theo hướng xe khung đầu và `+z` là trục lên của world KITTI-360 (trọng lực). Trước 0.3.0 trục rig theo camera `image_00` (chúc xuống khoảng 5°), nên `+z` của world nghiêng theo và công cụ coi `+z` là trục lên (`ncore_render_chase.py`) dựng Reality View nghiêng 4–8°. `official_infos.json` có thêm khoá `LIDAR_TO_POSE` (Velodyne → hệ pose, 4×4); đường ROSA đọc `calibration/calib_cam_to_pose.txt` và `calib_cam_to_velo.txt`. Hàm hình học ở `external/nurec/tools/kitti360_rig.py`.
 
 Từ `train.nurec` 0.3.0, stage ghi `context_frames.json` trong thư mục model: ánh xạ tên sensor
 NCore sang danh sách timestamp micro giây được phép lấy làm context. Danh sách là giao của
