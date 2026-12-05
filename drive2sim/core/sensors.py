@@ -587,9 +587,7 @@ class CanonicalSensorReader:
         txt_path = intr_dir / f"{camera_idx}.txt"
         if txt_path.is_file():
             return [float(tok) for tok in txt_path.read_text(encoding="utf-8").split()]
-        cam = self.manifest.cameras[camera_idx]
-        if cam.intrinsics is not None:
-            return cam.intrinsics.model_dump(mode="json")
+        # Manifest chỉ có mô hình và độ phân giải; calib chi tiết nằm trong intrinsics/.
         return []
 
     def _read_camera_world_pose(self, frame_idx: int, camera_idx: int) -> Matrix4:

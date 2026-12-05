@@ -1628,5 +1628,14 @@
   "viewer.edits.record": "Record video",
   "viewer.edits.record_hint": "Play the timeline and record the canvas in the browser; stopping downloads a .webm (named with the edit_id) plus a JSON file",
   "viewer.edits.record_stop": "Stop and download",
-  "viewer.edits.record_unsupported": "This browser cannot record the canvas (MediaRecorder)."
+  "viewer.edits.record_unsupported": "This browser cannot record the canvas (MediaRecorder).",
+  "scene.prepare.title": "Scene preparation",
+  "scene.prepare.detail": "Results share the run cache. Follow progress in background jobs.",
+  "scene.prepare.backend": "Label backend",
+  "scene.prepare.fixture": "GT fixture only",
+  "scene.prepare.queued": "Scene preparation queued",
+  "scene.prepare.failed": "Scene preparation failed",
+  "scene.prepare.autolabel": "Generate 3D labels",
+  "scene.prepare.road": "Build road from LiDAR and trajectories",
+  "scene.prepare.empty": "No prepared data in cache"
 }

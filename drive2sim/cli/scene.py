@@ -80,6 +80,11 @@ def register(
     )
     lidar.add_argument("scene_id")
     lidar.set_defaults(handler=lidar_check_scene)
+    prepare = actions.add_parser("prepare", parents=[common], help="làm giàu dữ liệu cấp cảnh")
+    prepare.add_argument("scene_id")
+    prepare.add_argument("stage_id", help="stage prep.* hoặc init.* có cache")
+    prepare.add_argument("--params", default="{}", help="tham số stage dạng JSON object")
+    prepare.set_defaults(handler=prepare_scene)
     ts = actions.add_parser(
         "timestamps",
         parents=[common],
@@ -585,3 +590,39 @@ def timestamps_scene(args: argparse.Namespace) -> int:
         f"kiểm tra {result['errors']} lỗi, {result['warnings']} cảnh báo",
     )
     return 0 if result["errors"] == 0 else 1
+
+
+def prepare_scene(args: argparse.Namespace) -> int:
+    """Chạy stage chuẩn bị cảnh và in đường dẫn artifact có cache.
+
+    Args:
+        args: Cảnh, stage và tham số JSON do parser CLI cung cấp.
+
+    Returns:
+        Mã thoát 0 khi stage thành công hoặc tái sử dụng cache.
+
+    Raises:
+        UsageError: Nếu tham số không phải JSON object.
+    """
+    from drive2sim.engine.enrich import SceneEnricher
+    from drive2sim.engine.registry import load_builtin_stages
+
+    try:
+        params = json.loads(args.params)
+    except ValueError as error:
+        raise UsageError(f"--params không phải JSON: {error}") from None
+    if not isinstance(params, dict):
+        raise UsageError("--params phải là JSON object")
+    load_builtin_stages()
+    result = SceneEnricher(Workdir.from_env(args.workdir)).run_stage(
+        args.scene_id, args.stage_id, params
+    )
+    payload = {
+        "scene_id": result.scene_id,
+        "stage_id": result.stage_id,
+        "cache_key": result.cache_key,
+        "cache_hit": result.cache_hit,
+        "output_dir": str(result.output_dir),
+    }
+    emit(args, payload, f"{result.stage_id}: {result.output_dir}")
+    return 0

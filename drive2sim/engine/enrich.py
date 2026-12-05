@@ -176,10 +176,12 @@ class SceneEnricher:
         digest = (
             scene_mask_digest(scene.root, scene.manifest) if mask_digest is None else mask_digest
         )
-        input_keys = [
-            input_key_for_scene(scene.scene_id, scene.manifest.source.converter_version, digest),
-            *extra_input_keys,
-        ]
+        input_keys = list(extra_input_keys)
+        input_keys.extend(
+            input_key_for_scene(scene.scene_id, scene.manifest.source.converter_version, digest)
+            for kind in cls.inputs.values()
+            if kind == SCENE_INPUT
+        )
         return identifiers.make_cache_key(
             scene.scene_id, stage_id, cls.version, validated, input_keys
         )
@@ -239,10 +241,10 @@ class SceneEnricher:
         reason = cls.unavailable_reason(scene.manifest, None)
         if reason:
             raise ValueError(reason)
-        if cls.uses_lidar and not scene.manifest.available.lidar:
+        validated = validate_params(stage_id, params or {}, self.registry)
+        if cls.lidar_used(validated) and not scene.manifest.available.lidar:
             raise ValueError(f"{stage_id} cần LiDAR nhưng cảnh {scene_id} không có LiDAR")
 
-        validated = validate_params(stage_id, params or {}, self.registry)
         extra = extra_inputs or {}
         inputs: dict[str, Path] = {}
         input_keys: list[str] = []

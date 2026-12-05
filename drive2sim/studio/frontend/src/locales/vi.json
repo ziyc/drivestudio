@@ -1628,5 +1628,14 @@
   "viewer.edits.record": "Quay video",
   "viewer.edits.record_hint": "Phát timeline và quay canvas bằng trình duyệt; dừng thì tải về .webm (tên có edit_id) kèm file JSON",
   "viewer.edits.record_stop": "Dừng và tải về",
-  "viewer.edits.record_unsupported": "Trình duyệt không quay được canvas (MediaRecorder)."
+  "viewer.edits.record_unsupported": "Trình duyệt không quay được canvas (MediaRecorder).",
+  "scene.prepare.title": "Chuẩn bị cảnh",
+  "scene.prepare.detail": "Kết quả được lưu trong cache dùng chung với run. Theo dõi tiến độ trong danh sách việc nền.",
+  "scene.prepare.backend": "Backend gán nhãn",
+  "scene.prepare.fixture": "chỉ kiểm thử từ GT",
+  "scene.prepare.queued": "Đã xếp hàng chuẩn bị cảnh",
+  "scene.prepare.failed": "Không chuẩn bị được cảnh",
+  "scene.prepare.autolabel": "Tự động gán nhãn 3D",
+  "scene.prepare.road": "Dựng đường từ LiDAR và quỹ đạo",
+  "scene.prepare.empty": "Chưa có dữ liệu chuẩn bị trong cache"
 }
