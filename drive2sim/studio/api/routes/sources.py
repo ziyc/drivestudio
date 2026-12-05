@@ -232,6 +232,58 @@ def inspect(body: InspectBody) -> dict:
     return _inspect(body.path, body.calib, body.role_overrides).to_dict()
 
 
+class SlamBody(InspectBody):
+    """Tham số ước lượng pose nguồn trước ingest.
+
+    Attributes:
+        camera: Camera tham chiếu; mặc định camera đầu tiên.
+        camera_height: Chiều cao camera đã đo, mét; bỏ trống giữ scale SfM.
+    """
+
+    camera: Optional[str] = None
+    camera_height: Optional[float] = Field(None, ge=0.2, le=6.0)
+
+
+@router.post("/api/sources/slam", status_code=202)
+def slam(body: SlamBody, request: Request) -> dict:
+    """Xếp việc COLMAP CPU, trả đường dẫn pose qua result của việc nền.
+
+    Returns:
+        Việc nền có target riêng theo đường dẫn nguồn.
+    """
+    import uuid
+
+    from drive2sim.slam import SlamParams
+    from drive2sim.slam.runner import run_slam
+
+    state = state_of(request)
+    raw = Path(body.path).expanduser().resolve()
+    if not raw.is_dir():
+        raise HTTPException(404, f"không tìm thấy thư mục: {raw}")
+    output = state.workdir.root / "uploads" / f"slam-{uuid.uuid4().hex}"
+
+    def work() -> str:
+        result = run_slam(
+            raw,
+            output,
+            body.camera,
+            params=SlamParams(
+                scale="camera_height" if body.camera_height else "none",
+                camera_height=body.camera_height,
+            ),
+            role_overrides=body.role_overrides,
+            progress=state.jobs.report,
+        )
+        return str(result["poses_file"])
+
+    try:
+        return state.jobs.submit(
+            "slam", f"COLMAP {raw.name}", work, target=str(raw), exclusive=True
+        )
+    except ValueError as error:
+        raise HTTPException(409, str(error)) from None
+
+
 @router.post("/api/sources/ingest", status_code=202)
 def ingest(body: IngestBody, request: Request) -> dict:
     """Kiểm tra tên cảnh trước khi xếp việc ingest vào hàng đợi.

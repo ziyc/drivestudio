@@ -1246,7 +1246,7 @@
   "ingest.probe.auto_prefix": "Tạo tự động sau:",
   "ingest.probe.hint.intrinsics": "Chưa có calib: chạy COLMAP ở ngoài rồi nạp trực tiếp thư mục COLMAP.",
   "ingest.probe.hint.extrinsics": "1 camera: tự đặt đơn vị (cam = ego); nhiều camera chưa có calib thì dùng COLMAP.",
-  "ingest.probe.hint.ego_pose": "Có thể ước lượng bằng COLMAP; bước Khởi tạo pose (init.slam) sắp có.",
+  "ingest.probe.hint.ego_pose": "Ước lượng pose trước ingest bằng COLMAP (CPU, cần pycolmap và calibration).",
   "ingest.probe.hint.timestamps": "Tự sinh mốc thời gian danh định 10 Hz khi nạp cảnh nếu không có file gốc.",
   "ingest.probe.hint.lidar": "Dùng phương pháp thuần ảnh (MCGS); Ước lượng độ sâu tự động (init.depth) sắp có.",
   "ingest.probe.hint.ego_masks": "Tạo tự động sau khi nạp cảnh tại trang Cảnh → Chuẩn bị dữ liệu → Mask thân xe (SAM2.1).",
@@ -1643,5 +1643,9 @@
   "road.metrics": "{length} m · rộng làn {width} m",
   "road.width.data": "Bề rộng suy từ khoảng cách quỹ đạo",
   "road.width.default": "Bề rộng cấu hình (chưa đo)",
-  "road.legend": "Xanh lá: cùng chiều; xanh dương: ngược chiều; xám: lề từ đất; nét đứt: làn giả định."
+  "road.legend": "Xanh lá: cùng chiều; xanh dương: ngược chiều; xám: lề từ đất; nét đứt: làn giả định.",
+  "ingest.slam.height": "Chiều cao camera so với mặt đường (m)",
+  "ingest.slam.note": "COLMAP CPU: đo chiều cao để ước lượng scale; giả định mặt đường phẳng. Cần pycolmap.",
+  "ingest.slam.start": "Ước lượng pose (COLMAP)",
+  "ingest.slam.running": "Đang ước lượng pose…"
 }

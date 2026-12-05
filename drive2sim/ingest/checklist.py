@@ -68,7 +68,7 @@ CHECKLIST_META: dict[str, tuple[str, Optional[str]]] = {
     ),
     "ego_pose": (
         "any",
-        "Có thể ước lượng bằng COLMAP; bước Khởi tạo pose (init.slam) sắp có.",
+        "Ước lượng pose trước ingest bằng COLMAP (CPU, cần pycolmap và calibration).",
     ),
     "timestamps": (
         "file",
