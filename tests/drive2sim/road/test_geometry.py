@@ -6,9 +6,9 @@ import pytest
 
 np = pytest.importorskip("numpy")
 
-from drive2sim.core.schema import RoadFile, RoadLane, RoadProvenance, RoadStation
-from drive2sim.road.lidar_traj import LaneSample, ground_points, lane_layout
-from drive2sim.road.xodr import build_xodr, validate_xodr
+from drive2sim.core.schema import RoadFile, RoadLane, RoadProvenance, RoadStation  # noqa: E402
+from drive2sim.road.lidar_traj import LaneSample, ground_points, lane_layout  # noqa: E402
+from drive2sim.road.xodr import build_xodr, validate_xodr  # noqa: E402
 
 
 def test_ground_rejects_elevated_objects() -> None:

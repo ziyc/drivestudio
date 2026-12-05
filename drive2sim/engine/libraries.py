@@ -280,13 +280,22 @@ def item_status(item: dict) -> dict:
         try:
             python = depth_python()
             probe = subprocess.run(
-                [str(python), "-c", "import torch, transformers, PIL, numpy, pydantic; "
-                 "from transformers import AutoModelForDepthEstimation; "
-                 "assert tuple(map(int, transformers.__version__.split('.')[:2])) >= (4, 45)"],
-                capture_output=True, text=True, timeout=30, check=False,
+                [
+                    str(python),
+                    "-c",
+                    "import torch, transformers, PIL, numpy, pydantic; "
+                    "from transformers import AutoModelForDepthEstimation; "
+                    "assert tuple(map(int, transformers.__version__.split('.')[:2])) >= (4, 45)",
+                ],
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
             )
-            return {"status": "ok" if probe.returncode == 0 else "partial",
-                    "found": str(python) if probe.returncode == 0 else probe.stderr[-500:]}
+            return {
+                "status": "ok" if probe.returncode == 0 else "partial",
+                "found": str(python) if probe.returncode == 0 else probe.stderr[-500:],
+            }
         except (RuntimeError, OSError, subprocess.TimeoutExpired) as exc:
             return {"status": "missing", "found": str(exc)}
     if kind == "fixer":
