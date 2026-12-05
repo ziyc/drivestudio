@@ -17,10 +17,28 @@ MARKER = "d2s_fake_frame_server"
 
 def spawn() -> subprocess.Popen:
     """Tiến trình giả, dòng lệnh chứa MARKER, nhóm tiến trình riêng như GpuViewers bật."""
-    return subprocess.Popen(
-        [sys.executable, "-c", f"import time; time.sleep(60)  # {MARKER}"],
+    process = subprocess.Popen(
+        [
+            sys.executable,
+            "-c",
+            f"import time; print('ready', flush=True); time.sleep(60)  # {MARKER}",
+        ],
         start_new_session=True,
+        stdout=subprocess.PIPE,
+        text=True,
     )
+    # Popen trả về trước khi /proc/cmdline luôn đọc được trong lúc exec chuyển ảnh tiến trình.
+    # Chờ chính Python con chạy để test không nhầm trạng thái khởi động với PID đã đổi chủ.
+    assert process.stdout is not None
+    try:
+        assert process.stdout.readline() == "ready\n"
+    except BaseException:
+        process.kill()
+        process.wait(timeout=5)
+        raise
+    finally:
+        process.stdout.close()
+    return process
 
 
 def test_stop_recorded_kills_matching_process(tmp_path: Path) -> None:
