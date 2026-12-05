@@ -145,3 +145,17 @@ def test_draft_write_read_delete(tmp_path: Path) -> None:
         edits.write_draft(run_dir, _edit("sha256:" + "2" * 64, {}))
     assert edits.delete_draft(run_dir) and not edits.delete_draft(run_dir)
     assert edits.list_edits(run_dir) == []  # nháp không phải phiên bản
+
+
+def test_concurrent_draft_writers_use_distinct_temporary_files(tmp_path: Path) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+
+    run_dir, fp = _run(tmp_path)
+    edit = _edit(fp, {})
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        results = list(
+            pool.map(lambda i: edits.write_draft(run_dir, edit, name=str(i)), range(40))
+        )
+    assert len(results) == 40
+    assert edits.read_draft(run_dir).name in {str(i) for i in range(40)}
+    assert not list(edits.edits_dir(run_dir).glob(".draft-*"))

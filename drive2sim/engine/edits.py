@@ -25,6 +25,7 @@ Dùng chung cho API (``studio/api/routes/edits.py``) và CLI (``d2s edit``).
 import json
 import os
 import shutil
+import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
@@ -250,7 +251,17 @@ def write_draft(
     draft = ActorEditDraft(
         base=base, name=name, updated_utc=now or datetime.now(timezone.utc), edit=edit
     )
-    files.dump(draft, edits_dir(run_dir) / DRAFT_FILE)
+    root = edits_dir(run_dir)
+    root.mkdir(parents=True, exist_ok=True)
+    # Nhiều tab có thể lưu cùng lúc: tên tạm cố định của files.dump gây tranh chấp rename.
+    descriptor, temporary = tempfile.mkstemp(prefix=".draft-", suffix=".json", dir=root)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+            json.dump(draft.model_dump(mode="json", exclude_none=True), stream, ensure_ascii=False)
+            stream.write("\n")
+        os.replace(temporary, root / DRAFT_FILE)
+    finally:
+        Path(temporary).unlink(missing_ok=True)
     return draft
 
 

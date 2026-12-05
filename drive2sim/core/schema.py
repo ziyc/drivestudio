@@ -2277,7 +2277,7 @@ class ActorKey(StrictModel):
     @field_validator("T")
     @classmethod
     def _validate_matrix(cls, value: list[float]) -> list[float]:
-        """Kiểm tra 16 số hữu hạn, hàng cuối ``0 0 0 1``.
+        """Kiểm tra phép biến đổi cứng với 16 số hữu hạn và hàng cuối ``0 0 0 1``.
 
         Raises:
             ValueError: Nếu sai số phần tử, có số không hữu hạn hoặc hàng cuối sai.
@@ -2288,6 +2288,23 @@ class ActorKey(StrictModel):
             raise ValueError("T has non-finite numbers")
         if any(abs(a - b) > 1e-6 for a, b in zip(value[12:], (0.0, 0.0, 0.0, 1.0))):
             raise ValueError("T last row must be 0 0 0 1")
+        # inverse_rigid dùng Rᵀ thay nghịch đảo: scale, shear hoặc phản chiếu sẽ làm sai delta.
+        rotation = [[value[i * 4 + j] for j in range(3)] for i in range(3)]
+        for i in range(3):
+            for j in range(3):
+                dot = sum(rotation[k][i] * rotation[k][j] for k in range(3))
+                if abs(dot - float(i == j)) > 1e-4:
+                    raise ValueError("T rotation must be orthonormal (no scale or shear)")
+        determinant = sum(
+            rotation[0][i]
+            * (
+                rotation[1][(i + 1) % 3] * rotation[2][(i + 2) % 3]
+                - rotation[1][(i + 2) % 3] * rotation[2][(i + 1) % 3]
+            )
+            for i in range(3)
+        )
+        if determinant < 0:
+            raise ValueError("T rotation must preserve orientation (no reflection)")
         return value
 
 
