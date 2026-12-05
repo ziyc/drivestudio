@@ -1,7 +1,9 @@
 // Bảng actor của trang Xem 3D (L3, docs/drive2sim/L3_ACTOR_EDIT_PLAN.md mục 5): danh sách actor của gói
-// xem trước (lọc theo loại và theo khung đang xem), chọn actor, ẩn, xoá, đặt lại về bản ghi.
+// xem trước (lọc theo loại và theo khung đang xem), chọn actor, ẩn, xoá, đặt lại về bản ghi; với actor
+// đang chọn: chế độ gizmo (dời, xoay), chế độ sửa ("cả quỹ đạo": một mốc; "điểm mốc": nhiều mốc) và
+// danh sách điểm mốc (nhảy tới khung, xoá mốc).
 // Trạng thái chỉnh sửa (ActorEdit) giữ ở trang; bảng chỉ hiển thị và gọi lại.
-import { Eye, EyeOff, RotateCcw, Trash2, Undo2 } from "lucide-react";
+import { Eye, EyeOff, RotateCcw, Trash2, Undo2, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { ActorEdit, ActorItem } from "../api/types";
 import { useI18n } from "../i18n";
@@ -9,6 +11,8 @@ import { InfoTip, Note, Segmented } from "./ui";
 
 type KindFilter = "all" | ActorItem["kind"];
 export type ActorState = "visible" | "hidden" | "deleted";
+export type EditMode = "whole" | "keys";
+export type GizmoMode = "translate" | "rotate";
 
 export interface ActorPanelProps {
   actors: ActorItem[];
@@ -23,9 +27,20 @@ export interface ActorPanelProps {
   onSelect: (trackId: string | null) => void;
   onState: (trackId: string, state: ActorState) => void;
   onReset: (trackId: string) => void;
+  frame: number;
+  mode: EditMode;
+  gizmo: GizmoMode;
+  /** Đang phát: tắt gizmo. */
+  playing: boolean;
+  onMode: (mode: EditMode) => void;
+  onGizmo: (mode: GizmoMode) => void;
+  onGoFrame: (frame: number) => void;
+  onRemoveKey: (trackId: string, frame: number) => void;
 }
 
-export function ActorPanel({ actors, edit, schemaVersion, selected, present, errors, onSelect, onState, onReset }: ActorPanelProps) {
+export function ActorPanel(props: ActorPanelProps) {
+  const { actors, edit, schemaVersion, selected, present, errors, onSelect, onState, onReset } = props;
+  const { frame, mode, gizmo, playing, onMode, onGizmo, onGoFrame, onRemoveKey } = props;
   const { t } = useI18n();
   const [kind, setKind] = useState<KindFilter>("all");
   const [onlyPresent, setOnlyPresent] = useState(false);
@@ -125,6 +140,59 @@ export function ActorPanel({ actors, edit, schemaVersion, selected, present, err
           </span>
           {!current.editable && <Note kind="info">{t("viewer.actors.box_only")}</Note>}
           {errors[current.track_id] && <Note kind="warn">{t("viewer.actors.invalid_hint", { error: errors[current.track_id] })}</Note>}
+          {current.editable && stateOf(current.track_id) === "visible" && (
+            <>
+              <div className="field">
+                <span>
+                  {t("viewer.actors.mode")}
+                  <InfoTip>{t("viewer.actors.mode_hint")}</InfoTip>
+                </span>
+                <Segmented<EditMode>
+                  label={t("viewer.actors.mode")}
+                  value={mode}
+                  onChange={onMode}
+                  options={[
+                    { value: "whole", label: t("viewer.actors.mode.whole") },
+                    { value: "keys", label: t("viewer.actors.mode.keys") },
+                  ]}
+                />
+                <Segmented<GizmoMode>
+                  label={t("viewer.actors.gizmo")}
+                  value={gizmo}
+                  onChange={onGizmo}
+                  options={[
+                    { value: "translate", label: t("viewer.actors.gizmo.translate") },
+                    { value: "rotate", label: t("viewer.actors.gizmo.rotate") },
+                  ]}
+                />
+              </div>
+              {playing ? (
+                <span className="small muted">{t("viewer.actors.paused_hint")}</span>
+              ) : !present.has(current.track_id) ? (
+                <Note kind="info">{t("viewer.actors.absent", { frame })}</Note>
+              ) : (
+                <span className="small muted">{t(mode === "whole" ? "viewer.actors.drag_whole" : "viewer.actors.drag_keys", { frame })}</span>
+              )}
+              <div className="stack" style={{ gap: 4 }}>
+                <b className="small">{t("viewer.actors.keys", { count: (edit.actors?.[current.track_id]?.keys ?? []).length })}</b>
+                <ul className="actor-keys">
+                  {(edit.actors?.[current.track_id]?.keys ?? []).map((key) => (
+                    <li key={key.frame} className={key.frame === frame ? "current" : undefined}>
+                      <button className="btn sm ghost" onClick={() => onGoFrame(key.frame)} title={t("viewer.actors.key_go")}>
+                        {t("viewer.actors.key", { frame: key.frame })}
+                      </button>
+                      <span className="small muted id">
+                        {key.T[3].toFixed(1)}, {key.T[7].toFixed(1)}, {key.T[11].toFixed(1)}
+                      </span>
+                      <button className="btn icon sm ghost" onClick={() => onRemoveKey(current.track_id, key.frame)} aria-label={t("viewer.actors.key_remove")} title={t("viewer.actors.key_remove")}>
+                        <X size={14} />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </>
+          )}
         </div>
       )}
     </div>

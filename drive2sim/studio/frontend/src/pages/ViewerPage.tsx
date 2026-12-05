@@ -12,8 +12,8 @@ import { ArrowLeft, Box, CarFront, CheckCircle2, Crosshair, FileUp, Info, Loader
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, asApiError, del, post, playableUrl, preferredVideo, seg, useApi, type ApiError } from "../api/client";
 import type { ActorEdit, ActorList, ActorPoses, List, NovelRenderItem, Splats, Video } from "../api/types";
-import { ActorPanel, type ActorState } from "../components/ActorPanel";
-import { applyActorEdit, emptyEdit, withoutActor, withState, type PoseTable } from "../viewer/actorEdit";
+import { ActorPanel, type ActorState, type EditMode, type GizmoMode } from "../components/ActorPanel";
+import { applyActorEdit, emptyEdit, withKey, withoutActor, withoutKey, withState, type PoseTable } from "../viewer/actorEdit";
 import { useApproaches } from "../components/ConfigText";
 import { ErrorBox, InfoTip, Note, PageHead, Panel, Segmented } from "../components/ui";
 import { RoadScene } from "../components/Illustration";
@@ -154,6 +154,8 @@ export function ViewerPage({ runId }: { runId?: string }) {
   // Chỉnh actor (L3): phiên bản đang chỉnh và actor đang chọn.
   const [edit, setEdit] = useState<ActorEdit | null>(null);
   const [selectedActor, setSelectedActor] = useState<string | null>(null);
+  const [editMode, setEditMode] = useState<EditMode>("whole");
+  const [gizmoMode, setGizmoMode] = useState<GizmoMode>("translate");
   const [frame, setFrame] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -387,6 +389,31 @@ export function ViewerPage({ runId }: { runId?: string }) {
     v.onPickActor = actorsOpen ? (trackId) => setSelectedActor(trackId) : undefined;
     if (!actorsOpen) setSelectedActor(null);
   }, [actorsOpen, immersive]);
+  // Gizmo: kéo/xoay actor đang chọn ở khung đang xem; thả thì tạo/sửa điểm mốc ở khung đó.
+  const editModeRef = useRef(editMode);
+  editModeRef.current = editMode;
+  const selectedEntry = selectedActor ? edit?.actors?.[selectedActor] : undefined;
+  const selectedEditable = !!selectedActor && !!actorList.data?.items.find((a) => a.track_id === selectedActor)?.editable && (selectedEntry?.state ?? "visible") === "visible";
+  useEffect(() => {
+    const v = viewer.current;
+    if (!v) return;
+    v.onGizmoCommit = (trackId, pose) => setEdit((current) => (current ? withKey(current, trackId, frameRef.current, pose, editModeRef.current === "whole") : current));
+    v.attachGizmo(actorsOpen && !playing && selectedEditable ? selectedActor : null, gizmoMode);
+  }, [actorsOpen, playing, selectedActor, selectedEditable, gizmoMode, immersive]);
+  // Quỹ đạo cũ (mờ) và mới (sáng) của actor đang chọn.
+  useEffect(() => {
+    const v = viewer.current;
+    if (!v) return;
+    const column = (table: PoseTable | null | undefined, id: string) => {
+      const index = table?.track_ids.indexOf(id) ?? -1;
+      return table && index >= 0 ? table.T_object_world.map((row) => row[index]) : null;
+    };
+    if (!actorsOpen || !selectedActor) return v.setTrajectories(null, null);
+    const recorded = column(poses, selectedActor) ?? column(humanTable, selectedActor);
+    const edited = column(editedPoses?.table, selectedActor) ?? column(editedHumans?.table, selectedActor);
+    const keys = (selectedEntry?.keys ?? []).map((key) => key.frame);
+    v.setTrajectories(recorded, keys.length ? edited : null, keys);
+  }, [actorsOpen, selectedActor, poses, humanTable, editedPoses, editedHumans, selectedEntry]);
 
   const openFile = (picked: File | undefined) => {
     if (!picked) return;
@@ -973,6 +1000,14 @@ export function ViewerPage({ runId }: { runId?: string }) {
                 onSelect={setSelectedActor}
                 onState={setActorState}
                 onReset={resetActor}
+                frame={frame}
+                mode={editMode}
+                gizmo={gizmoMode}
+                playing={playing}
+                onMode={setEditMode}
+                onGizmo={setGizmoMode}
+                onGoFrame={(value) => { setPlaying(false); setFrame(value); }}
+                onRemoveKey={(trackId, at) => setEdit((current) => (current ? withoutKey(current, trackId, at) : current))}
               />
             </div>
           )}

@@ -1578,5 +1578,20 @@
   "viewer.actors.empty": "No actor matches the filter.",
   "viewer.actors.reset": "Reset",
   "viewer.actors.reset_hint": "Drop every edit of this actor and go back to the recording",
-  "viewer.actors.box_only": "This actor only has a box and no Gaussians in the package: it can only be hidden or deleted."
+  "viewer.actors.box_only": "This actor only has a box and no Gaussians in the package: it can only be hidden or deleted.",
+  "viewer.actors.mode": "Edit mode",
+  "viewer.actors.mode_hint": "Whole trajectory: a single key, dragging the vehicle in any frame moves/rotates the whole trajectory. Keyframes: each release adds or updates a key in the current frame; between keys the pose is interpolated (linear translation, slerp rotation), outside them the nearest key's offset is held.",
+  "viewer.actors.mode.whole": "Whole trajectory",
+  "viewer.actors.mode.keys": "Keyframes",
+  "viewer.actors.gizmo": "Gizmo",
+  "viewer.actors.gizmo.translate": "Move",
+  "viewer.actors.gizmo.rotate": "Rotate",
+  "viewer.actors.paused_hint": "Pause playback to drag the actor.",
+  "viewer.actors.absent": "The actor is absent in frame {frame}: pick a frame where it is present to place a key.",
+  "viewer.actors.drag_whole": "Drag the gizmo in the scene: releasing moves the whole trajectory (key at frame {frame}).",
+  "viewer.actors.drag_keys": "Drag the gizmo in the scene: releasing sets a key at frame {frame}.",
+  "viewer.actors.keys": "Keys ({count})",
+  "viewer.actors.key": "Frame {frame}",
+  "viewer.actors.key_go": "Go to this frame",
+  "viewer.actors.key_remove": "Remove key"
 }

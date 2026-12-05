@@ -2,10 +2,13 @@
 // bằng chuột (OrbitControls). Tách khỏi React để trang chỉ gọi vài hàm: nạp file, đặt trục, đặt pose
 // của xe theo khung, căn lại góc nhìn. Máy xem chỉ cần WebGL2 (ARCHITECTURE mục 2.13).
 // Chỉnh actor (L3): chọn xe, người bằng click (tia chuột cắt hộp bao Gaussian của actor đặt theo pose
-// khung hiện tại), viền sáng actor đang chọn, đặt pose người đã áp phiên bản (setHumanPoses).
+// khung hiện tại), viền sáng actor đang chọn, đặt pose người đã áp phiên bản (setHumanPoses), gizmo
+// TransformControls kéo/xoay actor đang chọn (attachGizmo, onGizmoCommit), vẽ quỹ đạo cũ và mới
+// của actor (setTrajectories).
 import { SparkRenderer, SplatMesh, SplatSkinning, SplatSkinningMode } from "@sparkjsdev/spark";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
 
 /** Trục "lên" của dữ liệu: DriveStudio dùng hệ world z lên; 3DGS gốc từ COLMAP thường y xuống. */
 export type UpAxis = "z" | "-z" | "y" | "-y" | "x" | "-x";
@@ -314,6 +317,14 @@ export class SplatViewer {
   private selected: string | null = null;
   private highlight: THREE.LineSegments | null = null;
   private pointerDown: { x: number; y: number; time: number } | null = null;
+  /** Gizmo kéo/xoay actor: gắn vào `proxy` (con của root, toạ độ dữ liệu), không gắn thẳng mesh. */
+  private gizmo: TransformControls;
+  private proxy = new THREE.Object3D();
+  private gizmoTrack: string | null = null;
+  private gizmoDragging = false;
+  /** Gọi khi thả gizmo: track id và pose vật → world mới (16 số theo hàng, hệ dữ liệu). */
+  onGizmoCommit?: (trackId: string, pose: number[]) => void;
+  private trajectories: THREE.Object3D[] = [];
 
   constructor(private host: HTMLElement) {
     this.renderer = new THREE.WebGLRenderer({ antialias: false });
@@ -339,6 +350,34 @@ export class SplatViewer {
     this.observer = new ResizeObserver(() => this.resize());
     this.observer.observe(host);
     this.resize();
+    this.root.add(this.proxy);
+    this.gizmo = new TransformControls(this.camera, this.renderer.domElement);
+    this.gizmo.setSpace("local");
+    this.gizmo.size = 0.8;
+    this.scene.add(this.gizmo.getHelper());
+    this.gizmo.addEventListener("dragging-changed", (event) => {
+      const dragging = !!(event as unknown as { value: boolean }).value;
+      this.gizmoDragging = dragging;
+      this.controls.enabled = !dragging;
+      // Nhả gizmo cũng là một lần pointerup: chặn chọn actor thêm một nhịp để không bỏ chọn nhầm.
+      if (dragging) this.pickBlocked = true;
+      else window.setTimeout(() => (this.pickBlocked = false), 0);
+      if (!dragging && this.gizmoTrack) {
+        this.proxy.updateMatrix();
+        this.onGizmoCommit?.(this.gizmoTrack, this.proxy.matrix.clone().transpose().toArray());
+      }
+    });
+    this.gizmo.addEventListener("objectChange", () => {
+      const mesh = this.gizmoTrack ? this.actorMesh(this.gizmoTrack) : null;
+      if (mesh) {
+        this.proxy.updateMatrix();
+        mesh.matrix.copy(this.proxy.matrix);
+        mesh.matrixWorldNeedsUpdate = true;
+        this.updateHighlight();
+      }
+      this.invalidate();
+    });
+    this.gizmo.addEventListener("change", () => this.invalidate());
     this.renderer.domElement.addEventListener("dblclick", this.onDoubleClick);
     this.renderer.domElement.addEventListener("pointerdown", this.onPointerDown);
     this.renderer.domElement.addEventListener("pointerup", this.onPointerUp);
@@ -604,6 +643,65 @@ export class SplatViewer {
     this.highlight.matrix.copy(mesh.matrix).multiply(new THREE.Matrix4().compose(center, new THREE.Quaternion(), size));
     this.highlight.matrixWorldNeedsUpdate = true;
     this.highlight.visible = mesh.visible;
+    this.syncGizmo();
+  }
+
+  /**
+   * Gắn gizmo vào actor (dời `translate` hoặc xoay `rotate` ở khung đang xem); null là bỏ. Gizmo
+   * ẩn khi actor vắng ở khung đang xem; thả gizmo thì gọi `onGizmoCommit`.
+   */
+  attachGizmo(trackId: string | null, mode: "translate" | "rotate" = "translate"): void {
+    this.gizmoTrack = trackId;
+    this.gizmo.setMode(mode);
+    this.syncGizmo();
+    this.invalidate();
+  }
+
+  /** Đặt proxy theo pose hiện tại của actor gắn gizmo (trừ lúc đang kéo). */
+  private syncGizmo(): void {
+    if (this.gizmoDragging) return;
+    const mesh = this.gizmoTrack ? this.actorMesh(this.gizmoTrack) : null;
+    if (!mesh || !mesh.visible) {
+      if (this.gizmo.object) this.gizmo.detach();
+      return;
+    }
+    mesh.matrix.decompose(this.proxy.position, this.proxy.quaternion, this.proxy.scale);
+    this.proxy.updateMatrix();
+    if (this.gizmo.object !== this.proxy) this.gizmo.attach(this.proxy);
+  }
+
+  /**
+   * Vẽ quỹ đạo của actor đang chỉnh: `recorded` (bản ghi, mờ) và `edited` (sau chỉnh sửa, sáng),
+   * mỗi khung một pose (16 số theo hàng) hoặc null; `keys` là khung có điểm mốc (chấm). null bỏ vẽ.
+   */
+  setTrajectories(recorded: (number[] | null)[] | null, edited: (number[] | null)[] | null, keys: number[] = []): void {
+    for (const object of this.trajectories) {
+      this.root.remove(object);
+      (object as THREE.Line).geometry.dispose();
+      ((object as THREE.Line).material as THREE.Material).dispose();
+    }
+    this.trajectories = [];
+    const points = (poses: (number[] | null)[], frames?: number[]) =>
+      (frames ?? poses.map((_, f) => f)).flatMap((f) => (poses[f] ? [new THREE.Vector3(poses[f]![3], poses[f]![7], poses[f]![11])] : []));
+    const add = (object: THREE.Object3D) => {
+      object.renderOrder = 9;
+      object.frustumCulled = false;
+      this.root.add(object);
+      this.trajectories.push(object);
+    };
+    if (recorded) {
+      const material = new THREE.LineBasicMaterial({ color: 0x9ca3af, transparent: true, opacity: 0.45, depthTest: false });
+      add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(points(recorded)), material));
+    }
+    if (edited) {
+      const material = new THREE.LineBasicMaterial({ color: SELECT_COLOR, depthTest: false });
+      add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(points(edited)), material));
+      if (keys.length) {
+        const dots = new THREE.PointsMaterial({ color: 0xfacc15, size: 8, sizeAttenuation: false, depthTest: false });
+        add(new THREE.Points(new THREE.BufferGeometry().setFromPoints(points(edited, keys)), dots));
+      }
+    }
+    this.invalidate();
   }
 
   private onPointerDown = (event: PointerEvent): void => {
@@ -794,6 +892,8 @@ export class SplatViewer {
     this.boxes.clear();
     this.selected = null;
     if (this.highlight) this.highlight.visible = false;
+    this.gizmoTrack = null;
+    if (this.gizmo?.object) this.gizmo.detach();
     void this.setSky(null);
   }
 
@@ -994,6 +1094,9 @@ export class SplatViewer {
     this.renderer.domElement.removeEventListener("dblclick", this.onDoubleClick);
     this.renderer.domElement.removeEventListener("pointerdown", this.onPointerDown);
     this.renderer.domElement.removeEventListener("pointerup", this.onPointerUp);
+    this.setTrajectories(null, null);
+    this.gizmo.detach();
+    this.gizmo.dispose();
     this.highlight?.geometry.dispose();
     (this.highlight?.material as THREE.Material | undefined)?.dispose();
     this.observer.disconnect();

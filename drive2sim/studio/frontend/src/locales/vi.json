@@ -1578,5 +1578,20 @@
   "viewer.actors.empty": "Không có actor nào khớp bộ lọc.",
   "viewer.actors.reset": "Đặt lại",
   "viewer.actors.reset_hint": "Bỏ mọi chỉnh sửa của actor này, về đúng bản ghi",
-  "viewer.actors.box_only": "Actor này chỉ có hộp, chưa có Gaussian trong gói: chỉ ẩn hoặc xoá được."
+  "viewer.actors.box_only": "Actor này chỉ có hộp, chưa có Gaussian trong gói: chỉ ẩn hoặc xoá được.",
+  "viewer.actors.mode": "Cách sửa",
+  "viewer.actors.mode_hint": "Cả quỹ đạo: một điểm mốc, kéo xe ở khung nào cũng dời/xoay cả quỹ đạo. Điểm mốc: mỗi lần thả tạo hoặc sửa mốc ở khung đang xem; giữa hai mốc pose nội suy (dời tuyến tính, xoay slerp), ngoài mốc giữ độ lệch của mốc gần nhất.",
+  "viewer.actors.mode.whole": "Cả quỹ đạo",
+  "viewer.actors.mode.keys": "Điểm mốc",
+  "viewer.actors.gizmo": "Gizmo",
+  "viewer.actors.gizmo.translate": "Dời",
+  "viewer.actors.gizmo.rotate": "Xoay",
+  "viewer.actors.paused_hint": "Dừng phát để kéo actor.",
+  "viewer.actors.absent": "Actor vắng mặt ở khung {frame}: chọn khung actor có mặt để đặt mốc.",
+  "viewer.actors.drag_whole": "Kéo gizmo trong cảnh: thả ra thì dời cả quỹ đạo (mốc ở khung {frame}).",
+  "viewer.actors.drag_keys": "Kéo gizmo trong cảnh: thả ra thì đặt mốc ở khung {frame}.",
+  "viewer.actors.keys": "Điểm mốc ({count})",
+  "viewer.actors.key": "Khung {frame}",
+  "viewer.actors.key_go": "Tới khung này",
+  "viewer.actors.key_remove": "Xoá mốc"
 }
