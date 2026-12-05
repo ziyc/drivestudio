@@ -1,227 +1,238 @@
+<a id="top"></a>
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/media/logo-dark.png">
     <source media="(prefers-color-scheme: light)" srcset="docs/media/logo.png">
-    <img alt="Logo" src="docs/media/logo_clipped.png" width="700">
+    <img alt="Logo" src="docs/media/logo.png" width="560">
   </picture>
 </p>
-<p align="center">
-A 3DGS framework for omni urban scene reconstruction and simulation!
-</p>
 
-<p align="center">
-    <!-- project -->
-    <a href="https://ziyc.github.io/omnire/"><img src="https://img.shields.io/badge/Project-Page-FFFACD" height="28"/></a>
-    <!-- paper -->
-    <a href="https://arxiv.org/abs/2408.16760">
-        <img src='https://img.shields.io/badge/arXiv-Paper-E6E6FA' height="28"/>
-    </a>
-</p>
+# drive2sim
 
-<p align="center">
-  <img src="https://github.com/user-attachments/assets/08e6c613-f61a-4d0d-a2a9-1538fcd4f5ff" width="49%" style="max-width: 100%; height: auto;" />
-  <img src="https://github.com/user-attachments/assets/d2a47e7d-2934-46de-94d6-85ea8a52aba6" width="49%" style="max-width: 100%; height: auto;" />
-</p>
+[Tiếng Việt: README_VN.md](README_VN.md)
 
-## About
-DriveStudio is a 3DGS codebase for urban scene reconstruction/simulation. It offers a system with multiple Gaussian representations to jointly reconstruct backgrounds, vehicles, and non-rigid categories (pedestrians, cyclists, etc.) from driving logs. DriveStudio also provides a unified data system supporting various popular driving datasets, including [Waymo](https://waymo.com/open/), [PandaSet](https://pandaset.org/), [Argoverse2](https://www.argoverse.org/av2.html), [KITTI](http://www.cvlibs.net/datasets/kitti/), [NuScenes](https://www.nuscenes.org/), and [NuPlan](https://www.nuscenes.org/nuplan).
+drive2sim reconstructs a recorded road segment as a 3D scene from camera images, LiDAR measurements and the positions and orientations of the sensors. You can inspect the scene from another viewpoint, play vehicle and human motion over time, and compare reconstruction quality and training time across configurations.
 
-This codebase also contains the **official implementation** of:
-  > **OmniRe: Omni Urban Scene Reconstruction** <br> ICLR 2025 (Spotlight) <br> [Project Page](https://ziyc.github.io/omnire/) | [Paper](https://arxiv.org/abs/2408.16760) <br> [Ziyu Chen](https://ziyc.github.io/), [Jiawei Yang](https://jiawei-yang.github.io/), [Jiahui Huang](https://huangjh-pub.github.io/), [Riccardo de Lutio](https://riccardodelutio.github.io/), [Janick Martinez Esturo](https://www.jme.pub/), [Boris Ivanovic](https://www.borisivanovic.com/), [Or Litany](https://orlitany.github.io/), [Zan Gojcic](https://zgojcic.github.io/), [Sanja Fidler](https://www.cs.utoronto.ca/~fidler/), [Marco Pavone](https://stanford.edu/~pavone/), [Li Song](https://medialab.sjtu.edu.cn/author/li-song/), [Yue Wang](https://yuewang.xyz/)
+The scene uses **3D Gaussian Splatting**: many small 3D elements, each with a position, size, color and transparency. A renderer projects and combines these elements to produce an image from a camera viewpoint. **Training** adjusts the scene parameters so that these images match the recorded images.
 
-## 🎉 Try your own projects/research on DriveStudio!
-### 🔥 Highlighted implementations
+Built on [DriveStudio](https://github.com/ziyc/drivestudio), drive2sim adds the `d2s` command line and **Studio**, a web interface served by your own machine. It connects data preparation, training, evaluation and result storage so that comparing configurations does not require assembling separate scripts.
 
-Our codebase supports two types of Gaussian trainers:
+## Contents
 
-1. Single-Representation trainer (single Gaussian representation for the entire scene):
-   - Deformable Gaussians
-   - Periodic Vibration Gaussians
+- [What a run contains](#what-a-run-contains)
+- [Choosing a method and renderer](#choosing-a-method-and-renderer)
+- [Using pinhole and fisheye cameras together](#using-pinhole-and-fisheye-cameras-together)
+- [Installation and first use](#installation-and-first-use)
+- [Existing results and validation status](#existing-results-and-validation-status)
+- [Moving results to another machine](#moving-results-to-another-machine)
+- [Documentation and source layout](#documentation-and-source-layout)
+- [Contributing](#contributing)
+- [Acknowledgement](#acknowledgement)
+- [License](#license)
 
-2. Multi-Representation trainer (Gaussian scene graphs trainer):
-   - Background: Static Gaussians (Vanilla Gaussians)
-   - Vehicles: Static Gaussians
-   - Humans: SMPL-Gaussians, Deformable Gaussians
-   - Other non-rigid categories: Deformable Gaussians
+## What a run contains
 
-**Implemented methods:**
+A **dataset** is a collection of recordings, such as nuScenes or KITTI-360. A **scene** is the recording segment you ingest from that collection, including images, LiDAR points, camera calibration and any available annotations of vehicles or people.
 
-| Method Name | Implementation | Trainer Type | Gaussian Representations |
-|-------------|----------------|--------------|--------------------------|
-| [OmniRe](https://ziyc.github.io/omnire/) | Official | Multi | • Static Gaussians: Background, Vehicles<br>• SMPL Gaussians: Pedestrians (majority)<br>• Deformable Gaussians: Cyclists, far-range pedestrians, other non-rigid categories |
-| [Deformable-GS](https://github.com/ingra14m/Deformable-3D-Gaussians) | Unofficial | Single | • Deformable Gaussians: Entire scene |
-| [PVG](https://github.com/fudan-zvg/PVG) | Unofficial | Single | • Periodic Vibration Gaussians: Entire scene |
-| [Street Gaussians](https://github.com/zju3dv/street_gaussians) | Unofficial | Multi | • Static Gaussians: Background, Vehicles |
+A **split** selects the cameras and frame range for an experiment, and separates images used for training from images held out for testing. For example, you can use the three front cameras and hold out every tenth frame. Test images are not used to update the model.
 
-We extend our gratitude to the authors for their remarkable contributions. If you find these works useful, please consider citing them.
+A **run** is one experiment with a particular scene, split and configuration. It normally prepares the inputs the method needs, trains the scene model, evaluates rendered images against the held-out images, and saves checkpoints, images, videos and 3D exports. A **checkpoint** stores learned model parameters so the model can be loaded without training it from scratch.
 
-### 🚗 Dataset Support
-This codebase provides support for popular driving datasets. We offer instructions and scripts on how to download and process these datasets:
+You choose a **working directory**, or *workdir*, to hold the data. Its `data/` folder contains ingested scenes, `runs/` contains experiment results, and `cache/` stores reusable preparation results. For example, two runs can reuse masks when the scene and mask-generation settings match. A mask marks image regions that need separate treatment, such as the sky or moving objects.
 
-| Dataset | Instruction | Cameras | Sync Frequency | Object Annotation |
-|---------|-------------|---------|----------------|-------------------|
-| Waymo | [Data Process Instruction](docs/Waymo.md) | 5 cameras | 10Hz | ✅ |
-| NuScenes | [Data Process Instruction](docs/NuScenes.md) | 6 cameras | 2Hz (up to 10Hz*) | ✅ |
-| NuPlan | [Data Process Instruction](docs/Nuplan.md) | 8 cameras | 10Hz | ✅ |
-| ArgoVerse | [Data Process Instruction](docs/ArgoVerse.md) | 7 cameras | 10Hz | ✅ |
-| PandaSet | [Data Process Instruction](docs/Pandaset.md) | 6 cameras | 10Hz | ✅ |
-| KITTI | [Data Process Instruction](docs/KITTI.md) | 2 cameras | 10Hz | ✅ |
+## Choosing a method and renderer
 
-*NOTE: For NuScenes data, LiDAR operates at 20Hz and cameras at 12Hz, but keyframes (with object annotations) are only at 2Hz. We provide a method to interpolate annotations up to 10Hz.
+The **reconstruction method** decides how the scene is represented and divided into components. The **renderer** produces an image of that scene using a camera's parameters. Rendering is needed both during training and when viewing the model, so choosing OmniRe and choosing 3DGUT are decisions at different parts of the process. 3D Gaussian Splatting names the scene representation; `renderer=3dgs` names the baseline renderer. Selecting 3DGUT or 3DGEER still uses a scene represented by 3D Gaussians.
 
-### ✨ Functionality
+| Choice | Role in this tool |
+|---|---|
+| **OmniRe** | Models the background, vehicles, people and deformable objects as separate components of one scene. People use SMPL, an articulated body model for representing human poses. |
+| **Street Gaussians** (`streetgs`) | Models the background and vehicles, without OmniRe's SMPL human component. |
+| **3DGS** (`3dgs`) | The renderer for pinhole cameras, which use the usual perspective projection model. |
+| **3DGUT** (`3dgut`) and **3DGEER** (`3dgeer`) | Renderers that support pinhole and the wide-angle camera models integrated in the tool. |
 
-<details>
-<summary>Click to expand functionality details</summary>
+Optional settings change training speed or the way Gaussians are added and removed. **FastGS** changes the addition and removal rules. **Faster-GS** optimizes some training computations; the optimizations used depend on the renderer. MCMC densification was tried and removed from the options because it scored lower than the default rule ([docs/methods/densify_mcmc.md](docs/methods/densify_mcmc.md)). `d2s approach show omnire` lists the settings, and `d2s approach check` checks a configuration before creating a run. See [docs/methods/](docs/methods/) for the mechanisms and limits.
 
-We have implemented interesting and useful functionalities:
+## Using pinhole and fisheye cameras together
 
-1. **Flexible multi-camera training:** Choose any combination of cameras for training - single, multiple, or all. You can set these up by **SIMPLY** configuring your selection in the config file.
+For KITTI-360, **one run can select both pinhole cameras and both fisheye cameras**. Images from all four cameras train **one shared scene model**. During training, the tool takes an image from the training set, renders the scene using that image's camera, and updates the scene parameters from the image error. Each camera retains its own lens calibration and pose.
 
-2. **Powered by gsplat** Integrated [gsplat](https://github.com/nerfstudio-project/gsplat) rasterization kernel with its advanced functions, e.g. absolute gradients, anti-aliasing, etc.
+When rendering a fisheye view, the predicted image has fisheye distortion so it can be compared with the image captured through that lens. Rendering the same 3D scene with a pinhole camera produces a perspective image. For example, a straight lamp post in space can appear curved near a fisheye image edge, while a pinhole projection preserves the straight line. Lens distortion belongs to the projection from the scene to an image; the aim is not to bend the scene geometry to fit a fisheye image.
 
-3. **Camera Pose Refinement:** Recognizing that camera poses may not always be sufficiently accurate, we provide a method to refine and optimize these poses.
+Opening the result shows a viewport through a virtual camera. Having two input camera types does not create two screens or two scenes. The browser preview currently uses a pinhole camera; other choices depend on the viewer and renderer. The camera used for viewing need not have the same projection as the cameras that supplied the training images.
 
-4. **Objects' GT Bounding Box Refinement:** To address noise in ground truth boxes, we've added this feature to further improve accuracy and robustness.
+Fisheye images retain their original projection and distortion, although they may be downsampled according to the configuration. KITTI-360 describes its fisheye lens calibration using the Mei model; ingestion fits those parameters to the **OpenCV fisheye** representation supported by the renderers. This converts the **camera calibration**, rather than straightening the images into pinhole images. The renderer uses the appropriate camera model when projecting the scene. The conversion keeps the full field of view: the fitted model stays within 0.5 px of the Mei model up to the left and right image edges (about 96° from the optical axis, about 191° across). Training masks the recording vehicle's body, the dark region outside the image circle (detected from the images), and rays where the fitted model drifts more than 0.5 px from Mei (computed per camera from its calibration: 96° from the axis for `image_02`, 92.5° for `image_03`). Both 3DGUT and 3DGEER also mask rays beyond 88°, because gsplat drops Gaussians whose center is behind the camera plane and so draws nothing at 90° or more ([docs/datasets/kitti360_fisheye_workflow.md](docs/datasets/kitti360_fisheye_workflow.md)).
 
-5. **Affine Transformation:** This feature handles camera exposure and other related issues, enhancing the quality of scene reconstruction. 
+The split determines which images enter a run:
 
-6. ...
+| KITTI-360 cameras selected in the split | Training images in that run |
+|---|---|
+| `image_00`, `image_01` | Only the two pinhole cameras. |
+| `image_02`, `image_03` | Only the two fisheye cameras. |
+| All four cameras | Pinhole and fisheye images update the same scene model. |
 
-These functionalities are designed to enhance the overall performance and flexibility of our system, allowing for more accurate and adaptable scene reconstruction across various datasets and conditions.
-</details>
+A run containing fisheye images must select `renderer=3dgut` or `renderer=3dgeer`; `3dgs` currently accepts only pinhole cameras. To compare these three camera selections, create three splits and train three separate runs, each with its own scene model.
 
-## 📢 Updates
+**Validation status:** KITTI-360 ingestion, camera calibration and projection have been checked on real data. The three OmniRe experiments using pinhole only, fisheye only and both together have not been completed. Joint training is implemented, but its quality benefit has not yet been established by those experiments. See the [KITTI-360 guide](docs/datasets/kitti360.md) and [experiment plan](docs/experiments/run_plan.md).
 
-**[Jan 2025]**  OmniRe is accepted by ICLR 2025 as a spotlight paper!
+## Installation and first use
 
-**[Aug 2024]**  Release code of DriveStudio!
+**One command.** `npx github:thaianh20021/drive2sim` (Node.js 18+) fetches the source and installs
+everything into `~/.drive2sim`; `npx github:thaianh20021/drive2sim start` runs Studio in the
+background on a headless server. Without Node.js: `bash envs/install.sh` (Linux, macOS) or
+`powershell -ExecutionPolicy Bypass -File envs\install.ps1` (Windows). Linux with an NVIDIA GPU
+gets the full training environment; macOS, Windows and GPU-less Linux get Studio and the CLI and
+run on Kaggle or Colab. See [docs/install.md](docs/install.md) (Vietnamese); installers for each OS are on the
+[Releases](https://github.com/thaianh20021/drive2sim/releases) page. The manual steps
+below remain valid.
 
-## 🔨 Installation
+**Installer packages (v0.6.2).** Download the package for your OS from
+[Releases](https://github.com/thaianh20021/drive2sim/releases/tag/v0.6.2), unpack it and run the
+installer inside. No git needed.
 
-Run the following commands to set up the environment:
+| OS | Package | Install |
+|---|---|---|
+| Linux | [drive2sim-v0.6.2-linux.tar.gz](https://github.com/thaianh20021/drive2sim/releases/download/v0.6.2/drive2sim-v0.6.2-linux.tar.gz) (57 MB, includes submodules) | `tar -xzf drive2sim-v0.6.2-linux.tar.gz && bash drive2sim-v0.6.2/envs/install.sh` |
+| macOS | [drive2sim-v0.6.2-macos.tar.gz](https://github.com/thaianh20021/drive2sim/releases/download/v0.6.2/drive2sim-v0.6.2-macos.tar.gz) (4.8 MB) | `tar -xzf drive2sim-v0.6.2-macos.tar.gz && bash drive2sim-v0.6.2/envs/install.sh` |
+| Windows | [drive2sim-v0.6.2-windows.zip](https://github.com/thaianh20021/drive2sim/releases/download/v0.6.2/drive2sim-v0.6.2-windows.zip) (5.5 MB) | Unzip, then in PowerShell: `powershell -ExecutionPolicy Bypass -File drive2sim-v0.6.2\envs\install.ps1` |
 
-```shell
-# Clone the repository with submodules
-git clone --recursive https://github.com/ziyc/drivestudio.git
-cd drivestudio
+Checksums: [SHA256SUMS.txt](https://github.com/thaianh20021/drive2sim/releases/download/v0.6.2/SHA256SUMS.txt). Afterwards start Studio with `drive2sim-studio`
+and open <http://127.0.0.1:8765>.
 
-# Create the environment
-conda create -n drivestudio python=3.9 -y
-conda activate drivestudio
-pip install -r requirements.txt
-pip install git+https://github.com/nerfstudio-project/gsplat.git@v1.3.0
-pip install git+https://github.com/facebookresearch/pytorch3d.git
-pip install git+https://github.com/NVlabs/nvdiffrast
+Clone the source first. Run the commands below from the resulting `drive2sim` folder:
 
-# Set up for SMPL Gaussians
-cd third_party/smplx/
-pip install -e .
-cd ../..
+```bash
+git clone --recursive https://github.com/thaianh20021/drive2sim.git
+cd drive2sim
 ```
 
-## 📊 Prepare Data
-We support most popular public driving datasets. Detailed instructions for downloading and processing each dataset are available in the following documents:
+Then choose whether to open existing results or reconstruct a new scene. The example uses `../drive2sim-workdir`, a data folder beside the source repository; you can choose another path.
 
-- Waymo: [Data Process Instruction](docs/Waymo.md)
-- NuScenes: [Data Process Instruction](docs/NuScenes.md)
-- NuPlan: [Data Process Instruction](docs/Nuplan.md)
-- ArgoVerse: [Data Process Instruction](docs/ArgoVerse.md)
-- PandaSet: [Data Process Instruction](docs/Pandaset.md)
-- KITTI: [Data Process Instruction](docs/KITTI.md)
+### Open an existing results package
 
-## 🚀 Running
-### Training
-```shell
-export PYTHONPATH=$(pwd)
-start_timestep=0 # start frame index for training
-end_timestep=-1 # end frame index, -1 for the last frame
+If you have a `.tar` created by `d2s pack`, the light environment can show metrics, images, videos and the browser 3D preview. Installing it from source needs Python 3.9 or newer, [uv](https://docs.astral.sh/uv/) and Node.js:
 
-python tools/train.py \
-    --config_file configs/omnire.yaml \
-    --output_root $output_root \
-    --project $project \
-    --run_name $expname \
-    dataset=waymo/3cams \
-    data.scene_idx=$scene_idx \
-    data.start_timestep=$start_timestep \
-    data.end_timestep=$end_timestep
+```bash
+make setup
+mkdir ../drive2sim-workdir
+tar -xf /path/to/results.tar -C ../drive2sim-workdir
+make studio WORKDIR=../drive2sim-workdir
 ```
 
-- To run other methods, change `--config_file`. See `configs/` for more options.
-- Specify dataset and number of cameras by setting `dataset`. Examples: `waymo/1cams`, `waymo/5cams`, `pandaset/6cams`, `argoverse/7cams`, etc.
-  You can set up arbitrary camera combinations for each dataset. See `configs/datasets/` for custom configuration details.
-- For over 3 cameras or 450+ images, we recommend using `omnire_extended_cam.yaml`. It works better in practice.
-### Evaluation
-```shell
-python tools/eval.py --resume_from $ckpt_path
+Replace `/path/to/results.tar` with the archive you received and extract into an empty directory. Open the address printed by Studio. This viewing path does not require an NVIDIA GPU. Rendering with the model's renderer, re-exporting or training locally needs the GPU environment below.
+
+### Reconstruct a scene from raw data
+
+The local reconstruction path uses Linux, an NVIDIA GPU and a CUDA toolkit with `nvcc`. Install [Conda](https://docs.conda.io/) to create the project's Python environment:
+
+```bash
+conda env create -f envs/main.yml
+conda activate drive2sim
+bash envs/install_main.sh
 ```
 
-<details>
-<summary>Compare with OmniRe</summary>
-To compare with OmniRe, run the following commands to reproduce the paper’s checkpoints.
+The script installs reconstruction dependencies and builds the GPU components. If a step fails, resolve its cause and continue with `bash envs/install_main.sh --from <step>`; the step names are listed in the script. The light `make setup` environment does not install these dependencies.
 
-```
-# Scene Reconstruction
-for scene_idx in {0..7}; do
-    IFS=',' read scene_idx seg_name start_timestep end_timestep <<< $(awk -v idx="$(($scene_idx + 2))" \
-        'NR==idx {print $1, $2, $3, $4}' data/waymo_example_scenes.txt)
-    
-    python tools/train.py \
-        --config_file configs/paper_legacy/omnire.yaml \
-        --output_root logs/omnire_waymo/ \
-        --project recon \
-        --run_name ${scene_idx} \
-        data.scene_idx=$scene_idx \
-        data.start_timestep=$start_timestep \
-        data.end_timestep=$end_timestep \
-        data.pixel_source.test_image_stride=0
-done
+This example uses **nuScenes v1.0-mini**. Download it from [nuscenes.org](https://www.nuscenes.org/download) after registering, and extract the data so the source folder contains `v1.0-mini/`, `samples/` and `sweeps/`. The sweeps contain images and LiDAR measurements between annotated keyframes; the default ingestion uses them to build a denser time sequence.
+
+Create the workdir, inspect the raw source and ingest just `scene-0061`:
+
+```bash
+mkdir -p ../drive2sim-workdir
+d2s source inspect /path/to/nuscenes
+d2s scene ingest /path/to/nuscenes --version v1.0-mini --sequence scene-0061 \
+  --workdir ../drive2sim-workdir
 ```
 
-```
-# Novel View Synthesis
-for scene_idx in {0..7}; do
-    IFS=',' read scene_idx seg_name start_timestep end_timestep <<< $(awk -v idx="$(($scene_idx + 2))" \
-        'NR==idx {print $1, $2, $3, $4}' data/waymo_example_scenes.txt)
-    
-    python tools/train.py \
-        --config_file configs/paper_legacy/omnire.yaml \
-        --output_root logs/omnire_waymo/ \
-        --project nvs \
-        --run_name ${scene_idx} \
-        data.scene_idx=$scene_idx \
-        data.start_timestep=$start_timestep \
-        data.end_timestep=$end_timestep \
-        data.pixel_source.test_image_stride=10
-done
+Replace `/path/to/nuscenes` with your extracted raw data folder. Ingestion creates a scene named `nuscenes_scene-0061`. Next create a split named `front3`, selecting the three front cameras and holding out every tenth frame:
+
+```bash
+d2s split create nuscenes_scene-0061 --split front3 \
+  --cameras CAM_FRONT,CAM_FRONT_LEFT,CAM_FRONT_RIGHT --strategy every_nth_frame:10 \
+  --workdir ../drive2sim-workdir
 ```
 
-and run `utils/gather_results.py` to get the results.
-</details>
+OmniRe needs the body-model file `SMPL_NEUTRAL.pkl` to reconstruct people. If your workdir does not contain `smpl_models/SMPL_NEUTRAL.pkl`, obtain the file from [SMPL](https://smpl.is.tue.mpg.de) or the supplied results package and place it there. The file is not in the Git source repository; handoff archives made by `d2s pack` include it when a selected run needs SMPL.
 
-## 👏 Contributions
-We're improving our project to develop a robust driving recom/sim system. Some areas we're focusing on:
+Start an OmniRe run with the default configuration:
 
-- A real-time viewer for background and foreground visualization
-- Scene editing and simulation tools
-- Other Gaussian representations (e.g., 2DGS, surfels)
-
-We welcome pull requests and collaborations. If you'd like to contribute or have questions, feel free to open an issue or contact [Ziyu Chen](https://github.com/ziyc) (ziyu.sjtu@gmail.com).
-
-## 🙏 Acknowledgments
-We utilize the rasterization kernel from [gsplat](https://github.com/nerfstudio-project/gsplat). Parts of our implementation are based on work from [EmerNeRF](https://github.com/NVlabs/EmerNeRF), [NerfStudio](https://github.com/nerfstudio-project/nerfstudio), [GART](https://github.com/JiahuiLei/GART), and [Neuralsim](https://github.com/PJLab-ADG/neuralsim). We've also implemented unofficial versions of [Deformable-GS](https://github.com/ingra14m/Deformable-3D-Gaussians), [PVG](https://github.com/fudan-zvg/PVG), and [Street Gaussians](https://github.com/zju3dv/street_gaussians), with reference to their original codebases.
-
-We extend our deepest gratitude to the authors for their contributions to the community, which have greatly supported our research.
-
-## Citation
-If you find this codebase helpful, please kindly cite:
+```bash
+d2s run start omnire --scene nuscenes_scene-0061 --split front3 \
+  --workdir ../drive2sim-workdir
 ```
-@inproceedings{
-  chen2025omnire,
+
+The command prints a `run_id` identifying this experiment. The first run may download weights and compute preparation results. Later runs reuse preparation only when the relevant inputs and settings match. To inspect the results or open Studio in the GPU environment you just installed:
+
+```bash
+d2s report --workdir ../drive2sim-workdir
+make studio CONDA_ENV=drive2sim WORKDIR=../drive2sim-workdir
+```
+
+Studio also provides scene ingestion, split creation and run creation. To create a **new run on Kaggle**, add `--executor kaggle` to `run start`; Colab uses `--executor colab`. Both require their own login and data setup first. The [Kaggle](docs/drive2sim/CONTRACTS.md#92-gói-job-cho-kaggle) and [Colab](docs/drive2sim/CONTRACTS.md#93-chạy-trên-colab) instructions explain those steps, including how to supply SMPL for runs with people.
+
+## Existing results and validation status
+
+These runs all use nuScenes `scene-0061`, the three front cameras, 30,000 training steps, 800×450 images and one Tesla T4. The extra settings are part of each experiment, so this is not a controlled comparison changing only the renderer.
+
+| Run | Method | Renderer | Extra settings | Test PSNR | Training time | Peak VRAM (MiB) |
+|---|---|---|---|---|---|---|
+| `f8a6` | OmniRe | 3DGS | FastGS, Faster-GS | 25.01 | 2 h 29 min | 4727 |
+| `ccec` | Street Gaussians | 3DGS | FastGS | 25.02 | 1 h 11 min | 3381 |
+| `60e5` | OmniRe | 3DGUT | FastGS, Faster-GS | 23.99 | 2 h 26 min | 3463 |
+| `a8a9` | OmniRe | 3DGEER | FastGS, Faster-GS, refinement every 50 steps | 21.77 | 2 h 43 min | 4257 |
+
+PSNR measures how closely a rendered image matches its held-out reference; higher is better when comparing the same image set. VRAM is GPU memory, reported here in MiB (1024 MiB = 1 GiB). Other scenes may require more memory depending on image count, resolution and settings. Each row is one run. The complete results and comparison limits are in [run_plan.md](docs/experiments/run_plan.md).
+
+nuScenes has completed the full path from raw data to results. KITTI-360 ingestion and camera geometry have been checked, while the OmniRe comparisons above remain pending. Waymo, Argoverse 2, PandaSet, nuPlan, KITTI and PhysicalAI have ingestion/loading paths based on DriveStudio, but this project has not validated them with end-to-end training on real data. Kaggle has completed real runs; the Colab integration has not yet been validated with a real GPU run.
+
+The viewing outputs serve different purposes. The GPU viewer uses the checkpoint and the model's renderer. The browser preview uses exported data and can run without a CUDA environment. The `.ply` export is a static scene containing the background and, optionally, vehicles at one frame; it does not contain the full motion and SMPL people available in the other viewing paths.
+
+## Moving results to another machine
+
+`d2s pack` collects selected runs, their ingested scenes, referenced preparation results and every checkpoint. When a run needs SMPL, it also copies the body model to `smpl_models/SMPL_NEUTRAL.pkl` inside the archive. The recipient gets the data needed to reopen the runs; they still need the software environment described above.
+
+```bash
+d2s pack RUN_ID_1 RUN_ID_2 --output results.tar \
+  --workdir ../drive2sim-workdir --dry-run
+d2s pack RUN_ID_1 RUN_ID_2 --output results.tar \
+  --workdir ../drive2sim-workdir
+```
+
+Replace `RUN_ID_1` and `RUN_ID_2` with the full IDs shown in Studio or by `d2s run list`. The first command only lists dependencies and estimates size; the second writes the archive. It includes a bilingual README and `pack.json`, which lists files and their SHA-256 hashes for checking transferred data. Login tokens and raw datasets are not included. Raw data is needed only to re-ingest or add other scenes.
+
+## Documentation and source layout
+
+| Document | Use it to |
+|---|---|
+| [SPEC](docs/drive2sim/SPEC.md) | Understand requirements and the user workflow. |
+| [ARCHITECTURE](docs/drive2sim/ARCHITECTURE.md) | Understand component boundaries and design decisions. |
+| [CONTRACTS](docs/drive2sim/CONTRACTS.md) | Look up CLI commands, APIs and file formats. |
+| [Dataset guides](docs/datasets/overview.md) | Download, arrange and ingest each dataset. |
+| [Method notes](docs/methods/) | Read mechanisms, limits and differences from the papers. |
+| [DriveStudio script guide](docs/drivestudio.md) | Call reconstruction scripts directly, without the tool's CLI. |
+
+The tool lives in `drive2sim/`: `cli/` handles commands, `engine/` manages runs, `ingest/` imports data, `stages/` implements individual steps, and `studio/` serves the interface. `drive2sim/recon/` contains the DriveStudio reconstruction code. `envs/` holds installation scripts, `third_party/` holds external code, and `tests/` contains automated checks.
+
+## Contributing
+
+Read [AGENTS.md](AGENTS.md) first. It holds the coding rules, the test commands and the rule that docs change together with the code. Run `make check` (format, lint, tests) before each commit. Report problems in the repository's Issues.
+
+## Acknowledgement
+
+The reconstruction code comes from [DriveStudio](https://github.com/ziyc/drivestudio) and its OmniRe paper. The 3DGUT and 3DGEER renderers come from Bosch Research's [3DGEER patch](https://github.com/boschresearch/3dgeer) of [gsplat](https://github.com/nerfstudio-project/gsplat). The speed-ups follow [FastGS](https://github.com/fastgs/FastGS), [Faster-GS](https://github.com/nerficg-project/faster-gaussian-splatting) and [3DGS-MCMC](https://github.com/ubc-vision/3dgs-mcmc); every difference from the original is listed in [docs/methods/](docs/methods/). If you use this code, please cite OmniRe:
+
+```bibtex
+@inproceedings{chen2025omnire,
   title={OmniRe: Omni Urban Scene Reconstruction},
   author={Ziyu Chen and Jiawei Yang and Jiahui Huang and Riccardo de Lutio and Janick Martinez Esturo and Boris Ivanovic and Or Litany and Zan Gojcic and Sanja Fidler and Marco Pavone and Li Song and Yue Wang},
   booktitle={The Thirteenth International Conference on Learning Representations},
   year={2025}
 }
 ```
+
+## License
+
+DriveStudio is under the MIT licence ([LICENSE](LICENSE)). The Bosch 3DGEER patch included here is under AGPL-3.0, so the repository as a whole has to follow the AGPL-3.0 terms. Check them before you redistribute it or offer it as a service. Datasets and the SMPL model keep their own licences; KITTI-360, for example, is for non-commercial use only.
+
+[Back to Top](#top)

@@ -1,0 +1,94 @@
+ngưỡng hoà: 0.30 dB (calibration)
+
+track A, ô A-LB: waymo_segment-11839652018869852123_2565_000_2585_000_with_camera_labels, every8_5cams
+#  run_id                       approach  PSNR   Avg     pinhole  fisheye  R2 cc  AbsRel  R3 .ply  gap dB  đoạn xấu  phút  VRAM
+1  20261127-151558-omnire-182d  omnire    25.92  0.0759  25.92    –        –      0.042   22.99    2.61    0         18.7  2819
+thắng: 20261127-151558-omnire-182d, quyết định bởi avg  (* = ngang run tốt nhất; † = .ply chưa phải nền tĩnh, R3 không phân xử)
+
+track A, ô A-L: waymo_segment-11839652018869852123_2565_000_2585_000_with_camera_labels, every8_5cams
+#   run_id                             approach      PSNR   Avg     pinhole  fisheye  R2 cc  AbsRel  R3 .ply  gap dB  đoạn xấu  phút  VRAM
+1   20261127-155423-pvg-c88f           pvg           24.01  0.0974  24.01    –        –      3.047   21.49†   2.87    0         29.0  6074
+2*  20261127-164106-deformablegs-95e6  deformablegs  24.04  0.0946  24.04    –        –      0.186   17.67†   6.59    0         81.8  22129
+thắng: 20261127-155423-pvg-c88f, quyết định bởi train_time  (* = ngang run tốt nhất; † = .ply chưa phải nền tĩnh, R3 không phân xử)
+cảnh báo: bỏ bước R3: .ply chưa phải nền tĩnh của cảnh đã train (PVG, DeformableGS): 20261127-164106-deformablegs-95e6, 20261127-155423-pvg-c88f
+
+track A, ô A-0: waymo_segment-11839652018869852123_2565_000_2585_000_with_camera_labels, every8_5cams
+#  run_id                    approach  PSNR   Avg     pinhole  fisheye  R2 cc  AbsRel  R3 .ply  gap dB  đoạn xấu  phút  VRAM
+1  20261127-215609-pvg-5267  pvg       25.02  0.0848  25.02    –        –      18.124  22.47†   2.75    0         27.0  5573
+thắng: 20261127-215609-pvg-5267, quyết định bởi avg  (* = ngang run tốt nhất; † = .ply chưa phải nền tĩnh, R3 không phân xử)
+
+track A, ô A-LB: waymo_segment-10455472356147194054_1560_000_1580_000_with_camera_labels, every8_5cams
+#  run_id                       approach  PSNR   Avg     pinhole  fisheye  R2 cc  AbsRel  R3 .ply  gap dB  đoạn xấu  phút  VRAM
+1  20261126-153553-omnire-2e85  omnire    33.37  0.0179  33.37    –        –      0.014   32.01    4.89    0         88.8  4353
+thắng: 20261126-153553-omnire-2e85, quyết định bởi avg  (* = ngang run tốt nhất; † = .ply chưa phải nền tĩnh, R3 không phân xử)
+
+track A, ô A-L: waymo_segment-10455472356147194054_1560_000_1580_000_with_camera_labels, every8_5cams
+#  run_id                             approach      PSNR   Avg     pinhole  fisheye  R2 cc  AbsRel  R3 .ply  gap dB  đoạn xấu  phút   VRAM
+1  20261126-153553-pvg-c40a           pvg           29.79  0.0340  29.79    –        –      0.071   29.83†   5.46    0         138.0  4209
+2  20261126-180532-deformablegs-8355  deformablegs  26.94  0.0412  26.94    –        –      0.041   25.65†   11.06   0         95.8   13068
+thắng: 20261126-153553-pvg-c40a, quyết định bởi avg  (* = ngang run tốt nhất; † = .ply chưa phải nền tĩnh, R3 không phân xử)
+
+track A, ô A-0: waymo_segment-10455472356147194054_1560_000_1580_000_with_camera_labels, every8_5cams
+#  run_id                    approach  PSNR   Avg     pinhole  fisheye  R2 cc  AbsRel  R3 .ply  gap dB  đoạn xấu  phút  VRAM
+1  20261127-075005-pvg-76e9  pvg       29.02  0.0368  29.02    –        –      1.141   28.85†   6.55    0         19.5  2382
+thắng: 20261127-075005-pvg-76e9, quyết định bởi avg  (* = ngang run tốt nhất; † = .ply chưa phải nền tĩnh, R3 không phân xử)
+
+track A, ô A-LB: kitti360_2013_05_28_drive_0003_sync, every8_stereo_fisheye2
+#   run_id                       approach  PSNR   Avg     pinhole  fisheye  R2 cc  AbsRel  R3 .ply  gap dB  đoạn xấu  phút  VRAM
+1   20261127-045255-omnire-7a64  omnire    22.61  0.0744  25.37    21.23    24.59  0.058   18.95    4.21    0         27.3  3315
+2*  20261126-185145-omnire-f4be  omnire    23.17  0.0748  25.04    22.24    24.65  0.061   18.90    4.24    0         30.8  3017
+thắng: 20261127-045255-omnire-7a64, quyết định bởi train_time  (* = ngang run tốt nhất; † = .ply chưa phải nền tĩnh, R3 không phân xử)
+
+track A, ô A-L: kitti360_2013_05_28_drive_0003_sync, every8_stereo_fisheye2
+#  run_id                    approach  PSNR   Avg     pinhole  fisheye  R2 cc  AbsRel  R3 .ply  gap dB  đoạn xấu  phút  VRAM
+1  20261127-033252-pvg-fa62  pvg       19.24  0.1254  20.92    18.39    22.83  0.497   11.89†   9.53    0         70.8  6912
+thắng: 20261127-033252-pvg-fa62, quyết định bởi avg  (* = ngang run tốt nhất; † = .ply chưa phải nền tĩnh, R3 không phân xử)
+
+track A, ô A-LB: kitti360_0003_long, every8_stereo_a3
+#  run_id                       approach  PSNR   Avg     pinhole  fisheye  R2 cc  AbsRel  R3 .ply  gap dB  đoạn xấu  phút  VRAM
+1  20261127-191729-omnire-67b7  omnire    27.45  0.0444  27.45    –        25.70  0.059   21.01    6.46    0         49.2  2523
+thắng: 20261127-191729-omnire-67b7, quyết định bởi avg  (* = ngang run tốt nhất; † = .ply chưa phải nền tĩnh, R3 không phân xử)
+
+track A, ô A-LB: waymo_017_campose, every4_3cams
+#   run_id                         approach  PSNR   Avg     pinhole  fisheye  R2 cc  AbsRel  R3 .ply  gap dB  đoạn xấu  phút   VRAM
+1   20261130-031636-beziergs-283b  beziergs  27.26  0.0474  27.26    –        –      0.030   –        –       –         176.5  5539
+2*  20261130-031636-beziergs-5f5d  beziergs  27.12  0.0482  27.12    –        –      0.030   –        –       –         183.7  5433
+thắng: 20261130-031636-beziergs-283b, quyết định bởi train_time  (* = ngang run tốt nhất; † = .ply chưa phải nền tĩnh, R3 không phân xử)
+
+track B: waymo_segment-11839652018869852123_2565_000_2585_000_with_camera_labels, every8_5cams
+#  run_id                     approach  PSNR   Avg     pinhole  fisheye  R2 cc  AbsRel  R3 .ply  gap dB  đoạn xấu  phút  VRAM
+1  20261202-033251-mcgs-0ad6  mcgs      19.72  0.1466  19.72    –        –      –       n/a      n/a     0         19.4  405
+2  20261127-150833-mcgs-9b77  mcgs      13.23  0.2791  13.23    –        –      –       n/a      n/a     0         6.8   402
+thắng: 20261202-033251-mcgs-0ad6, quyết định bởi avg  (* = ngang run tốt nhất; † = .ply chưa phải nền tĩnh, R3 không phân xử)
+cảnh báo: các run chạy trên GPU khác nhau (NVIDIA GeForce RTX 4090; Tesla T4): thời gian, VRAM và FPS không so được
+
+track B: kitti360_0003_long, every8_stereo_long
+#  run_id                       approach  PSNR   Avg     pinhole  fisheye  R2 cc  AbsRel  R3 .ply  gap dB  đoạn xấu  phút  VRAM
+1  20261127-225543-omnire-938c  omnire    20.74  0.1276  20.74    –        20.81  0.160   16.04    4.86    2         24.7  2714
+thắng: 20261127-225543-omnire-938c, quyết định bởi avg  (* = ngang run tốt nhất; † = .ply chưa phải nền tĩnh, R3 không phân xử)
+
+track B: kitti360_0003_long, every8_stereo_t320
+#  run_id                       approach  PSNR   Avg     pinhole  fisheye  R2 cc  AbsRel  R3 .ply  gap dB  đoạn xấu  phút  VRAM
+1  20261127-181810-omnire-85bd  omnire    25.03  0.0652  25.03    –        23.97  0.049   18.97    6.34    1         54.4  2597
+thắng: 20261127-181810-omnire-85bd, quyết định bởi avg  (* = ngang run tốt nhất; † = .ply chưa phải nền tĩnh, R3 không phân xử)
+
+track B: kitti360_0003_long, every8_pinhole2
+#  run_id                     approach  PSNR   Avg     pinhole  fisheye  R2 cc  AbsRel  R3 .ply  gap dB  đoạn xấu  phút  VRAM
+1  20261127-072153-mcgs-3902  mcgs      10.25  0.3613  10.25    –        –      –       n/a      n/a     1         25.6  176
+thắng: 20261127-072153-mcgs-3902, quyết định bởi avg  (* = ngang run tốt nhất; † = .ply chưa phải nền tĩnh, R3 không phân xử)
+
+study kitti360-long-omnire-distance (scalability, theo distance_m)
+distance_m (m)  run_id                       approach  PSNR   SSIM   LPIPS  phút  VRAM  Gaussian .ply  .ply MB  m
+431.562*        20261127-181810-omnire-85bd  omnire    25.03  0.804  0.199  54.4  2597  –              –        432
+1276.25*        20261127-225543-omnire-938c  omnire    20.74  0.651  0.417  24.7  2714  –              –        1276
+* = giá trị đọc từ run
+cảnh báo: các điểm khác nhau ở cấu hình (smpl: none / prep.smpl): chênh lệch có thể do cấu hình, không chỉ do distance_m
+
+track B, chia chunk: #16 thử: 2 chunk trên 320 khung (so với #15 một khối) (kitti360_0003_long, 2 chunk, omnire)
+gộp: PSNR 25.74, SSIM 0.829, LPIPS 0.127, Avg 0.0520, R2 cc 24.77, quãng đường 432 m, train 99.5 phút (1382 s/100 m), .ply – MB/100 m
+chunk                  run_id                       khung    PSNR   phút  VRAM
+every8_stereo_t320_c1  20261127-201027-omnire-2f64  0–175    28.00  38.8  2454
+every8_stereo_t320_c2  20261127-205220-omnire-f7f0  144–319  23.73  60.6  2474
+nối  đoạn chồng  m    PSNR quanh       kém trung vị  chồng: trước / sau
+1|2  144–175     179  25.98 (6 khung)  -0.48         27.36 / 28.67 (3)
+đoạn xấu: 1

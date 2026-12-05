@@ -1,3 +1,11 @@
 [submodule "third_party/Humans4D"]
 	path = third_party/Humans4D
 	url = https://github.com/shubham-goel/4D-Humans.git
+[submodule "third_party/ncore"]
+	path = third_party/ncore
+	url = https://github.com/NVIDIA/ncore.git
+[submodule "third_party/gsplat-geer"]
+	path = third_party/gsplat-geer
+	url = https://github.com/awun0105/3dgeer.git
+	branch = drive2sim
+	shallow = true

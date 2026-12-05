@@ -1,0 +1,135 @@
+\chapter{Research Methodology \& Evaluation Protocol (Phương pháp và quy trình đánh giá)}
+
+Chương này cập nhật quy trình thực tế đến ngày 30/11/2026. Nhóm dùng cùng danh sách
+ảnh và cùng phiên bản cách chấm khi so các phương pháp; số lịch sử khác điều kiện
+được ghi riêng, không ghép thành một bảng xếp hạng.
+
+\section{Dataset}
+
+Dataset được chọn phải có camera đúng track, LiDAR, calibration, pose và thời gian ghi đủ tin cậy.
+
+\begin{table}[H]
+  \centering
+  \caption{Dataset theo track}
+  \begin{tabularx}{\linewidth}{l X X}
+    \toprule
+    \textbf{Track} & \textbf{Dataset} & \textbf{Sequence} \\
+    \midrule
+    A: Dựng từng cảnh & Waymo, KITTI-360, nuScenes & Các đoạn có cấu hình và split ghi trong run \\
+    B: Quãng đường dài & KITTI-360 & Chuỗi 0003, 864 khung, khoảng 1,29 km \\
+    C: Dựng tức thì & KITTI-360 & Các clip Instant NuRec đã ghi trong báo cáo tuần \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+Mỗi nhóm so sánh trực tiếp cần cùng cảnh và split. Camera thường, mắt cá và đầu vào
+có hay không có LiDAR, hộp bao là các điều kiện báo riêng, không phải tên track A/B.
+
+\section{Camera calibration}
+
+Mọi module đọc thông số camera từ một format chung, gồm loại camera, intrinsics, distortion và vị trí so với xe.
+Mỗi sequence phải qua một phép kiểm tra trước khi dùng: chiếu LiDAR lên ảnh và xác nhận hai nguồn khớp nhau.
+Tool hỗ trợ mô hình OpenCV pinhole, OpenCV fisheye và F-theta qua adapter. Với KITTI-360,
+miền dùng của mỗi camera mắt cá được giới hạn theo calibration, vùng đen và renderer;
+giới hạn 88 độ tính từ trục nhìn của từng camera, không chia ảnh thành hai phần.
+
+\section{Pose conventions}
+
+Các quy ước dưới đây áp dụng cho dữ liệu trao đổi giữa các module. Method có quy ước riêng thì adapter phải tự chuyển đổi.
+
+\begin{table}[H]
+  \centering
+  \caption{Quy ước dữ liệu}
+  \begin{tabularx}{\linewidth}{l X}
+    \toprule
+    \textbf{Nội dung} & \textbf{Quy ước} \\
+    \midrule
+    Đơn vị khoảng cách & Mét \\
+    Mốc thời gian & Micro giây trong cảnh; nguồn thời gian được giữ kèm dữ liệu \\
+    Hệ tọa độ thế giới & Cố định theo cảnh; adapter đổi sang hệ của renderer \\
+    Hệ tọa độ camera & OpenCV: x phải, y xuống, z trước \\
+    Biểu diễn pose & Ma trận biến đổi 4$\times$4; quỹ đạo trao đổi dùng translation và quaternion wxyz \\
+    Nguồn pose & Pose dataset đã kiểm tra; pose ước lượng phải được đánh giá riêng \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\section{Experiment conditions}
+
+Để so sánh công bằng, các điều kiện sau phải giống nhau giữa các approach trong cùng track:
+\begin{itemize}
+  \item Cùng sequence và cùng danh sách ảnh train, ảnh giữ lại để test.
+  \item Cùng độ phân giải đánh giá.
+  \item Cùng điều kiện giám sát, hoặc ghi rõ khác biệt LiDAR và hộp bao.
+  \item Mọi thay đổi cấu hình so với mặc định của repository đều được ghi lại.
+\end{itemize}
+
+\subsection{Vertical slice}
+
+Cần có sớm một luồng chạy tối thiểu xuyên qua nhiều thành phần.
+Ví dụ: dữ liệu KITTI-360 $\to$ calibration/poses $\to$ một reconstruction method $\to$ render held-out view $\to$ tính PSNR và ghi runtime.
+
+Song song, có thể chạy CARLA với bản đồ có sẵn để kiểm tra simulation interface độc lập. Hai phần này chưa cần nối ngay.
+
+\section{Metrics}
+
+\begin{table}[H]
+  \centering
+  \caption{Các chỉ số đánh giá}
+  \begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}p{3.2cm} l X}
+    \toprule
+    \textbf{Nhóm} & \textbf{Chỉ số} & \textbf{Ý nghĩa} \\
+    \midrule
+    Chất lượng ảnh & PSNR & Sai khác theo từng pixel, càng cao càng tốt \\
+     & SSIM & Giống nhau về cấu trúc ảnh, càng cao càng tốt \\
+     & LPIPS & Khác biệt theo cảm nhận thị giác, càng thấp càng tốt \\
+    \addlinespace
+    Hình học & TBD & Sai lệch so với LiDAR \\
+    \addlinespace
+    Chi phí & Runtime, VRAM & Thời gian chạy và bộ nhớ GPU lớn nhất \\
+     & Thao tác thủ công & Số việc phải làm tay cho mỗi scene \\
+    \addlinespace
+    Determinism & $\Delta p(t)$ & Lệch vị trí xe giữa 2 lần chạy tại cùng thời điểm \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+Với hai lần chạy cùng kịch bản, độ lệch vị trí được tính như sau:
+\begin{equation}
+  \Delta p(t) = \lVert p_{\text{lần 1}}(t) - p_{\text{lần 2}}(t) \rVert
+\end{equation}
+
+\section{Hardware measurement}
+
+Mỗi kết quả ghi kèm GPU, RAM, phiên bản driver và thời điểm chạy.
+Các số đo so sánh với nhau nên được chạy trên cùng loại máy.
+Nếu buộc phải dùng máy khác, cần ghi rõ để không so sánh trực tiếp thời gian chạy.
+Các thực nghiệm đã dùng RTX 4090 và T4; kiểm renderer local dùng Quadro T2000 4 GB.
+Chỉ so trực tiếp thời gian và bộ nhớ giữa các lần chạy cùng loại GPU. Dung lượng được
+ghi rõ MB thập phân hoặc MiB/GiB nhị phân, không đổi tên đơn vị khi chưa quy đổi.
+
+\section{Quy tắc ghi kết quả}
+
+\begin{itemize}
+  \item Mỗi kết quả gắn với run ID, cấu hình và code version. Tool đặt run ID theo thời điểm,
+        phương pháp và mã phân biệt; kết quả nằm trong thư mục cảnh, phương pháp, lần chạy.
+  \item Thực nghiệm chưa chạy ghi \texttt{Not Evaluated}, không điền số liệu mẫu vào bảng chính.
+  \item Chức năng approach không có ghi \texttt{Not Supported}.
+\end{itemize}
+
+\section{Phiên bản protocol}
+
+Protocol có thể cập nhật khi Phase 2 phát hiện vấn đề, nhưng mọi thay đổi phải được ghi lại.
+
+\begin{table}[H]
+  \centering
+  \caption{Lịch sử thay đổi protocol}
+  \begin{tabularx}{\linewidth}{l l X}
+    \toprule
+    \textbf{Phiên bản} & \textbf{Ngày} & \textbf{Thay đổi} \\
+    \midrule
+    0.5 & 25/11/2026 & Thêm cách chấm camera giữ lại và nền tĩnh khi xuất PLY. \\
+    0.6 & Hiện hành & Chuẩn hóa vùng ngoài mask trong scorer chung; giữ kết quả lịch sử riêng. \\
+    \bottomrule
+  \end{tabularx}
+\end{table}

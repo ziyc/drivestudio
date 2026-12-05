@@ -1,0 +1,82 @@
+{
+  "number": "#3 cũ",
+  "cell": "A-L",
+  "scene": "Waymo W1 cũ (segment 23, khung 0–149, có ~27 người đi bộ)",
+  "method": "DeformableGS",
+  "wave": 1,
+  "gpu_note": "vast.ai RTX 4090, đợt 1 (hai run song song, thời gian có thể lẫn thời gian bị dừng)",
+  "run_id": "20261126-180532-deformablegs-8355",
+  "scene_id": "waymo_segment-10455472356147194054_1560_000_1580_000_with_camera_labels",
+  "split_id": "every8_5cams",
+  "approach": "deformablegs",
+  "options": {
+    "renderer": "3dgs",
+    "campose": true,
+    "fastgs": false,
+    "fastergs": false
+  },
+  "lidar": true,
+  "overall": {
+    "psnr": 26.936375257703993,
+    "ssim": 0.9159716275003221,
+    "lpips": 0.11913684676918719,
+    "human_psnr": 20.144589760086753,
+    "vehicle_psnr": 21.71990812741793,
+    "dynamic_psnr": 19.92743034362793,
+    "occupied_psnr": 26.596543312072754
+  },
+  "per_camera": {
+    "FRONT": {
+      "psnr": 25.272073215908474,
+      "ssim": 0.9124318030145433,
+      "lpips": 0.11297558455003633
+    },
+    "FRONT_LEFT": {
+      "psnr": 25.966275850931805,
+      "ssim": 0.9025781982474856,
+      "lpips": 0.1089715835534864
+    },
+    "FRONT_RIGHT": {
+      "psnr": 26.50563727484809,
+      "ssim": 0.9083457556035783,
+      "lpips": 0.11511862381464905
+    },
+    "SIDE_LEFT": {
+      "psnr": 30.333140903049046,
+      "ssim": 0.9419426090187497,
+      "lpips": 0.07860043168895775
+    },
+    "SIDE_RIGHT": {
+      "psnr": 26.60474904378255,
+      "ssim": 0.9145597716172537,
+      "lpips": 0.1800180102388064
+    }
+  },
+  "shifted_R2": null,
+  "depth_R4": {
+    "abs_rel": 0.04135812517283744,
+    "rmse": 1.591832207344128,
+    "delta_1_25": 0.9669067541284387
+  },
+  "coverage": null,
+  "ply_R3": {
+    "ply_psnr": 25.647423405117458,
+    "native_psnr": 36.703422164916994,
+    "export_gap_db": 11.055998759799536,
+    "ply_gaussians": 866752,
+    "ply_size_mb": 205.0
+  },
+  "ate_rmse_m": null,
+  "num_gaussians": 866885,
+  "train_time_s": 5749.268,
+  "peak_vram_mb": 13068,
+  "render_fps": 14.232072839274023,
+  "render_resolution": "960x443",
+  "gpu": null,
+  "protocol": "0.5",
+  "benchmark": null,
+  "render_files": [
+    "gt_render_error.jpg",
+    "compare_gt_vs_render.mp4"
+  ]
+}

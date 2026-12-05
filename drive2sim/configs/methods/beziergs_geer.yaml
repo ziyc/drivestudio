@@ -1,0 +1,13 @@
+# BezierGS vẽ bằng 3DGEER (gsplat-geer fork, render_mode: geer), chiếu chính xác cho camera góc rộng
+# và mắt cá. densify_grad_thresh / refine_interval theo streetgs_geer.yaml (0.01 / 300, từ
+# omnire_geer.yaml của Bosch): gradient của GEER lớn hơn nhiều so với 3DGS, giữ ngưỡng 3DGS thì nền
+# phình tới hàng triệu Gaussian và hết bộ nhớ T4 (ghi chú ở streetgs_geer.yaml). Ảnh chỉ vật động
+# và bản đồ vận tốc vẽ bằng cùng render_mode. Chưa chạy thật; ngưỡng chưa chỉnh riêng cho BezierGS.
+# Kế thừa beziergs.yaml bằng extends (CONTRACTS mục 10.5).
+extends: beziergs.yaml
+trainer:
+  render:
+    render_mode: geer # one of default | ut | geer (key added by the Bosch 3DGEER patch)
+  gaussian_ctrl_general_cfg:
+    refine_interval: 300          # refine gaussians every n steps
+    densify_grad_thresh: 0.01     # above this grad, gaussians are densified

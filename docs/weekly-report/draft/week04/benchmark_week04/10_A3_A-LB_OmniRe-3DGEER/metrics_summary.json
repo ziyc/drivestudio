@@ -1,0 +1,90 @@
+{
+  "number": "#10",
+  "cell": "A-LB",
+  "scene": "KITTI-360 0003 dài, khung gốc 560–779 (A3, có người)",
+  "method": "OmniRe 3DGEER + FastGS",
+  "wave": 3,
+  "gpu_note": "vast.ai RTX 4090, một run mỗi lúc",
+  "run_id": "20261127-191729-omnire-67b7",
+  "scene_id": "kitti360_0003_long",
+  "split_id": "every8_stereo_a3",
+  "approach": "omnire",
+  "options": {
+    "renderer": "3dgeer",
+    "extended_cam": false,
+    "campose": false,
+    "smpl": "prep.smpl",
+    "fastgs": true,
+    "fastergs": false
+  },
+  "lidar": true,
+  "overall": {
+    "psnr": 27.45228350604022,
+    "ssim": 0.8518631171297144,
+    "lpips": 0.12614630079931682,
+    "human_psnr": 24.59722137451172,
+    "vehicle_psnr": 22.633445226229153,
+    "dynamic_psnr": 22.895282046000162,
+    "occupied_psnr": 26.097153734277796
+  },
+  "per_camera": {
+    "image_00": {
+      "psnr": 27.45228350604022,
+      "ssim": 0.8518631171297144,
+      "lpips": 0.12614630079931682
+    },
+    "image_01": {
+      "psnr": 25.20893344172725,
+      "ssim": 0.8218618741741887,
+      "lpips": 0.13087823793843942
+    }
+  },
+  "shifted_R2": {
+    "cameras": [
+      "image_01"
+    ],
+    "num_images": 27,
+    "psnr": 25.20893344172725,
+    "ssim": 0.8218618741741887,
+    "lpips": 0.13087823793843942,
+    "psnr_cc": 25.704994978728116,
+    "lpips_cc": 0.1310769443710645
+  },
+  "depth_R4": {
+    "abs_rel": 0.05886180990942164,
+    "rmse": 4.0374151302258,
+    "delta_1_25": 0.9538612643591504
+  },
+  "coverage": null,
+  "ply_R3": {
+    "ply_psnr": 21.00696584913466,
+    "native_psnr": 27.46627362569173,
+    "export_gap_db": 6.459307776557072,
+    "ply_gaussians": 228950,
+    "ply_size_mb": 54.15
+  },
+  "ate_rmse_m": null,
+  "num_gaussians": 241369,
+  "train_time_s": 2954.212,
+  "peak_vram_mb": 2523,
+  "render_fps": 33.60307895812288,
+  "render_resolution": "704x188",
+  "gpu": "NVIDIA GeForce RTX 4090",
+  "protocol": "0.6",
+  "benchmark": {
+    "rank": 1,
+    "tied_with_best": true,
+    "avg_error": 0.04436,
+    "distance_m": 332.0482672763582,
+    "bad_segments": {
+      "pinhole": []
+    },
+    "group_winner": true,
+    "decided_by": "avg",
+    "export_static": true
+  },
+  "render_files": [
+    "gt_render_error.jpg",
+    "compare_gt_vs_render.mp4"
+  ]
+}

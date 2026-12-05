@@ -1,0 +1,37 @@
+\chapter{Final Pipeline Design (Thiết kế pipeline cuối)}
+
+Pipeline tổng hợp không còn là pipeline gốc của một paper, nên cần thiết kế và kiểm chứng riêng.
+Hybrid pipeline là phần mở rộng. Nếu không tốt hơn baseline, nhóm chọn một approach gốc làm reference pipeline.
+
+\section{Lựa chọn pipeline}
+
+Với dữ liệu có calibration, pose, LiDAR và hộp bao, nhóm chọn OmniRe làm phương án tham
+chiếu. Camera thường dùng 3DGS + FastGS; mắt cá dùng 3DGUT với vùng ảnh hợp lệ riêng.
+Nếu không có hộp bao, PVG là lựa chọn thử nghiệm, nhưng chưa tương đương OmniRe về
+khả năng chỉnh sửa từng vật thể. Chưa có bằng chứng để chốt một pipeline lai tốt hơn baseline.
+
+\section{Sơ đồ pipeline}
+
+Luồng hiện có gồm sáu bước, dùng chung cho CLI và Studio:
+\begin{enumerate}
+  \item Nạp dataset vào cảnh chuẩn, giữ ảnh, camera, pose, thời gian và LiDAR.
+  \item Chọn đoạn khung, camera và danh sách ảnh train, test.
+  \item Chuẩn bị vùng che và dữ liệu khởi tạo mà phương pháp yêu cầu.
+  \item Huấn luyện hoặc dựng cảnh, lưu cấu hình, log và checkpoint.
+  \item Đánh giá ảnh giữ lại, xuất mô hình và gói xem trước.
+  \item Xem cảnh hoặc xuất video theo quỹ đạo camera mới.
+\end{enumerate}
+
+Các bước chuẩn bị dùng chung có cache; mỗi lần chạy giữ kết quả riêng. Vùng che thân xe
+cũng được giữ theo lần chạy để việc sửa cảnh về sau không đổi dữ liệu giám sát của run cũ.
+
+\section{Kiểm chứng}
+
+OmniRe và Street GS đã dựng được ảnh camera mới từ mô hình có sẵn. Video OmniRe dịch
+camera sang phải 2 m có đủ 191 khung ở 10 FPS; trình xem chọn và phát được quỹ đạo đã
+lưu trên cảnh thật. Đây là kiểm tra chức năng, chưa chứng minh ảnh ở mọi quỹ đạo đều tốt.
+
+Luồng NuRec đã nối được CARLA ở mức bản thử. Cập nhật từ nhánh chung ngày 30/11:
+đã có đường nối renderer L2 của OmniRe và Street GS vào CARLA, nhưng chưa nghiệm thu
+luồng tích hợp này bằng mô phỏng thật. Kết quả NuRec trước đó không được dùng thay
+cho bằng chứng chạy CARLA của các phương pháp L2.

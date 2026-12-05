@@ -1,0 +1,135 @@
+# Approach Instant NuRec: dựng cảnh bằng mô hình feed-forward của NVIDIA (không train theo cảnh),
+# chạy trong môi trường riêng (drive2sim/external/nurec, cài bằng envs/install_nurec.sh). Định dạng
+# file: CONTRACTS mục 4.1.
+#
+# Đường dữ liệu: prep.ncore chuyển đoạn khung của split sang clip NCore V4 (hiện chỉ cảnh KITTI-360,
+# converter của Fisheye Fusion Lab), train.nurec chạy run_inference.py, eval.ncore chấm PLY trên
+# khung test bằng gsplat, export.nurec_ply đổi PLY sang hệ world của cảnh, render.nurec_video vẽ
+# video đi dọc cả đoạn (mọi khung, các camera của split).
+schema_version: d2s-approach/0.3
+approach_id: nurec
+name: "Instant NuRec"
+version: 0.1.0
+codebase: external:nurec
+level: L1
+dynamics: option
+kind: feed_forward
+requires:
+  camera_models: [opencv_pinhole, opencv_fisheye, ftheta]
+  cuboids: none
+  split_strategies: [every_nth_frame]
+
+groups:
+  core:
+    label: "Mô hình"
+    help: "Model Instant NuRec đã phát hành dùng để dựng cảnh, và cách đưa camera mắt cá vào model."
+  detail:
+    label: "Chi tiết"
+    help: "Số Gaussian và có dựng vật chuyển động không."
+
+options:
+  model:
+    # pq-front: NuRec cố định nó vào camera camera_front_wide_120fov, clip KITTI-360 không có
+    choices: [pa-multiview, pa-front]
+    default: pa-multiview
+    group: core
+    label: "Model"
+    help: "Model phát hành của NVIDIA (checkpoint tải ở bước cài)."
+    labels: ["PA multiview", "PA front"]
+    descriptions:
+      - "Ba camera ngữ cảnh: trước (image_00) và hai camera mắt cá (image_02, image_03) đã resample về F-theta 120°."
+      - "Một camera trước (image_00)."
+  fisheye_model:
+    choices: [rectify120, ftheta]
+    default: rectify120
+    group: core
+    label: "Camera mắt cá"
+    help: "Cách đưa camera mắt cá của KITTI-360 vào clip NCore."
+    labels: ["Resample 120°", "F-theta đầy đủ"]
+    descriptions:
+      - "Resample về camera F-theta 120° của NVIDIA, cùng pose: loại camera model multiview đã học."
+      - "Giữ cả vòng mắt cá dưới dạng F-theta (model chưa học loại này)."
+  n_gaussians:
+    choices: [200000, 500000, 1000000, 2000000, 0]
+    default: 500000
+    group: detail
+    label: "Số Gaussian"
+    help: >-
+      Số Gaussian sau khi ghép, cho mỗi lượt 8 đoạn (khoảng 108 giây) của clip; clip dài dựng nhiều
+      lượt nên tổng nhiều hơn. Nhập số khác ở ô Tuỳ chỉnh (100 nghìn tới 8 triệu). Nhiều Gaussian
+      thì PLY lớn và VRAM lúc ghép cao hơn. "Không giới hạn" bỏ bước gộp Gaussian khi ghép, giữ
+      mọi Gaussian model dự đoán: chi tiết nhất nhưng PLY lớn hơn nhiều, render và tối ưu tiếp
+      chậm hơn.
+    labels: ["200 nghìn", "500 nghìn", "1 triệu", "2 triệu", "Không giới hạn"]
+    custom: {min: 100000, max: 8000000, integer: true}
+  refine_iters:
+    choices: [0, 10000, 30000]
+    default: 30000
+    group: detail
+    label: "Tối ưu tiếp"
+    help: >-
+      Sau khi NuRec dựng (một lượt, ảnh nhoè), tối ưu tiếp Gaussian trên các khung train của clip
+      bằng gsplat (camera mắt cá bằng 3DGUT), giữ nguyên số Gaussian. Nhiều bước thì nét hơn
+      nhưng lâu hơn (30 nghìn bước cỡ 7 phút trên 1 GPU với clip 780 khung, 4 camera).
+    labels: ["Tắt", "10 nghìn bước", "30 nghìn bước"]
+    custom: {min: 1000, max: 200000, integer: true}
+  refine_gpus:
+    choices: [1, 0]
+    default: 1
+    group: detail
+    label: "GPU tối ưu tiếp"
+    help: >-
+      "Mọi GPU trống": chia clip theo quãng đường đi cho các GPU còn trống, mỗi GPU tối ưu một
+      đoạn (cộng Gaussian trong 50 m quanh camera của đoạn làm ngữ cảnh), rồi ghép lại. Dùng cho
+      PLY quá lớn cho một GPU (Không giới hạn số Gaussian với clip dài): không phải tỉa, và xong
+      nhanh gần bằng số GPU lần. Một GPU thì PLY quá lớn bị tỉa bớt Gaussian gần trong suốt.
+    labels: ["1 GPU", "Mọi GPU trống"]
+  fixer:
+    choices: [false, true]
+    default: false
+    group: detail
+    label: "Fixer (thử nghiệm)"
+    help: >-
+      Sau khi tối ưu tiếp: render góc lệch làn ±1,5 m cứ 25 khung một lần, cho Fixer của NVIDIA
+      (diffusion một bước) vá các ảnh đó, rồi tối ưu thêm 10 nghìn bước trên ảnh train cộng ảnh
+      vá. Cần cài riêng (envs/install_fixer.sh, ~5,5 GB) và chỉ chạy trên 1 GPU. Fixer có thể vẽ
+      sai nội dung (xoá xe, vẽ lại mặt đường), nên so cả hai cách trước khi dùng.
+    labels: ["Tắt", "Bật"]
+  include_dynamic:
+    choices: [false, true]
+    default: false
+    group: detail
+    label: "Vật chuyển động"
+    help: "Dựng cả xe, người chuyển động."
+    labels: ["Tắt", "Bật"]
+
+presets:
+  front: {model: pa-front}
+  dynamic: {include_dynamic: true}
+  dense: {n_gaussians: 1000000}
+
+preset_help:
+  front: "Model PA front, một camera trước."
+  dynamic: "PA multiview, dựng cả vật chuyển động."
+  dense: "PA multiview, 1 triệu Gaussian mỗi đoạn."
+
+stages:
+  - stage: prep.ncore
+    params:
+      fisheye_model: "${options.fisheye_model}"
+  # Mask bầu trời và vật động của cảnh (dùng chung cache với StreetGS), để eval.ncore chấm
+  # PSNR theo vùng như eval.standard.
+  - {stage: prep.masks_segformer, params: {dynamic: true}}
+  - stage: train.nurec
+    params:
+      model: "${options.model}"
+      n_gaussians: "${options.n_gaussians}"
+      include_dynamic: "${options.include_dynamic}"
+  - stage: train.nurec_refine
+    params:
+      iters: "${options.refine_iters}"
+      gpus: "${options.refine_gpus}"
+      fixer: "${options.fixer}"
+  - {stage: eval.ncore}
+  - {stage: export.nurec_ply}
+  - {stage: render.nurec_video}

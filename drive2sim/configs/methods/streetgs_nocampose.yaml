@@ -1,0 +1,6 @@
+# Street Gaussians without camera-pose refinement: streetgs.yaml with the CamPose node removed.
+# Test frames then use the same (dataset) poses as training frames, so train and test PSNR are comparable.
+# Kế thừa streetgs.yaml bằng extends (CONTRACTS mục 10.5); null là xoá khoá.
+extends: streetgs.yaml
+model:
+  CamPose: null

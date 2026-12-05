@@ -1,0 +1,5 @@
+# OmniRe without camera-pose refinement: omnire.yaml with the CamPose node removed.
+# Kế thừa omnire.yaml bằng extends (CONTRACTS mục 10.5); null là xoá khoá.
+extends: omnire.yaml
+model:
+  CamPose: null
