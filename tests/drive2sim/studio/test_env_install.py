@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from drive2sim import paths
 from drive2sim.engine import env_install
 from drive2sim.engine.registry import StageRegistry
 from drive2sim.engine.workdir import Workdir
@@ -101,6 +102,9 @@ def test_routes(tmp_path: Path) -> None:
 def test_smpl_upload(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     import hashlib
 
+    # Giữ nguyên logic tìm model nhưng cách ly các vị trí ngoài workdir của test.
+    monkeypatch.setattr(paths, "PACKAGE_DIR", tmp_path / "repo" / "drive2sim")
+    monkeypatch.setattr(paths, "KAGGLE_INPUT", tmp_path / "kaggle_input")
     data = b"approved model fixture"
     monkeypatch.delenv("D2S_SMPL_MODEL", raising=False)
     monkeypatch.delenv("D2S_SMPL_SHA256", raising=False)
