@@ -332,9 +332,12 @@ def _export_boxes(models: dict, config: dict, out: str) -> Optional[str]:
         needed = ("instances_trans", "instances_quats", "instances_fv", "instances_size")
         if node not in BOX_NODES or not all(key in state for key in needed):
             continue
-        quats = torch.nn.functional.normalize(state["instances_quats"].float(), dim=-1)
-        trans = state["instances_trans"].float()
         present = state["instances_fv"].bool()
+        # SMPLNodes lưu quat gốc dạng (khung, người, 1, 4) (recon/models/nodes/smpl.py), node xe
+        # dạng (khung, vật, 4): đưa cả hai về (khung, vật, 4).
+        quats = state["instances_quats"].float().reshape(*present.shape, 4)
+        quats = torch.nn.functional.normalize(quats, dim=-1)
+        trans = state["instances_trans"].float()
         sizes = state["instances_size"].float()
         matrices = torch.eye(4).repeat(*present.shape, 1, 1)
         matrices[..., :3, :3] = quat_to_mat(quats)
