@@ -25,7 +25,7 @@ from typing import ClassVar, Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field
 
 from drive2sim.autolabel.backends import BackendContext, get_backend
-from drive2sim.autolabel.postprocess import write_autolabel_artifact
+from drive2sim.autolabel.postprocess import PINHOLE_MODELS, write_autolabel_artifact
 from drive2sim.core.schema import Manifest, Split
 from drive2sim.engine.registry import register_stage
 from drive2sim.engine.stage import Stage, StageCancelledError, StageContext
@@ -65,6 +65,19 @@ class PrepAutolabelParams(BaseModel):
     noise_yaw_rad: float = Field(default=0.03, ge=0.0)
     noise_size_m: float = Field(default=0.05, ge=0.0)
     drop_rate: float = Field(default=0.1, ge=0.0, le=1.0)
+
+
+def _eval_cameras(backend: object, manifest: Manifest, values: dict) -> Optional[list[str]]:
+    """Camera mà backend chỉ camera dùng (để chấm GT trong vùng nhìn); ``None`` với backend LiDAR.
+
+    Khớp cách ``camera_worker`` chọn camera: ``camera_id`` nếu có, không thì mọi camera pinhole.
+    """
+    caps = backend.capabilities  # type: ignore[attr-defined]
+    if caps.requires_lidar or not caps.requires_cameras:
+        return None
+    if values.get("camera_id"):
+        return [str(values["camera_id"])]
+    return [cam.camera_id for cam in manifest.cameras if cam.model in PINHOLE_MODELS]
 
 
 @register_stage("prep.autolabel")
@@ -142,6 +155,7 @@ class PrepAutolabelStage(Stage):
             ctx.output_dir,
             backend.name,
             backend.version,
+            eval_cameras=_eval_cameras(backend, ctx.scene.manifest, values),
         )
         metrics = report.get("metrics") or {}
         if isinstance(metrics, dict) and metrics.get("mAP") is not None:

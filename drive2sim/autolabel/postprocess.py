@@ -17,7 +17,7 @@ File này chứa ``PROVENANCE_FILE``, ``REPORT_FILE``, ``filter_detections``, ``
 """
 
 import json
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Optional
@@ -100,6 +100,59 @@ def ego_positions(reader: CanonicalSensorReader, num_frames: int) -> list[tuple[
     return out
 
 
+PINHOLE_MODELS = frozenset({"opencv_pinhole", "ideal_pinhole"})
+
+
+def camera_visibility(
+    reader: CanonicalSensorReader, camera_ids: Sequence[str]
+) -> Callable[[evaluate.EvalBox], bool]:
+    """Hàm cho biết tâm một box GT có rơi vào ảnh của ít nhất một camera trong ``camera_ids``.
+
+    Dùng khi chấm backend chỉ camera: GT nằm ngoài mọi ảnh mà backend thấy (phía sau xe với một
+    camera trước) không thể phát hiện được nên không tính là bỏ sót. Chiếu pinhole không méo
+    (camera FCOS3D dùng); camera mô hình khác bị bỏ qua.
+    """
+    cache: dict[tuple[int, str], Optional[tuple[list[list[float]], list[float], tuple[int, int]]]]
+    cache = {}
+
+    def camera(frame: int, camera_id: str):  # noqa: ANN202
+        key = (frame, camera_id)
+        if key not in cache:
+            try:
+                cam = reader.read_camera(frame, camera_id)
+            except (OSError, ValueError, IndexError):
+                cache[key] = None
+                return None
+            intr = cam.intrinsics
+            if cam.model not in PINHOLE_MODELS or isinstance(intr, dict) or len(intr) < 4:
+                cache[key] = None
+                return None
+            m = cam.T_cam_world
+            rot_t = [[m[r][c] for r in range(3)] for c in range(3)]  # R^T: world → camera
+            trans = [-sum(rot_t[i][k] * m[k][3] for k in range(3)) for i in range(3)]
+            world_to_cam = [rot_t[i] + [trans[i]] for i in range(3)]
+            cache[key] = (world_to_cam, [float(v) for v in intr[:4]], cam.size_wh)
+        return cache[key]
+
+    def visible(box: evaluate.EvalBox) -> bool:
+        for camera_id in camera_ids:
+            data = camera(box.frame, camera_id)
+            if data is None:
+                continue
+            w2c, (fx, fy, cx, cy), (width, height) = data
+            x, y, z = (
+                sum(w2c[i][k] * box.center[k] for k in range(3)) + w2c[i][3] for i in range(3)
+            )
+            if z <= 0.1:
+                continue
+            u, v = fx * x / z + cx, fy * y / z + cy
+            if 0 <= u < width and 0 <= v < height:
+                return True
+        return False
+
+    return visible
+
+
 def write_autolabel_artifact(
     scene_root: Path,
     manifest: Manifest,
@@ -108,6 +161,7 @@ def write_autolabel_artifact(
     output_dir: Path,
     backend_name: str,
     backend_version: str,
+    eval_cameras: Optional[Sequence[str]] = None,
 ) -> dict[str, Any]:
     """Ghi toàn bộ artifact ``instances`` vào ``output_dir`` và trả nội dung ``report.json``.
 
@@ -120,6 +174,8 @@ def write_autolabel_artifact(
         output_dir: Thư mục stage.
         backend_name: Tên backend.
         backend_version: Phiên bản backend.
+        eval_cameras: Camera mà backend chỉ camera đã dùng; có thì chỉ chấm GT nằm trong ảnh
+            của các camera này (``camera_visibility``). ``None``: chấm mọi GT (backend LiDAR).
 
     Returns:
         Nội dung ``report.json``.
@@ -248,6 +304,8 @@ def write_autolabel_artifact(
         output_dir,
         ego_positions(reader, num_frames) if max_range else None,
         float(max_range) if max_range else None,
+        camera_visibility(reader, eval_cameras) if eval_cameras else None,
+        f"cameras:{','.join(eval_cameras)}" if eval_cameras else None,
     )
     report = {
         "backend": backend_name,

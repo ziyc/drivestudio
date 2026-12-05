@@ -272,3 +272,33 @@ def test_fcos3d_uses_sensor_intrinsics_and_rejects_distorted_images() -> None:
     assert camera_matrix(camera) == [[500, 0, 320], [0, 510, 240], [0, 0, 1]]
     with pytest.raises(ValueError, match="khử méo"):
         camera_matrix(replace(camera, intrinsics=[500, 510, 320, 240, 0.1]))
+
+
+def test_camera_only_evaluation_ignores_gt_outside_the_cameras() -> None:
+    """Backend chỉ camera trước không bị tính bỏ sót GT phía sau xe (FCOS3D nuScenes 0061)."""
+    from types import SimpleNamespace
+
+    from drive2sim.autolabel.evaluate import EvalBox, evaluate
+    from drive2sim.autolabel.postprocess import camera_visibility
+
+    # camera nhìn theo +z của world (T_cam_world = đơn vị), ảnh 100×100, fx = fy = 50
+    cam = SimpleNamespace(
+        model="opencv_pinhole",
+        intrinsics=[50.0, 50.0, 50.0, 50.0],
+        T_cam_world=[[1.0, 0, 0, 0], [0, 1.0, 0, 0], [0, 0, 1.0, 0], [0, 0, 0, 1.0]],
+        size_wh=(100, 100),
+    )
+    reader = SimpleNamespace(read_camera=lambda frame, camera_id: cam)
+    visible = camera_visibility(reader, ["CAM_FRONT"])
+
+    def box(z: float, track: str) -> EvalBox:
+        return EvalBox(0, "car", (0.0, 0.0, z), (4.0, 2.0, 1.5), 0.0, track)
+
+    front, behind = box(10.0, "a"), box(-10.0, "b")
+    assert visible(front) and not visible(behind)
+    pred = [EvalBox(0, "car", (0.0, 0.0, 10.0), (4.0, 2.0, 1.5), 0.0, "p", 0.9)]
+    every_gt = evaluate([front, behind], pred)
+    in_view = evaluate([front, behind], pred, visible=visible, visible_label="cameras:CAM_FRONT")
+    assert every_gt["num_gt"] == 2 and in_view["num_gt"] == 1
+    assert in_view["gt_filter"] == "cameras:CAM_FRONT"
+    assert in_view["map"]["car"] > every_gt["map"]["car"]

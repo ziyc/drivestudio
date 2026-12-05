@@ -10,7 +10,9 @@ Ba nhóm số liệu, theo lớp chuẩn; GT Cyclist của dataset lớp thô á
 - **Độ rung (jitter)**: trên mỗi track dự đoán, trung bình |Δ kích thước| (m), |Δ yaw| (rad) giữa
   hai khung liên tiếp và độ lớn sai phân bậc hai của tâm (m, gia tốc theo khung).
 
-Có thể lọc theo bán kính quanh xe (``max_range``) khi truyền vị trí xe từng khung.
+Có thể lọc theo bán kính quanh xe (``max_range``) khi truyền vị trí xe từng khung, và lọc GT theo
+vùng nhìn của các camera mà backend dùng (``visible``): backend chỉ camera chạy một camera trước
+không bị chấm trên GT phía sau xe (giống nuScenes chỉ chấm GT có thể thấy).
 
 File này chứa ``EvalBox``, ``load_instances_boxes``, ``average_precision``, ``evaluate``,
 ``evaluate_artifact``.
@@ -18,7 +20,7 @@ File này chứa ``EvalBox``, ``load_instances_boxes``, ``average_precision``, `
 
 import json
 import math
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
@@ -226,6 +228,8 @@ def evaluate(
     pred: Sequence[EvalBox],
     ego_xy: Optional[Sequence[tuple[float, float]]] = None,
     max_range: Optional[float] = None,
+    visible: Optional[Callable[[EvalBox], bool]] = None,
+    visible_label: Optional[str] = None,
 ) -> dict[str, object]:
     """Tính AP theo nhóm và ngưỡng, ID switch, độ rung.
 
@@ -234,6 +238,9 @@ def evaluate(
         pred: Box dự đoán (có ``track_id``, ``score``).
         ego_xy: Vị trí xe trên mặt đất theo khung, để lọc theo bán kính.
         max_range: Bán kính lọc (m); ``None`` thì không lọc.
+        visible: Chỉ giữ GT mà hàm này trả ``True`` (tâm box rơi vào ảnh của camera backend
+            dùng); ``None`` thì không lọc.
+        visible_label: Mô tả bộ lọc ``visible`` ghi vào kết quả (ví dụ ``"cameras:CAM_FRONT"``).
 
     Returns:
         Dict JSON: ``ap`` (nhóm → ngưỡng → AP), ``map`` (nhóm → mAP), ``mAP``, ``tracking``,
@@ -241,6 +248,8 @@ def evaluate(
     """
     gt = _filter_range(gt, ego_xy, max_range)
     pred = _filter_range(pred, ego_xy, max_range)
+    if visible is not None:
+        gt = [box for box in gt if visible(box)]
     groups = sorted({b.group for b in gt})
     ap: dict[str, dict[str, Optional[float]]] = {}
     group_map: dict[str, Optional[float]] = {}
@@ -258,6 +267,7 @@ def evaluate(
         "protocol": "center_distance_101point_envelope_v1",
         "thresholds_m": list(THRESHOLDS_M),
         "max_range_m": max_range,
+        "gt_filter": visible_label,
         "ap": ap,
         "map": group_map,
         "mAP": round(sum(maps) / len(maps), 4) if maps else None,
@@ -285,11 +295,18 @@ def evaluate_artifact(
     artifact_dir: Path,
     ego_xy: Optional[Sequence[tuple[float, float]]] = None,
     max_range: Optional[float] = None,
+    visible: Optional[Callable[[EvalBox], bool]] = None,
+    visible_label: Optional[str] = None,
 ) -> Optional[dict[str, object]]:
     """Chấm artifact so với ``instances/`` GT của cảnh; ``None`` nếu cảnh không có GT."""
     gt_dir = scene_root / "instances"
     if not (gt_dir / "instances_info.json").is_file():
         return None
     return evaluate(
-        load_instances_boxes(gt_dir), load_artifact_predictions(artifact_dir), ego_xy, max_range
+        load_instances_boxes(gt_dir),
+        load_artifact_predictions(artifact_dir),
+        ego_xy,
+        max_range,
+        visible,
+        visible_label,
     )
