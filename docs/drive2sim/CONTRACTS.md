@@ -391,6 +391,8 @@ Riêng `train.*`: chạy tiếp bằng `checkpoint_resume.pth` (model, optimizer
 |---|---|
 | `scene_subset` | Kết quả của `prep.select`: danh sách camera, đoạn khung, độ phân giải đã chọn |
 | `masks` | Thư mục có `sky_masks/<khung>_<camera>.png` và (khi `dynamic` bật) `fine_dynamic_masks/{all,human,vehicle}/<khung>_<camera>.png`, đúng tên DriveStudio. Do `prep.masks_segformer` ghi |
+| `instances` | Thư mục có `instances/{instances_info.json, frame_instances.json}` và `dynamic_masks/` (cả camera `ftheta`), lưu trong `cache/` để giữ song song với nhãn gốc trong `data/<scene_id>/`. Do `prep.autolabel` (G3) ghi |
+| `road` | Thư mục lớp đường `road/` (hình học mặt đường, tim làn, mép/vạch làn, `provenance.json`), lưu trong `cache/` tách khỏi pipeline train, dùng cho `map.xodr` (CARLA) và hiển thị BEV. Do `prep.road` (G4) ghi |
 | `smpl` | Thư mục có `humanpose/smpl.pkl` (định dạng của `drive2sim/recon/preprocess/smpl/run.py`) cùng file trung gian trong `humanpose/temp/`, `humanpose/postprocess/`. Do `prep.smpl` ghi |
 | `observations` | Gói quan sát `d2s-observations` v1 do `prep.observations` xuất từ `DrivingDataset` dựng đúng như `train.drivestudio` (cùng method config, config dataset, tham số dòng lệnh). `observations.json`: định dạng, split và `split_key`, `camera_indices`, `frames` (khung cảnh), `source_frames`, `timestamps_us`, `loader_test_frames`, mô tả camera (mô hình `pinhole`/`fisheye`, kích thước đã nạp, `fx, fy, cx, cy`, hệ số méo), `lidar_frames`, cờ `instances`, `smpl`, `data_config`. `images/<khung>_<camera>.png`: RGB 8 bit như loader giữ (hard link tới ảnh cảnh khi pixel trùng). `masks/train_<camera>.png`: pixel được giám sát (`egocar_masks` của loader); `masks/eval_<camera>.png`: pixel được chấm (`valid_masks`), không có thì chấm cả ảnh. `sky/`, `cameras.npz` (camera → world từng khung), `lidar/<khung>.npz` (điểm, gốc tia world, pose cảm biến), `instances.npz` (pose world, kích thước, khung thấy, loại node), `smpl.npz` (ma trận quay khớp). Gói không chứa mô hình SMPL: khi `smpl` bật, stage `train.xsim`, `eval.xsim` chuyển `SMPL_NEUTRAL.pkl` thành `<D2S_XSIM_DIR>/smpl/SMPL_NEUTRAL.pth` bằng `recon/tools/convert_smpl.py` và đặt `SMPL_PATH` cho worker. Pose ở hệ world của loader (pose xe ở khung đầu). |
 | `ncore_clip` | Clip NCore V4 của đoạn khung trong split (Instant NuRec đọc): file `<sequence_id>.json` và các store `.itar` do converter ghi, cùng `clip.json` (`clip`, `frame_ids` của clip, `scene_frame_ids`, `scene_frames`, `sensors` (`camera_id` → tên sensor NCore), `fisheye_model`, `lidar`). Do `prep.ncore` ghi |
@@ -1215,7 +1217,7 @@ Route đã có (`drive2sim/studio/api/routes/`):
 | `GET /api/runs/{run_id}/curve` | Đường cong train đọc từ `metrics.json` của stage `train.*` (mục 6.1): `{"stage_id", "series": {"psnr", "loss", "gaussians": [[bước, giá trị], ...]}}`; PSNR trên ảnh train, tổng các loss, tổng số Gaussian; tối đa 400 điểm mỗi đường | |
 | `POST /api/reveal` | Thân: `path` (tương đối với thư mục làm việc). Mở thư mục đó (với file: thư mục chứa file) trong trình quản lý file của máy chạy Studio; đường dẫn ra ngoài thư mục làm việc, không tồn tại, hoặc máy không có giao diện đồ hoạ thì `409` kèm lý do | |
 | `POST /api/pick-folder` | Thân: `start` (tuỳ chọn, thư mục mở sẵn). Mở hộp thoại chọn thư mục của hệ điều hành trên máy chạy Studio (Linux: `zenity` hoặc `kdialog`; macOS: `osascript`; Windows: PowerShell) và chờ người dùng chọn; trả `{"path"}` là đường dẫn tuyệt đối, hoặc `null` nếu người dùng đóng hộp thoại. Máy không có giao diện đồ hoạ hoặc thiếu công cụ thì `409` kèm lý do; giao diện tự chuyển sang `GET /api/sources/browse` để duyệt thư mục ngay trên web | |
-| `GET /api/sources/browse[?path=&show_hidden=false]` | Duyệt thư mục trên máy chạy Studio (chỉ đọc, tối đa 500 thư mục con), dùng làm dự phòng tự động cho `/api/pick-folder` khi server không có giao diện đồ hoạ; bỏ trống `path` thì mở thư mục làm việc. Trả `{"path", "parent", "dirs": [{"name", "path"}], "truncated", "shortcuts": [{"label", "path"}]}`; đường dẫn không có trả `404`, không có quyền đọc trả `403` | |
+| `GET /api/sources/browse[?path=&show_hidden=false&include_files=false]` | Duyệt thư mục trên máy chạy Studio (chỉ đọc, tối đa 500 thư mục con và 500 file khi `include_files=true`), dùng làm dự phòng tự động cho `/api/pick-folder` và chọn file/thư mục bổ sung trong bảng kiểm ingest; bỏ trống `path` thì mở thư mục làm việc. Trả `{"path", "parent", "dirs": [{"name", "path"}], "files": [{"name", "path"}], "truncated", "shortcuts": [{"label", "path"}]}`; đường dẫn không có trả `404`, không có quyền đọc trả `403` | |
 | `GET /api/sources/uploads`, `POST /api/sources/uploads`, `POST /api/sources/uploads/{name}/chunk`, `DELETE /api/sources/uploads/{name}` | Tải dữ liệu gốc từ máy người dùng lên `uploads/<name>/` của thư mục làm việc, cho Studio chạy trên máy khác (GPU thuê, server lab qua port forward), nơi `/api/pick-folder` mở hộp thoại trên server. `POST /api/sources/uploads` (thân: `name` theo mẫu `[A-Za-z0-9][A-Za-z0-9_.-]{0,79}`, `files: [{"path", "size"}]` với `path` tương đối trong thư mục người dùng chọn) trả kế hoạch `{"name", "path", "path_abs", "files": [{"path", "size", "offset", "done"}], "skipped", "needed_bytes", "free_bytes"}`: file đã đủ thì `done`, file dở (`<file>.part`) tải tiếp từ `offset`; bỏ file rác của hệ điều hành; đường dẫn tuyệt đối, có `..`, sâu quá 12 cấp hoặc không đủ chỗ trống (chừa 5 GiB) thì `400`. `.../chunk?path=&offset=&total=` nhận thân là byte thô (tối đa 64 MiB, Studio gửi 8 MiB), nối vào `<file>.part`, đủ `total` byte thì đổi tên; khối không nối tiếp phần đã có thì `409` (lập kế hoạch lại rồi gửi tiếp). Danh sách: `{"name", "path", "path_abs", "files", "size_bytes", "partial"}`. Tải xong, ô nạp cảnh gọi `POST /api/sources/inspect` với `path_abs` | Không có lệnh riêng: trên máy chạy tool, chép thư mục rồi dùng `source inspect` |
 | `GET /api/runs/{run_id}/splats` | `{"preview", "ply", "cameras"}`: gói xem trước (`preview.json` cộng `background_url`, `actor_urls`, `poses_url`) nếu đã chạy `export.preview`, url của `scene.ply`, và url của `cameras.json` (lấy ở `export.preview`, rồi `export.ply_world`, rồi `train.*`; `null` nếu không có) | |
 | `GET /api/runs/{run_id}/render-check` | `{"ready", "checks": [{"id", "ok", "value"}]}`: máy chạy Studio có render được run này bằng GPU không. `id` theo thứ tự: `gpu` (nvidia-smi; kèm `memory_mb`), `pytorch` (gói đã cài), `cuda` (PyTorch thấy GPU, hỏi trong tiến trình con), `gsplat`, `checkpoint` (`checkpoint_final.pth` của stage `train.*`), thêm `smpl_model` khi config có người SMPL và bật `load_smpl`; `value` là thứ đã thấy hoặc lý do lỗi. Chỉ kiểm tra, không nạp model | |
@@ -1235,8 +1237,8 @@ Route đã có (`drive2sim/studio/api/routes/`):
 | `GET /api/benchmarks`, `GET /api/benchmarks/{name}[?strict=true]` | Liệt kê file định nghĩa `benchmarks/<tên>.yaml` trong thư mục làm việc (`{items: [{name}], total}`, rỗng khi chưa có thư mục); xem một benchmark: trả `d2s-benchresult` (mục 6.5) do `run_benchmark` dựng, giống `d2s benchmark` nhưng không ghi file. Chỉ đọc file kết quả, không chạy GPU, tính lại mỗi lần gọi. Mặc định (`strict=false`) bỏ qua run thiếu trên máy và ghi cảnh báo vào nhóm/study/chunked tương ứng để Studio vẫn hiển thị phần có dữ liệu; truyền `strict=true` để báo `400` khi thiếu run. `name` không có đuôi `.yaml`, chỉ gồm chữ, số, `_`, `-`, `.` và không bắt đầu bằng `.` (sai thì `400`); không có file thì `404`; file sai schema thì `400` kèm thông báo | `benchmarks` |
 | `POST /api/benchmarks/{name}/entries` | Thân là một mục `entries` (`{bench_track, cell?, scene_id, split_id, runs}`, mục 6.5); ghi vào `benchmarks/<name>.yaml` (tạo nếu chưa có; nhóm cùng track, ô, cảnh, split thì thay). Trả `{name, path, replaced, entries}`. Tên sai, thân sai schema (thiếu `cell` ở track A), run không có hoặc không thuộc cảnh, split: `400`, không ghi gì | viết tay file định nghĩa |
 | `POST /api/benchmarks/{name}/studies` | Thân là một mục `studies` (`{name, kind, variable, unit?, points: [{run, value?}]}`, mục 6.5); ghi vào `benchmarks/<name>.yaml` (tạo nếu chưa có; study cùng tên thì thay). Trả `{name, path, replaced, studies}`. Tên sai, thân sai schema, run không có, biến không đọc được từ run mà điểm thiếu `value`: `400`, không ghi gì | viết tay file định nghĩa |
-| `POST /api/sources/inspect` | Thân `{"path", "calib"?}` (`calib`: thư mục calib PHENIKAA khi không nằm cạnh các chuỗi); kết quả nhận dạng như `source inspect --json`, gồm `errors` làm ingest hỏng và `suggested_args`; `404` nếu không có thư mục | `source inspect` |
-| `POST /api/sources/ingest` | Thân `path`, `source_type`, `version`, `sequence`, `scene_id`, `interpolate_n`, và như tuỳ chọn cùng tên của `scene ingest`: `calib` (PHENIKAA), `cameras` (danh sách, KITTI-360 và PHENIKAA), `start_frame`, `num_frames` (KITTI-360); Studio hiện các ô này theo dataset nhận ra và khoá nút Nạp khi calib đã sửa mà chưa kiểm tra lại hoặc kết quả nhận dạng còn `errors` (trừ nuScenes thiếu `sweeps/` khi tắt nội suy); Studio cho nhập tên ngắn, chuẩn hoá ký tự như tên mặc định và thêm tiền tố dataset nếu thiếu, hiển thị tên đầy đủ rồi gửi `scene_id`; chọn chuỗi và kiểm tra `scene_id` ngay (`400` nếu yêu cầu sai, `409` nếu tên cảnh đã tồn tại hoặc đang được nạp), rồi ingest nền; trả `202` kèm việc. Lỗi kiểm tra không tạo job; có thể sửa tên và gửi lại | `scene ingest` |
+| `POST /api/sources/inspect` | Thân `{"path", "calib"?, "role_overrides"?}` (`calib`: thư mục calib PHENIKAA khi không nằm cạnh các chuỗi; `role_overrides`: ánh xạ `vai_trò → đường_dẫn` cho file/thư mục người dùng chọn bổ sung để đọc lại và kiểm định); kết quả nhận dạng như `source inspect --json`, gồm `errors`, `suggested_args` và `probe` (kèm `checklist` 12 vai trò và `method_readiness`); `404` nếu không có thư mục | `source inspect` |
+| `POST /api/sources/ingest` | Thân `path`, `source_type`, `version`, `sequence`, `scene_id`, `interpolate_n`, và như tuỳ chọn cùng tên của `scene ingest`: `calib` (PHENIKAA), `cameras` (danh sách, KITTI-360 và PHENIKAA), `start_frame`, `num_frames` (KITTI-360), `extrinsics_direction`, `coordinate_convention`, `camera_model`, `role_overrides` (nguồn `custom`); Studio hiện các ô này theo dataset nhận ra và khoá nút Nạp khi calib đã sửa mà chưa kiểm tra lại hoặc kết quả nhận dạng còn `errors` (trừ nuScenes thiếu `sweeps/` khi tắt nội suy); Studio cho nhập tên ngắn, chuẩn hoá ký tự như tên mặc định và thêm tiền tố dataset nếu thiếu, hiển thị tên đầy đủ rồi gửi `scene_id`; chọn chuỗi và kiểm tra `scene_id` ngay (`400` nếu yêu cầu sai, `409` nếu tên cảnh đã tồn tại hoặc đang được nạp), rồi ingest nền; trả `202` kèm việc. Lỗi kiểm tra không tạo job; có thể sửa tên và gửi lại | `scene ingest` |
 | `GET /api/jobs`, `GET /api/jobs/{job_id}` | Việc nền (ingest, đẩy và tải Kaggle, Colab): `job_id`, `kind` (`ingest`, `kaggle_push`, `kaggle_pull`, `colab_push`, `colab_pull`, `colab_update`, `colab_session`, `drive_pull`), `label`, `status` (`queued`, `running`, `succeeded`, `failed`), `result` (`scene_id` hoặc `run_id`; `drive_pull` là thư mục đã tải), `error`, `progress` (`null` hoặc `{"done", "total", "detail", "at", "first"}` với việc biết tiến độ, hiện là `drive_pull` tính theo byte; `first` là phần đã có lúc bắt đầu, giao diện tính tốc độ và thời gian còn lại từ `started_at`, `at` và phần làm thêm), `created_at`, `started_at`, `finished_at`; giữ trong bộ nhớ tới khi tắt Studio. Tắt Studio (Ctrl+C) thoát ngay: lệnh `kaggle`, `colab` đang chạy bị dừng (việc thành `failed`, lỗi "dừng vì tắt Studio"; tải dở không ghép gì vào run), run đang chạy trên máy bị huỷ như nút huỷ (chạy tiếp được), ingest đang chạy vẫn chờ xong | |
 | `GET /api/kaggle/{run_id}` | `kaggle.json` của run cộng `status` của notebook | `kaggle status` |
 | `POST /api/kaggle/{run_id}/push`, `POST /api/kaggle/{run_id}/pull` | Đẩy, tải ở nền; trả `202` kèm việc | `kaggle push`, `kaggle pull` |
@@ -1406,20 +1408,70 @@ PNG được thay bằng rename nguyên tử; khoá trong tiến trình Studio b
   (`extrinsics_direction`, `coordinate_convention`, `camera_model`) và kiểm tra backend giữ nguyên.
 
 
-### Quy ước dự kiến cho artifact G1–G4 (05/12/2026, chưa cài đặt)
+### Quy ước cho tầng cảm biến universal và artifact G1–G4 (05/12/2026; Pha 1 đã cài, Pha 2–5 chưa cài)
 
-- **Artifact `instances` (G3, `prep.autolabel`) và `road` (G4, `prep.road`)** được lưu trong
-  `cache/` theo cùng cơ chế khoá cache mục 5.2 (kèm phiên bản backend và seed cố định), không ghi
-  đè `data/<scene_id>/`. Khi triển khai, bổ sung hai loại artifact này vào `ArtifactKind` trong
-  `drive2sim/core/schema.py`.
-- **Quy tắc ưu tiên nguồn nhãn:** mặc định dùng `data/<scene_id>/instances/` (nhãn gốc từ dataset)
-  nếu có; khi cảnh chưa có box gốc hoặc người dùng chọn nguồn auto-label, engine truyền artifact
-  `instances` từ `cache/` vào `prep.masks_segformer`, `prep.smpl` và gắn vào `scene_view` của
-  `train.drivestudio` (tương tự `sky_masks/`). Mỗi artifact ghi rõ nguồn gốc (`manual` hay `auto`,
-  tên backend và phiên bản) và báo cáo đo chất lượng khi cảnh có ground truth.
-- **Lớp đường (`road/`):** đầu ra của `prep.road` trong `cache/` (cảnh có sẵn HD map gốc đặt ở
-  `data/<scene_id>/road/`), dùng chung cho `map.xodr` (`scene.usdz`), gói mô phỏng và hiển thị BEV
-  trên Studio (xem [ROAD_DATA.md](ROAD_DATA.md)).
+- **Đầu vào cảm biến chuẩn hoá (`CanonicalSensorReader`, đã cài ở `drive2sim/core/sensors.py`):** mọi stage G1–G4 đọc dữ liệu qua cùng
+  giao diện dựa trên `manifest.yaml`, không phụ thuộc tên dataset:
+  - *LiDAR:* trả `LidarFrame` (`points_xyz`, `intensity`, `has_intensity`, `T_sensor_world`, `z_ground`, `num_columns`, `pose_source`) trong hệ
+    sensor và hệ world cho mỗi khung; tự đọc được bố cục 4/5/6 cột và 14 cột (Waymo), tự chọn
+    `lidar_pose/` hoặc `ego_pose/`, chuẩn hoá `intensity` về `[0, 1]`, ước lượng `z_ground` cục bộ
+    và hỗ trợ gộp `sweep_window` khung liên tiếp khi mật độ tia thưa.
+  - *Camera:* trả `CameraCalibration` (`image_path`, `size_wh`, `model`, `K`, `distortion`, `ftheta`, `T_cam_world`) thống nhất cho cả bốn
+    mô hình ống kính (`opencv_pinhole`, `ideal_pinhole`, `opencv_fisheye`, `ftheta`) và cả hai kiểu
+    lưu extrinsics (cố định hoặc theo từng khung).
+- **Làm giàu cấp cảnh (`SceneEnricher`, đã cài ở `drive2sim/engine/enrich.py`):** chạy stage `prep.*`/`init.*` độc lập theo `scene_id` không cần `RunRecord`, dùng chung `CacheStore` và `mask_digest` với `engine/run.py` để run sau tái sử dụng 100% cache.
+- **Giao diện backend & khoá cache (Pha 2–5 chưa cài):** lựa chọn nguồn nhãn ở cấp approach/run dùng giá trị tường
+  minh `LabelSource = "gt" | "autolabel" | "none"` (đã khai báo ở `drive2sim/core/schema.py`, không dùng `auto`). Mỗi stage G1–G4 nhận tham số `backend` là
+  tên backend cụ thể đã đăng ký trong registry và `seed` cố định. Mỗi backend khai báo
+  `BackendCapabilities` (cảm biến bắt buộc, cần `intensity` hay không, mật độ điểm hỗ trợ, độ cao
+  gốc mong đợi); stage tự khoá qua `unavailable_reason` nếu cảnh thiếu cảm biến phù hợp. Backend
+  có phụ thuộc nặng chạy qua giao thức `d2s-worker` (mục 9).
+- **Checklist kiểm tra & gắn file thủ công khi ingest (đã cài ở `ingest/checklist.py`, `ingest/probe.py`, `/api/sources/inspect`, `/api/sources/ingest`, `IngestDrawer.tsx`):**
+  - `ProbeReport` bổ sung trường `checklist` liệt kê đầy đủ 12 vai trò dữ liệu chuẩn (`images`,
+    `intrinsics`, `extrinsics`, `ego_pose`, `timestamps`, `lidar`, `ego_masks`, `sky_masks`,
+    `instances`, `dynamic_masks`, `smpl`, `road`), mỗi mục gồm `role`, `required`, `status`
+    (`ok` | `missing` | `invalid`), `path`, `detail`, `can_override`, `override_kind`
+    (`dir` | `file` | `any`), `auto_hint` (tên tính năng và bước có thể tạo tự động về sau nếu
+    thiếu; tính năng chưa cài ghi "sắp có"), `auto_hint_key` (khoá i18n
+    `ingest.probe.hint.<role>` để Studio hiện đúng ngôn ngữ) và `overridden`.
+  - `/api/sources/inspect` và `/api/sources/ingest` nhận thêm `role_overrides` (`dict[str, str]`,
+    ánh xạ `role → path`) để kiểm chứng lại file người dùng chọn, nối vào danh sách nạp và cập nhật
+    lại `method_readiness`; vai trò ngoài 12 vai trò trên trả `400`. `/api/sources/browse` thêm
+    `include_files=true` để chọn file trực tiếp.
+  - **Mục `ok` nghĩa là ingest thực sự đưa vào cảnh.** Nguồn tự do (`unstructured`) nhận mọi vai
+    trò. Nguồn bố cục chuẩn (`canonical`) chỉ nhận thêm `instances` (thư mục `instances/` chuẩn),
+    `sky_masks`, `dynamic_masks`, `smpl`, `road`; COLMAP, nerfstudio, `scene_spec` không nhận mục
+    bổ sung nào. Vai trò không áp dụng có `can_override=false`, lựa chọn thủ công cho nó báo
+    `invalid` kèm lý do, thư mục tự phát hiện mà không nạp được báo `missing` kèm lý do.
+  - Nguồn bố cục chuẩn phải có `extrinsics/<chỉ số camera>.txt` cố định và `ego_pose/<khung>.txt`
+    (loader `standard` cần); bố cục nuScenes/Waymo đã chuyển đổi (extrinsics theo từng khung,
+    `lidar_pose/`) bị báo `insufficient` kèm hướng dẫn nạp bằng nguồn gốc.
+  - Mask có sẵn của nguồn tự do được đổi tên về `<khung>_<chỉ số camera>.png` theo camera và khung
+    đã ghép (tên đã chuẩn, hoặc thư mục theo tên camera và trùng tên ảnh; chỉ PNG); mask vật động
+    giữ nhóm `all/`, `human/`, `vehicle/` (không có nhóm thì vào `all/`). Không khớp ảnh nào thì
+    mục đó `invalid` và không chép.
+  - Cảnh có box 3D: `dynamic_masks/` luôn chiếu từ box như tiền xử lý DriveStudio (hình chữ nhật
+    bao 8 góc, mọi box thuộc lớp động, không lọc tốc độ như KITTI/nuScenes upstream); thư mục mask
+    vật động có sẵn bị bỏ qua và bảng kiểm ghi rõ điều đó.
+  - SMPL chọn một file thì chỉ chép đúng file đó vào `humanpose/`. Bản đồ đường phải đọc được nội
+    dung: OpenDRIVE (`<OpenDRIVE`), OSM (`<osm`) hoặc GeoJSON (`FeatureCollection`/`Feature`).
+- **Artifact `instances` (G3, `prep.autolabel`) và `road` (G4, `prep.road`)** đã được bổ sung vào
+  `ArtifactType` trong `drive2sim/core/schema.py` và lưu trong `cache/` theo cùng cơ chế khoá cache
+  mục 5.2, không ghi đè `data/<scene_id>/`. Đường nối artifact `instances` từ cache vào
+  `resolve.py`, `prep.masks_segformer`, `prep.smpl`, `train.drivestudio` và phép chiếu `ftheta` cho
+  `write_dynamic_masks` đã cài; các stage backend `prep.autolabel`, `prep.road`, `init.depth`,
+  `init.slam` thuộc Pha 2–5 chưa cài.
+- **Quy tắc ưu tiên nguồn nhãn & cấu trúc đầu ra G3:** mặc định dùng `data/<scene_id>/instances/`
+  (nhãn gốc từ dataset) nếu có; khi cảnh chưa có box gốc hoặc người dùng chọn bật `prep.autolabel`,
+  engine truyền artifact `instances` từ `cache/` vào `prep.masks_segformer`, `prep.smpl` và gắn vào
+  `scene_view` của `train.drivestudio` (tương tự `sky_masks/`). Thư mục artifact gồm
+  `instances/{instances_info.json, frame_instances.json}`, `dynamic_masks/` (đủ mọi mô hình camera
+  kể cả `ftheta`), `provenance.json` (`source: "auto"`, `backend`, `version`, `sensor_summary`) và
+  `eval_report.json` (AP, tỷ lệ đổi track ID khi cảnh có ground truth).
+- **Lớp đường (`road/`, G4):** đầu ra của `prep.road` trong `cache/` (cảnh có sẵn HD map gốc đặt ở
+  `data/<scene_id>/road/`), gồm hình học mặt đường, đường tim làn, mép/vạch làn, chiều, topology,
+  `provenance.json` và báo cáo đối chiếu; dùng chung cho `sim/carla_scene.py` (`map.xodr`), gói mô
+  phỏng và hiển thị BEV trên Studio (xem [ROAD_DATA.md](ROAD_DATA.md)).
 - **Cảnh thuần camera (G2):** khi mở hỗ trợ cảnh không có `lidar/`, `TrainDrivestudioStage` cho
   phép chạy khi `lidar_source` là `None` và bỏ qua các metric độ sâu LiDAR trong `summary.json`
   thay vì yêu cầu file LiDAR tồn tại trên đĩa.

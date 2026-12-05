@@ -312,7 +312,7 @@ Bước đánh giá PLY bổ sung phải giữ khả năng mở báo cáo chính
   bằng revision và tải lại khi có xung đột.
 
 
-### Tiền đề L3/L4 cho log tự thu: khung G0–G4 (05/12/2026, thiết kế, chưa cài đặt)
+### Tiền đề L3/L4 cho log tự thu: khung universal G0–G4 (05/12/2026; Pha 1 nền tảng & Ingest Checklist đã cài, G1–G4 backend chưa cài)
 
 - Tầng chuẩn bị dữ liệu cho cảnh tự thu (có LiDAR hoặc chỉ camera) được tổ chức thành năm nhóm
   theo **loại dữ liệu đầu ra**, mỗi nhóm có một định dạng đầu ra duy nhất và nhiều backend theo
@@ -322,10 +322,45 @@ Bước đánh giá PLY bổ sung phải giữ khả năng mở báo cáo chính
   - **G2 (Hình học khởi tạo):** điểm khởi tạo nền và actor (`init.lidar` hoặc `init.depth`), đồng
     thời hỗ trợ chạy cảnh thuần camera không bắt buộc có file LiDAR để đo depth lúc đánh giá.
   - **G3 (Nhãn vật thể):** `instances/` (box 3D, track ID, class) và `dynamic_masks/` từ
-    `prep.autolabel` (backend LiDAR hoặc camera).
+    `prep.autolabel` (backend LiDAR, camera hoặc fusion).
   - **G4 (Lớp đường):** `road/` từ `prep.road` để sinh `map.xodr` sát hình học đường thật hơn thay
     cho tuyến 2 làn giả định, và hiển thị BEV trên Studio.
+- **Yêu cầu tổng quát hoá (universal, không viết cứng theo một dataset hay một kiến trúc cảm biến):**
+  - Mọi stage G1–G4 đọc cảm biến qua một tầng chuẩn hoá chung từ `manifest.yaml`, không rẽ nhánh
+    theo tên dataset (`nuscenes`, `waymo`, `kitti360`, `phenikaa`, `custom`).
+  - Với **LiDAR**, phải hỗ trợ nhiều kiến trúc và định dạng dữ liệu khác nhau: số cột nhị phân khác
+    nhau trong `lidar/` (4 cột `x,y,z,i`, 5–6 cột, 14 cột của Waymo, và các nguồn `.pcd`/`.ply`/
+    `.las`/`.laz` qua ingest), nguồn pose khác nhau (`lidar_pose/` hoặc `ego_pose/`), số tia và mật
+    độ khác nhau (16/32/64/128 tia xoay hoặc solid-state, tự gộp nhiều sweep khi thưa), thang cường
+    độ `intensity` khác nhau (`[0, 1]`, `[0, 255]` hoặc thiếu), và độ cao gắn cảm biến khác nhau
+    (ước lượng mặt đất cục bộ thay vì cố định một chiều cao rig).
+  - Với **camera**, phải hỗ trợ đồng nhất cả bốn mô hình ống kính (`opencv_pinhole`, `ideal_pinhole`,
+    `opencv_fisheye`, `ftheta`) và cả hai kiểu extrinsics (cố định theo camera hoặc theo từng khung).
 - Nhãn tự sinh (G3) và lớp đường tự sinh (G4) là **artifact có cache** trong `cache/`, không ghi đè
   dữ liệu chuẩn trong `data/<scene_id>/`, để giữ song song và so sánh được với nhãn ground truth.
-- Khi cảnh có ground truth (như nuScenes `scene-0061` cho G3, KITTI-360 `0003` cho G4), stage phải
-  ghi báo cáo đo chất lượng kèm theo kết quả.
+  - `prep.autolabel` (G3) chạy ở mức **1 cảnh (`scene`)**, gọi độc lập được ở trang Cảnh/CLI hoặc
+    chạy tự động khi tạo run chọn nguồn nhãn `autolabel`; lựa chọn nguồn nhãn đặt tường minh là
+    `gt` | `autolabel` | `none` (không dùng chữ `auto` gây hiểu nhầm), và chọn backend theo tên cụ
+    thể trong registry.
+  - `prep.road` (G4) chạy ở mức **1 cảnh (`scene`)**, **đứng ngoài pipeline train** (chỉ gọi từ
+    trang Cảnh/CLI và bước dựng `map.xodr` cho CARLA).
+- **Màn hình xem trước & kiểm tra trước khi nạp cảnh (Ingest Checklist trong Studio):**
+  - Hiển thị đầy đủ **cây cấu trúc thư mục** và **bảng checklist toàn bộ các hạng mục dữ liệu mà
+    `drive2sim` hỗ trợ** (`images`, `intrinsics`, `extrinsics`, `ego_pose`, `timestamps`, `lidar`,
+    `ego_masks`, `sky_masks`, `instances`, `dynamic_masks`, `smpl`, `road`), kèm checkbox trạng
+    thái: có & hợp lệ / chưa tìm thấy / không đọc được.
+  - Với mục hệ thống chưa tự nhận ra nhưng người dùng có file (tên lạ, thư mục khác): có nút **chọn
+    file/thư mục** ngay dòng đó để hệ thống đọc lại, kiểm tra tính hợp lệ, nếu dùng được thì tick
+    xanh và nối vào danh sách nguồn nạp. Tick xanh nghĩa là ingest thực sự đưa mục đó vào cảnh:
+    nguồn đã có cấu trúc (bố cục chuẩn, COLMAP, nerfstudio) chỉ cho chọn những mục nạp được và báo
+    rõ lý do ở mục còn lại (chi tiết CONTRACTS mục *Checklist kiểm tra & gắn file thủ công*).
+  - Với mỗi mục còn thiếu: hiện **ghi chú ngay kế bên** cho biết có tạo tự động được về sau không,
+    bằng tính năng tên gì và ở bước nào (ví dụ `sky_masks` → `prep.masks_segformer` lúc chạy run;
+    `ego_masks` → công cụ *Mask thân xe* SAM2.1 ở trang Cảnh; `instances` / `dynamic_masks` →
+    `prep.autolabel` ở trang Cảnh hoặc khi tạo run; `smpl` → `prep.smpl` lúc chạy run; `road` →
+    `prep.road` ở trang Cảnh hoặc trước khi chạy CARLA). Tính năng chưa cài ghi "sắp có".
+  - Hiển thị bảng **các method/approach hỗ trợ** cập nhật theo đúng danh sách file đã hợp lệ (kể cả
+    file người dùng vừa gắn thêm), và ở cuối có nút **Xác nhận nạp cảnh** hoặc **Từ chối (Huỷ)**.
+- Khi cảnh có ground truth (như nuScenes `scene-0061`, KITTI-360 `0003`, PHENIKAA), stage phải
+  ghi báo cáo đo chất lượng kèm theo kết quả; nghiệm thu G3 bắt buộc chạy kiểm chứng trên ít nhất
+  hai kiến trúc LiDAR khác nhau (ví dụ 32 tia `lidar_pose` và 64 tia `ego_pose`).
