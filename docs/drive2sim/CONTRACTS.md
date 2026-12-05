@@ -802,6 +802,24 @@ có thể về đường `--run`. Không áp quy tắc mô phỏng này để c�
 có sẵn vẫn giữ mặc định cũ. Với gói có timeline thật, reader kiểm cả giá trị timestamp trùng
 USDZ, không chỉ số lượng khung.
 
+### 7.2 Phiên bản chỉnh actor (`edit.json`, L3, đang làm)
+
+Phiên bản chỉnh actor trên gói xem trước nằm ở `d2s/edits/<edit_id>/edit.json` (schema
+`ActorEdit`) cạnh `meta.json` (`ActorEditMeta`); nháp tự lưu ở `d2s/edits/draft.json`. Mô tả đầy
+đủ (công thức điểm mốc, vân tay gói, API) sẽ đồng bộ vào tài liệu này khi xong L3.
+
+```json
+{
+  "schema_version": "d2s-actoredit/0.1",
+  "package": {"fingerprint": "sha256:0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0", "track_ids": ["rigid_0003", "rigid_0007", "smpl_0000", "deformable_0001"]},
+  "actors": {
+    "rigid_0003": {"state": "deleted"},
+    "deformable_0001": {"state": "hidden"},
+    "rigid_0007": {"state": "visible", "keys": [{"frame": 12, "T": [1, 0, 0, 2.5, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]}]}
+  }
+}
+```
+
 ## 8. Interface theo mức năng lực
 
 ```python

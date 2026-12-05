@@ -381,3 +381,52 @@ def test_recorded_position_interpolates_between_frames(tmp_path: Path) -> None:
     assert np.allclose(scene._recorded_position("rigid_0000", None, 1), [14.0, 0.0, 0.0])
     # khung 2 không có xe: không nội suy sang đó, giữ vị trí khung 1
     assert np.allclose(scene._recorded_position("rigid_0000", 1_150_000, 1), [14.0, 0.0, 0.0])
+
+
+def _edit(package: Path, actors: dict) -> "object":
+    from drive2sim.core.schema import ActorEdit
+    from drive2sim.sim.actors import package_fingerprint
+
+    return ActorEdit.model_validate(
+        {
+            "schema_version": "d2s-actoredit/0.1",
+            "package": {"fingerprint": package_fingerprint(package), "track_ids": ["rigid_0000"]},
+            "actors": actors,
+        }
+    )
+
+
+def test_package_scene_applies_actor_edit(tmp_path: Path) -> None:
+    usdz, package = write_package(tmp_path)
+    moved = np.eye(4)
+    moved[:3, :3] = rot_z(90)
+    moved[:3, 3] = [10.0, 3.0, 0.0]
+    edit = _edit(
+        package, {"rigid_0000": {"keys": [{"frame": 0, "T": moved.reshape(-1).tolist()}]}}
+    )
+    scene = PackageScene(usdz, package, device="cpu", edit=edit)
+    g = scene.gaussians_at(1)
+    # Gaussian của xe ở (0,5; 0; 0) trong hệ xe: xoay 90° quanh z rồi dời tới (10, 3, 0).
+    assert torch.allclose(g.means[-1], torch.tensor([10.0, 3.5, 0.0]), atol=1e-4)
+    assert len(scene.gaussians_at(2).means) == 3  # khung xe vắng vẫn vắng
+    hidden = PackageScene(
+        usdz, package, device="cpu", edit=_edit(package, {"rigid_0000": {"state": "hidden"}})
+    )
+    assert len(hidden.gaussians_at(0).means) == 3 and "rigid_0000" not in hidden.actors
+    bad = _edit(package, {"rigid_0000": {"keys": [{"frame": 2, "T": moved.reshape(-1).tolist()}]}})
+    with pytest.raises(ValueError, match="absent"):
+        PackageScene(usdz, package, device="cpu", edit=bad)
+
+
+def test_place_skinned_rotates_about_the_human_origin() -> None:
+    bones = np.zeros((24, 12), dtype=np.float32)
+    bones[:, [0, 4, 8]] = 1.0  # mọi xương: xoay đơn vị, không dời
+    skin = np.array([[255, 0, 0, 0]], dtype=np.uint16)
+    offset = np.eye(4)
+    offset[:3, :3] = rot_z(90)
+    offset[:3, 3] = [0.0, 2.0, 0.0]
+    means, quats = place_skinned(splats([[1.0, 0.0, 0.0]]), skin, bones, offset)
+    assert torch.allclose(means, torch.tensor([[0.0, 3.0, 0.0]]), atol=1e-5)
+    assert torch.allclose(
+        quats.abs(), torch.tensor([[math.sqrt(0.5), 0, 0, math.sqrt(0.5)]]), atol=1e-5
+    )
