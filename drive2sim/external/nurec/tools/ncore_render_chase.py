@@ -92,6 +92,9 @@ def chase_poses_for(
 
     Returns:
         ``[(khung, T_camera_world)]`` của chase camera.
+
+    ``+z`` chỉ đúng là trục lên với clip KITTI-360 từ ``prep.ncore`` 0.3.0 (``rig_frame=pose``); clip
+    cũ có world nghiêng theo camera ``image_00`` (khoảng 5°) nên chase nghiêng 4–8°: dựng lại clip.
     """
     from drive2sim.sim import chase
     from drive2sim.sim.trajectory import Offset, chase_trajectory
