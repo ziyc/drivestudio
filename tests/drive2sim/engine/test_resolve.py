@@ -330,18 +330,18 @@ def test_optional_input_skipped_when_not_produced() -> None:
     assert wiring == [{"split": "split"}]
 
 
-def test_real_approaches_blocked_without_lidar() -> None:
-    """OmniRe, Street GS khởi tạo Gaussian từ LiDAR: cảnh không có LiDAR bị khoá ngay khi chọn."""
+def test_real_approaches_select_metric_depth_without_lidar() -> None:
+    """OmniRe và Street GS nối G2 khi thiếu LiDAR, giữ khởi tạo cũ khi có LiDAR."""
     load_builtin_stages()
     manifest = Manifest.model_validate(no_lidar_manifest())
     split = Split.model_validate(SPLIT)
     for approach_id in ("omnire", "streetgs"):
-        with pytest.raises(BlockedError) as info:
-            resolve(load_approach(approach_id), manifest, split)
-        messages = [reason.message for reason in info.value.reasons]
-        assert any(m.startswith("train.drivestudio cần LiDAR") for m in messages), messages
+        plan = resolve(load_approach(approach_id), manifest, split)
+        assert plan.options["init"] == "init.depth"
+        assert plan.lidar_usage == []
     with_lidar = Manifest.model_validate(MANIFEST)
     plan = resolve(load_approach("omnire"), with_lidar, split)
+    assert plan.options["init"] == "none"
     assert plan.lidar_usage == ["train.drivestudio"]
 
 

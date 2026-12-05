@@ -42,6 +42,15 @@ SEGFORMER = "nvidia/segformer-b5-finetuned-cityscapes-1024-1024"
 GROUPS = ("Môi trường", "Huấn luyện", "Dữ liệu", "Công cụ")
 CATALOG: list[dict] = [
     {
+        "id": "env-depth", "group": "Môi trường", "name": "Depth metric (G2)",
+        "desc": "Depth Anything V2 metric outdoor small trong venv riêng cho init.depth. "
+        "Checkpoint tải khi chạy lần đầu; không sửa môi trường DriveStudio.",
+        "links": [["Model", "https://huggingface.co/depth-anything/Depth-Anything-V2-Metric-Outdoor-Small-hf"]],
+        "check": ("depth", None), "install": ("env", "depth", 1),
+        "size": "ước lượng 6 GB", "minutes": 15, "bulk": False,
+        "bulk_note": "Chỉ cần khi chuẩn bị hình học từ camera",
+    },
+    {
         "id": "env-main", "group": "Môi trường", "name": "Môi trường chính (DriveStudio)",
         "desc": "PyTorch 2.4.1 + CUDA 12.1, requirements.txt, gsplat-geer, nvdiffrast, pytorch3d, "
         "smplx, 4D-Humans: mọi approach dòng DriveStudio chạy trên máy cần môi trường này.",
@@ -265,6 +274,21 @@ def item_status(item: dict) -> dict:
     if kind == "which":
         path = _which(value)
         return {"status": "ok" if path else "missing", "found": path}
+    if kind == "depth":
+        from drive2sim.external.depth import depth_python
+
+        try:
+            python = depth_python()
+            probe = subprocess.run(
+                [str(python), "-c", "import torch, transformers, PIL, numpy, pydantic; "
+                 "from transformers import AutoModelForDepthEstimation; "
+                 "assert tuple(map(int, transformers.__version__.split('.')[:2])) >= (4, 45)"],
+                capture_output=True, text=True, timeout=30, check=False,
+            )
+            return {"status": "ok" if probe.returncode == 0 else "partial",
+                    "found": str(python) if probe.returncode == 0 else probe.stderr[-500:]}
+        except (RuntimeError, OSError, subprocess.TimeoutExpired) as exc:
+            return {"status": "missing", "found": str(exc)}
     if kind == "fixer":
         from drive2sim.external.fixer import fixer_home, fixer_python
 

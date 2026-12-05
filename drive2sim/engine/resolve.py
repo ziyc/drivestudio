@@ -272,6 +272,34 @@ def _has_undistort(approach: Approach) -> bool:
     return False
 
 
+def _lidar_gap_types(approach: Approach, manifest: Manifest, registry: StageRegistry) -> set[str]:
+    """Loại artifact thay LiDAR mà stage cố định của approach cần khi cảnh không có LiDAR.
+
+    Ví dụ OmniRe trên cảnh chỉ có camera: ``train.drivestudio`` cần LiDAR và nhận ``depth`` thay
+    thế (``Stage.lidar_substitute``), nên trả ``{"depth"}``. Cảnh có LiDAR trả tập rỗng.
+    """
+    if manifest.available.lidar:
+        return set()
+    needed: set[str] = set()
+    for entry in approach.stages:
+        if option_reference(entry.stage) is None and entry.stage in registry:
+            cls = registry.get(entry.stage)
+            if cls.uses_lidar and cls.lidar_substitute is not None:
+                needed.add(cls.lidar_substitute)
+    return needed
+
+
+def _gap_provider(
+    approach: Approach, option_name: str, needed: set[str], registry: StageRegistry
+) -> Optional[str]:
+    """Lựa chọn đầu tiên của mục cấu hình tạo ra một loại artifact trong ``needed``, nếu có."""
+    for choice in approach.options[option_name].choices:
+        if isinstance(choice, str) and choice in registry:
+            if set(registry.get(choice).outputs.values()) & needed:
+                return choice
+    return None
+
+
 def _choice_block(
     approach: Approach,
     option_name: str,
@@ -283,8 +311,11 @@ def _choice_block(
 ) -> Optional[str]:
     """Kiểm tra một lựa chọn có dùng được với dữ liệu của cảnh không.
 
-    Ba điều kiện:
+    Bốn điều kiện:
     - lựa chọn là tên một stage có ``uses_lidar = True`` mà cảnh không có LiDAR;
+    - lựa chọn là ``none`` trên cảnh không có LiDAR, trong khi một stage cố định cần LiDAR và mục
+      cấu hình này có lựa chọn khác tạo ra artifact thay LiDAR (``Stage.lidar_substitute``), ví dụ
+      ``init: [none, init.depth]`` của OmniRe: ``auto`` nhờ vậy chọn ``init.depth``;
     - lựa chọn là tên một stage mà ``unavailable_reason(manifest, split)`` trả lý do (ví dụ
       ``prep.smpl`` khi đoạn khung của split không có người);
     - lựa chọn chỉ nhận một số mô hình camera (``OptionSpec.camera_models``) mà một camera đang
@@ -303,6 +334,15 @@ def _choice_block(
     Returns:
         Lý do bằng tiếng Việt nếu lựa chọn bị khoá, ``None`` nếu dùng được.
     """
+    if choice == NO_STAGE:
+        provider = _gap_provider(
+            approach, option_name, _lidar_gap_types(approach, manifest, registry), registry
+        )
+        if provider is not None:
+            return (
+                f"cảnh {manifest.scene_id} không có LiDAR: cần {provider} để khởi tạo Gaussian "
+                "thay cho điểm LiDAR"
+            )
     if isinstance(choice, str) and choice in registry:
         if registry.get(choice).uses_lidar and not manifest.available.lidar:
             return f"{choice} cần LiDAR nhưng cảnh {manifest.scene_id} không có LiDAR"
@@ -540,14 +580,20 @@ def _data_reasons(
             if reason:
                 reasons.append(BlockReason(reason))
     if not manifest.available.lidar:
+        produced: set[str] = set()  # loại artifact do các stage phía trước tạo ra
         for entry, stage_id in zip(approach.stages, stage_ids):
-            if option_reference(entry.stage) is None and stage_id in registry:
-                if registry.get(stage_id).uses_lidar:
+            cls = registry.get(stage_id) if stage_id in registry else None
+            if option_reference(entry.stage) is None and cls is not None:
+                # Stage nhận artifact thay LiDAR (ví dụ depth của init.depth) mà plan có stage
+                # tạo ra nó: không khoá (như mẹo "instances" ở trên).
+                if cls.uses_lidar and cls.lidar_substitute not in produced:
                     reasons.append(
                         BlockReason(
                             f"{stage_id} cần LiDAR nhưng cảnh {manifest.scene_id} không có LiDAR"
                         )
                     )
+            if cls is not None:
+                produced.update(cls.outputs.values())
     strategy_name, _ = parse_strategy(split.strategy)
     if strategy_name not in approach.requires.split_strategies:
         allowed = ", ".join(approach.requires.split_strategies)
@@ -684,10 +730,21 @@ def _build_stages(
             params,
             sources,
             registry.get(stage_id).cacheable,
-            registry.get(stage_id).lidar_used(params),
+            registry.get(stage_id).lidar_used(params)
+            and not _substitute_wired(registry.get(stage_id), sources),
         )
         for stage_id, params, sources in zip(stage_ids, all_params, wiring)
     ]
+
+
+def _substitute_wired(cls: type, sources: dict[str, object]) -> bool:
+    """Đầu vào thay LiDAR (``Stage.lidar_substitute``) của stage đã được nối với stage phía trước.
+
+    Khi đó stage dùng artifact đó thay LiDAR (ví dụ ``train.drivestudio`` dùng pseudo-LiDAR của
+    ``init.depth``), nên không ghi vào ``lidar_usage`` của ``run.json``.
+    """
+    substitute = getattr(cls, "lidar_substitute", None)
+    return substitute is not None and any(cls.inputs.get(name) == substitute for name in sources)
 
 
 def validate_params(

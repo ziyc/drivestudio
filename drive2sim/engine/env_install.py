@@ -45,6 +45,7 @@ SCRIPTS = {
     "xsim": "envs/install_xsim.sh",
     "fixer": "envs/install_fixer.sh",
     "carla": "envs/install_carla.sh",
+    "depth": "envs/install_depth.sh",
 }
 # Python mà Studio phải chạy bằng: môi trường chính cài vào chính Python đó (envs/main.yml);
 # NuRec dựng venv riêng bằng uv, nên Python của Studio chỉ chạy script cài.
@@ -54,6 +55,7 @@ PYTHON: dict[str, Optional[tuple]] = {
     "xsim": None,
     "fixer": None,
     "carla": None,
+    "depth": None,
 }
 STEP = re.compile(r"^=== \d\d:\d\d:\d\d (\d+)/(\d+) (.*)$")
 LOG_TAIL = 6000
@@ -164,7 +166,7 @@ class InstallFlow:
                 f"Python {want[0]}.{want[1]}: tạo env bằng envs/{env}.yml rồi mở Studio bằng "
                 "Python của env đó"
             )
-        if not self._gpus():
+        if env != "depth" and not self._gpus():
             raise ValueError(
                 f"máy này không có GPU NVIDIA (nvidia-smi): cài môi trường {env} xong vẫn không "
                 f"train được; {environment.REMOTE_HINT}"

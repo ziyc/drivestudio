@@ -165,6 +165,10 @@ class Stage(ABC):
             6.2.
         uses_lidar: ``True`` nếu stage cần LiDAR. Engine khoá stage này khi cảnh không có
             LiDAR, và ghi tên stage vào ``lidar_usage`` của ``run.json``.
+        lidar_substitute: Loại artifact dùng thay LiDAR khi có (ví dụ ``"depth"`` của
+            ``init.depth`` cho ``train.drivestudio``), hoặc ``None``. Phải là một đầu vào tuỳ
+            chọn của stage. Khi một stage phía trước trong plan tạo ra artifact này, engine không
+            khoá stage vì cảnh thiếu LiDAR và không ghi stage vào ``lidar_usage``.
         inputs: Tên đầu vào → loại artifact (bảng CONTRACTS mục 5.4), hoặc ``"scene"`` /
             ``"split"`` khi kết quả phụ thuộc cảnh hoặc split; khai báo hai tên này để khoá
             cache đổi khi cảnh hoặc split đổi.
@@ -182,6 +186,7 @@ class Stage(ABC):
     keep_outputs: ClassVar[bool] = False
     affects_run_status: ClassVar[bool] = True
     uses_lidar: ClassVar[bool] = False
+    lidar_substitute: ClassVar[Optional[str]] = None
     inputs: ClassVar[dict[str, str]] = {}
     optional_inputs: ClassVar[frozenset[str]] = frozenset()
     outputs: ClassVar[dict[str, str]] = {}
