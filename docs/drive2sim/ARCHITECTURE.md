@@ -752,7 +752,7 @@ drivestudio_plus/                          branch drive2sim
 │   ├── methods/                           ghi chú phương pháp: 3dgeer.md, fastgs.md, fastergs.md, densify_3dgut.md (densify và ngưỡng của 3DGUT), omnire_node_gather.md (gom Gaussian theo node của OmniRe)
 │   ├── media/                             hình cho README
 │   ├── drivestudio.md                     dùng thẳng script DriveStudio, ghi chú bản fork (chuyển từ README cũ)
-│   └── drive2sim/                         SPEC.md, ARCHITECTURE.md, CONTRACTS.md
+│   └── drive2sim/                         SPEC.md, ARCHITECTURE.md, CONTRACTS.md, SIM_PACKAGE.md, ROAD_DATA.md
 ├── drive2sim/
 │   ├── paths.py                           đường dẫn tới assets/ và configs/ trong package
 │   ├── assets/                            ego_masks/<dataset>/<camera>.png, scene_lists/<dataset>_*.txt
@@ -778,20 +778,20 @@ drivestudio_plus/                          branch drive2sim
 │   │   ├── utils/                         camera, geometry, logging, misc, visualization, backup
 │   │   └── tools/                         train.py, eval.py, viewer.py, export_ply.py, gather_results.py (thay dần bằng stage và CLI)
 │   ├── core/                              identifiers.py, schema.py, files.py, split.py, camera.py (khớp Mei → OpenCV fisheye) (đã có); transforms.py (chưa có)
-│   ├── ingest/                            detect.py (source inspect), dispatch.py (chọn chuỗi), drivestudio.py (converter chung cho 7 dataset), kitti360.py (converter KITTI-360), kitti360_boxes.py (box 3D KITTI-360), phenikaa.py (converter PHENIKAA), ego_masks.py (mask thân xe theo camera), images.py, manifest.py, validate.py
-│   ├── stages/                            commands.py, scene_view.py; prep/masks_segformer.py, prep/smpl.py, prep/mcgs.py, train/drivestudio.py, train/mcgs.py, eval/standard.py, eval/ply.py, eval/mcgs.py, export/ply_world.py, export/preview.py (đã có); init/, render/ (khung)
-│   ├── engine/                            stage.py, registry.py, resolve.py, approaches.py, workdir.py, scenes.py, cache.py, run.py, report.py, benchmark.py, housekeeping.py (xoá, dọn cache), pack.py (gói bàn giao), remote.py (phần chung của executor Kaggle và Colab: kiểm tra commit, ghép output tải về)
-│   ├── approaches/                        omnire.yaml, streetgs.yaml, mcgs.yaml
+│   ├── ingest/                            detect.py (source inspect), dispatch.py (chọn chuỗi), drivestudio.py (converter chung cho 7 dataset), kitti360.py, kitti360_boxes.py, phenikaa.py, phenikaa_tracking.py, custom.py, custom_boxes.py (chuẩn hoá lớp, tracking, mask động cho box tự thu), probe.py, readers/, ego_masks.py, images.py, manifest.py, reports.py, validate.py
+│   ├── stages/                            commands.py, scene_view.py; prep/ (masks_segformer, smpl, smpl_release, ncore, mcgs, observations), train/ (drivestudio, nurec, nurec_refine, mcgs, xsim), eval/ (standard, ply, ncore, mcgs, xsim), export/ (ply_world, nurec_ply, preview), render/ (carla, novel, nurec_video); init/ (khung)
+│   ├── engine/                            stage.py, registry.py, resolve.py, approaches.py, workdir.py, scenes.py, cache.py, run.py, report.py, benchmark.py, chunked.py, readiness.py, housekeeping.py (xoá, dọn cache), pack.py (gói bàn giao), remote.py (phần chung của executor Kaggle và Colab)
+│   ├── approaches/                        omnire.yaml, streetgs.yaml, pvg.yaml, deformablegs.yaml, beziergs.yaml, nurec.yaml, mcgs.yaml, xsim.yaml (tạm tắt)
 │   ├── kaggle/                            client.py, bundle.py, executor.py, packing.py (gói output), ingest.py (ingest trên Kaggle), names.py (tên notebook và dataset, CONTRACTS mục 10.1), setup.py, templates/run.ipynb, templates/ingest.ipynb
 │   ├── colab/                             client.py, executor.py, setup.py, accounts.py, account_helper.py, drive.py, templates/job.sh (mục 2.16)
-│   ├── sim/                   (khung)     renderer.py (L2), package_scene.py (cảnh từ gói xem trước), package_validation.py (kiểm hợp đồng gói), carla_package.py (scene.usdz từ gói), trajectory.py, chase.py, coverage.py, render_video.py, novel_fixer.py, actors.py (L3), server/ (L4; protos/ từ NuRec)
-│   ├── studio/                            api/ (app.py, state.py, events.py, jobs.py, kaggle_watch.py, colab_watch.py, remote_watch.py, routes/<nhóm>.py); frontend/ (Vite + React: src/pages/, src/components/, src/viewer/ (Spark, renderedTrajectory.ts: đọc và phát quỹ đạo đã render), src/live.tsx, src/locales/, src/api/generated/, dist/ đã build); viz/ (khung)
-│   ├── external/              nurec/: Instant NuRec (môi trường, PLY; tools/ chạy bằng Python của NuRec); mcgs/: MCGS-SLAM (đường dẫn, căn quỹ đạo, view test, calib)
-│   ├── scripts/                           công cụ phát triển chạy một lần: make_demo.py, check_kitti360_projection.py (chiếu LiDAR KITTI-360 lên ảnh, tỉ số cạnh), setup_benchmark_week04.py (split, lệnh chạy, file định nghĩa benchmark tuần 04; docs/experiments/benchmark_week04.md)
-│   └── cli/                               main.py, output.py; source.py, scene.py, split.py, approach.py, run.py, report.py, benchmark.py, export.py, pack.py, cache.py, kaggle.py, colab.py, studio.py, schema.py
+│   ├── sim/                               renderer.py, drivestudio_renderer.py (L2), package_scene.py (cảnh từ gói xem trước), package_validation.py (kiểm hợp đồng gói), package_check.py (đo PSNR gói vs renderer theo camera), carla_scene.py, carla_package.py, carla_drivestudio.py, carla_nurec.py, carla_drive.py, trajectory.py, chase.py, coverage.py, render_video.py, novel_fixer.py, model_files.py, server/sensorsim.py (L4); actors.py (L3, chưa có)
+│   ├── studio/                            api/ (app.py, state.py, events.py, jobs.py, kaggle_watch.py, colab_watch.py, remote_watch.py, carla_drive.py, ego_mask_tool.py, sam2_worker.py, routes/<nhóm>.py); frontend/ (Vite + React: src/pages/, src/components/, src/viewer/, src/live.tsx, src/locales/, src/api/generated/, dist/ đã build); viz/ (khung)
+│   ├── external/                          nurec/ (Instant NuRec, tools/ chạy bằng Python của NuRec), mcgs/ (MCGS-SLAM), fixer/ (run_fixer.py, te_shim/), xsim/ (tạm tắt)
+│   ├── scripts/                           công cụ phát triển chạy một lần: make_demo.py, check_kitti360_projection.py, convert_custom_scene.py, data_acceptance.py, fisheye_angle_bands.py, setup_benchmark_week04.py, video_layouts.py
+│   └── cli/                               main.py, output.py; source.py, scene.py, split.py, approach.py, run.py, render.py, report.py, benchmark.py, export.py, pack.py, cache.py, libraries.py, kaggle.py, colab.py, studio.py, schema.py
 ├── third_party/                           smplx (pip -e, import smplx); Humans4D (submodule, import hmr2); ncore (submodule, tag v19.9.0: converter NCore); gsplat-geer (submodule, fork `awun0105/3dgeer` nhánh `drive2sim`: gsplat-geer của Bosch `f15cee2` + `glm` + kỹ thuật kernel Faster-GS, cài bằng `envs/install_main.sh` bước 4)
 ├── envs/                                  main.yml (conda: Python 3.10), install_main.sh (cài môi trường chính, dùng chung cho Kaggle), install_cuda.sh (CUDA 12.8 riêng khi nvcc của máy khác major), install_nurec.sh, install_mcgs.sh, install_sam2.sh, vast.sh (GPU thuê); bộ cài một lệnh: install.sh (Linux, macOS), install.ps1 (Windows), install.mjs (lệnh Node `npx github:thaianh20021/drive2sim`, khai trong package.json ở gốc) (mục 2.9, docs/install.md)
-└── tests/drive2sim/           (khung)     cùng cây thư mục với drive2sim/; fixtures/
+└── tests/drive2sim/                       cùng cây thư mục với drive2sim/; fixtures/
 ```
 
 `sim/package_validation.py` là bộ kiểm hợp đồng package dùng chung, không cần NumPy/PyTorch.
@@ -835,7 +835,7 @@ Chạy script bằng `python -m`, ví dụ `python -m drive2sim.recon.tools.trai
 | Metric đo thêm trong vòng render (numpy thuần, test được ở `.venv` nhẹ) | `drive2sim/recon/rendering/depth_metrics.py`, `drive2sim/recon/rendering/color_match.py` | `compute_depth_metrics`; `fit_color_affine`, `apply_color_affine`, `static_region_mask`, `export_gap` | `render` trong `recon/rendering/videos.py`; `recon/tools/eval_ply.py` (`export_gap`) |
 | Chạy trên GPU thuê (vast.ai) | `envs/vast.sh`, target `vast-*` trong `Makefile` | | Mục 2.18 |
 | Codebase ngoài chạy trong env riêng (MCGS-SLAM) | `drive2sim/external/<codebase>/` (đường dẫn, `align.py`, `calib.py`), `envs/install_<codebase>.sh`, `approaches/<codebase>.yaml`, stage `prep/mcgs.py`, `train/mcgs.py`, `eval/mcgs.py` | | Mục 2.19 |
-| Kiểm tra gói cảnh trước khi chọn nguồn hoặc nạp | `drive2sim/sim/package_validation.py` | `validate_package`: schema, năng lực, tham chiếu, camera, track và timeline | Bộ chọn CARLA, `carla_package.package_parts`, `PackageScene`; CONTRACTS mục 7 |
+| Kiểm tra gói cảnh trước khi chọn nguồn hoặc nạp | `drive2sim/sim/package_validation.py`, `drive2sim/sim/package_check.py` | `validate_package` (schema, năng lực, tham chiếu, camera, track, timeline); `package_check` (đo PSNR gói vs renderer theo từng camera) | Bộ chọn CARLA, `carla_package.package_parts`, `PackageScene`; CONTRACTS mục 7 |
 | API cho Studio | `drive2sim/studio/api/routes/<nhóm>.py` | đường dẫn `/api/<nhóm số nhiều>/...`, verb, lỗi và sự kiện theo CONTRACTS mục 11 | `app.py` |
 | Màn hình Studio | `drive2sim/studio/frontend/src/pages/` | `PascalCase.tsx`; chuỗi giao diện trong `src/locales/vi.json`, `en.json` (CONTRACTS mục 10.6) | Router của frontend |
 | Gói output notebook Kaggle | `drive2sim/kaggle/packing.py` | `pack_output`, `unpack_output`, `pack_file_pattern` | Ô cuối notebook và `executor.pull_run`; CONTRACTS 9.2 |
@@ -1356,5 +1356,31 @@ API, `run.json`): phá dữ liệu và API cũ, không chọn.
 Code mới nằm trong `drive2sim/studio/frontend/src/`: `workspace.css` (token và bố cục),
 `components/ReadinessList.tsx` (đánh giá theo phương pháp), `components/ChunkedResults.tsx`
 (kết quả dựng chia chunk). Các file này thuộc nhóm frontend của cây mục 3 và bảng mục 3.1.
-Tiến độ mục 7.1: triển khai giao diện workspace trên các trang hiện có, giữ API/pipeline;
-kiểm chứng build, test và trình duyệt được ghi trong [UI_UX_VALIDATION.md](UI_UX_VALIDATION.md).
+Tiến độ mục 7.1: triển khai giao diện workspace trên các trang hiện có, giữ API/pipeline.
+
+
+### Khung tiền đề L3/L4 theo đầu ra G0–G4 và lưu artifact trong cache (05/12/2026, thiết kế)
+
+**Quyết định.** Chia tầng chuẩn bị dữ liệu cho log tự thu thành năm nhóm theo đầu ra (**G0**
+mask/SMPL đã có, **G1** pose ego, **G2** hình học khởi tạo, **G3** `prep.autolabel` sinh
+`instances/`, **G4** `prep.road` sinh `road/` → `map.xodr`), mỗi nhóm là một stage `prep.*` hoặc
+`init.*` có cache, một contract đầu ra và nhiều backend theo cảm biến (LiDAR hoặc chỉ camera).
+Kết quả G3 và G4 lưu dưới dạng artifact trong `cache/` (Phương án A), không ghi đè thư mục cảnh
+chuẩn `data/<scene_id>/`. Thứ tự triển khai dự kiến: G3 backend LiDAR → G4 backend LiDAR →
+mở đường thuần camera (`lidar_source = None` trong `DrivingDataset`/`eval`/`TrainDrivestudioStage`
+cùng G2 `init.depth`) → G1 và các backend chỉ camera.
+
+**Lý do và ưu điểm.** Tách theo đầu ra giữ các bước sau (loader, OmniRe, `PackageScene`, CARLA,
+Studio) độc lập với loại cảm biến. Đặt G3/G4 trong `cache/` giữ dữ liệu canonical bất biến, cho
+phép giữ song song nhãn người gán và nhãn auto trên cùng cảnh để đo chất lượng và đổi backend mà
+không phải ingest lại. Ghi rõ `road/` là artifact tách khỏi checkpoint approach (xem
+[ROAD_DATA.md](ROAD_DATA.md)).
+
+**Nhược điểm và phạm vi ảnh hưởng.** Khác với `sky_masks/` chỉ gắn vào `scene_view` của
+`train.drivestudio`, artifact `instances/` trong `cache/` cần nối qua `ArtifactKind`
+(`drive2sim/core/schema.py`), `resolve.py` (nới `cuboids: required` khi có `prep.autolabel`),
+`prep.masks_segformer`, `prep.smpl`, `view_extras` của `train.drivestudio` và API Studio. Mở đường
+thuần camera cũng cần nới `uses_lidar = True` trong `TrainDrivestudioStage` và bỏ bắt buộc nạp
+LiDAR lúc đánh giá khi cảnh không có `lidar/`. **Phương án khác.** Ghi thẳng `instances/` và
+`road/` vào `data/<scene_id>/` lúc ingest (Phương án B): ít phải nối pipeline hơn nhưng ghi đè
+nhãn gốc và buộc ingest lại khi đổi backend, không chọn.

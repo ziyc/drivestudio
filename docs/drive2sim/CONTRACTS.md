@@ -1404,3 +1404,22 @@ PNG được thay bằng rename nguyên tử; khoá trong tiến trình Studio b
   `drop_db` dương là PSNR quanh chỗ nối thấp hơn trung vị toàn tuyến. Không xếp hạng chunked.
 - Nguồn nạp dữ liệu chỉ tổ chức lại UI server/upload/Drive; báo cáo probe, lựa chọn xác nhận
   (`extrinsics_direction`, `coordinate_convention`, `camera_model`) và kiểm tra backend giữ nguyên.
+
+
+### Quy ước dự kiến cho artifact G1–G4 (05/12/2026, chưa cài đặt)
+
+- **Artifact `instances` (G3, `prep.autolabel`) và `road` (G4, `prep.road`)** được lưu trong
+  `cache/` theo cùng cơ chế khoá cache mục 5.2 (kèm phiên bản backend và seed cố định), không ghi
+  đè `data/<scene_id>/`. Khi triển khai, bổ sung hai loại artifact này vào `ArtifactKind` trong
+  `drive2sim/core/schema.py`.
+- **Quy tắc ưu tiên nguồn nhãn:** mặc định dùng `data/<scene_id>/instances/` (nhãn gốc từ dataset)
+  nếu có; khi cảnh chưa có box gốc hoặc người dùng chọn nguồn auto-label, engine truyền artifact
+  `instances` từ `cache/` vào `prep.masks_segformer`, `prep.smpl` và gắn vào `scene_view` của
+  `train.drivestudio` (tương tự `sky_masks/`). Mỗi artifact ghi rõ nguồn gốc (`manual` hay `auto`,
+  tên backend và phiên bản) và báo cáo đo chất lượng khi cảnh có ground truth.
+- **Lớp đường (`road/`):** đầu ra của `prep.road` trong `cache/` (cảnh có sẵn HD map gốc đặt ở
+  `data/<scene_id>/road/`), dùng chung cho `map.xodr` (`scene.usdz`), gói mô phỏng và hiển thị BEV
+  trên Studio (xem [ROAD_DATA.md](ROAD_DATA.md)).
+- **Cảnh thuần camera (G2):** khi mở hỗ trợ cảnh không có `lidar/`, `TrainDrivestudioStage` cho
+  phép chạy khi `lidar_source` là `None` và bỏ qua các metric độ sâu LiDAR trong `summary.json`
+  thay vì yêu cầu file LiDAR tồn tại trên đĩa.

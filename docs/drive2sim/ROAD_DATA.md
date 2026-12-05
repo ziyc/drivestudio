@@ -3,12 +3,13 @@
 Dữ liệu làn đường (mặt đường, vạch, đường tim làn, chiều, topology) do module auto-label và road
 layer sinh ra từ log camera và LiDAR. Tài liệu này chốt chỗ lưu và cách dùng dữ liệu đó.
 
-## Quyết định: dữ liệu làn là artifact của cảnh, không nằm trong model
+## Quyết định: dữ liệu làn là artifact có cache, không nằm trong model
 
-- Module auto-label và road layer ghi ra một thư mục `road/` trong cảnh canonical, giống
-  `instances/`: mặt đường, vạch, đường tim làn, chiều, topology.
+- Module auto-label và road layer (`prep.road`) ghi ra artifact `road/` trong `cache/` (cảnh nào có
+  sẵn HD map gốc từ dataset mới đặt ở `data/<scene_id>/road/`): mặt đường, vạch, đường tim làn,
+  chiều, topology.
 - Thư mục này đi vào package và `scene.usdz` (`map.xodr`), và hiển thị trên Studio.
-- Mọi approach dùng chung. Sửa làn không phải train lại.
+- Mọi approach dùng chung. Đổi backend hoặc sửa làn không ghi đè dữ liệu chuẩn và không phải train lại.
 
 ## Vì sao không lưu làn trong checkpoint của approach
 
@@ -25,5 +26,5 @@ Nếu cất làn trong checkpoint (`.pth`) của một approach:
   việc train lại hoặc ghi đè checkpoint.
 
 ```text
-LiDAR/camera ─▶ auto-label + road layer ─▶ road/ (canonical) ─▶ map.xodr, package, Studio
+LiDAR/camera ─▶ prep.road (backend LiDAR / camera) ─▶ road/ (cache) ─▶ map.xodr, package, Studio
 ```

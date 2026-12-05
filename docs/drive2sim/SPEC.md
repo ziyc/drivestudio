@@ -310,3 +310,22 @@ Bước đánh giá PLY bổ sung phải giữ khả năng mở báo cáo chính
 - Chuyển camera trong editor rồi quay lại vẫn hiện bản nháp đang có. Bỏ nháp xoá file nháp
   trên server; tẩy dùng đúng overlay đang hiển thị. Nhiều tab sửa cùng camera được phát hiện
   bằng revision và tải lại khi có xung đột.
+
+
+### Tiền đề L3/L4 cho log tự thu: khung G0–G4 (05/12/2026, thiết kế, chưa cài đặt)
+
+- Tầng chuẩn bị dữ liệu cho cảnh tự thu (có LiDAR hoặc chỉ camera) được tổ chức thành năm nhóm
+  theo **loại dữ liệu đầu ra**, mỗi nhóm có một định dạng đầu ra duy nhất và nhiều backend theo
+  cảm biến:
+  - **G0 (Mask và người):** `sky_masks/`, `dynamic_masks/`, ego mask, SMPL — đã có.
+  - **G1 (Pose ego):** `ego_pose/` khi log thiếu pose tốt (odometry LiDAR/GNSS hoặc `init.slam`).
+  - **G2 (Hình học khởi tạo):** điểm khởi tạo nền và actor (`init.lidar` hoặc `init.depth`), đồng
+    thời hỗ trợ chạy cảnh thuần camera không bắt buộc có file LiDAR để đo depth lúc đánh giá.
+  - **G3 (Nhãn vật thể):** `instances/` (box 3D, track ID, class) và `dynamic_masks/` từ
+    `prep.autolabel` (backend LiDAR hoặc camera).
+  - **G4 (Lớp đường):** `road/` từ `prep.road` để sinh `map.xodr` sát hình học đường thật hơn thay
+    cho tuyến 2 làn giả định, và hiển thị BEV trên Studio.
+- Nhãn tự sinh (G3) và lớp đường tự sinh (G4) là **artifact có cache** trong `cache/`, không ghi đè
+  dữ liệu chuẩn trong `data/<scene_id>/`, để giữ song song và so sánh được với nhãn ground truth.
+- Khi cảnh có ground truth (như nuScenes `scene-0061` cho G3, KITTI-360 `0003` cho G4), stage phải
+  ghi báo cáo đo chất lượng kèm theo kết quả.
