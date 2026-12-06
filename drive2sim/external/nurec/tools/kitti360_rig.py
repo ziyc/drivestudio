@@ -54,8 +54,16 @@ def level_cam0_to_rig(lidar_to_cam0: np.ndarray, lidar_to_pose: np.ndarray) -> n
     ``cam0 -> pose`` is kept; the translation is dropped to keep the rig origin at camera 0.
     """
     cam0_to_pose = lidar_to_pose @ np.linalg.inv(lidar_to_cam0)
+    # Calibration KITTI-360 chỉ có ~7 chữ số nên ma trận xoay lệch trực chuẩn cỡ 1e-6. Instant NuRec
+    # nghịch đảo pose SE(3) bằng chuyển vị và kiểm T_world_base trùng nhau với atol 1e-3 khi ghép
+    # các đoạn; lệch 1e-6 nhân quãng đường ~1 km vượt ngưỡng đó. Chiếu về SO(3) gần nhất (SVD).
+    left, _, right_t = np.linalg.svd(cam0_to_pose[:3, :3])
+    rotation = left @ right_t
+    if np.linalg.det(rotation) < 0:  # SVD có thể trả phản xạ khi ma trận gần suy biến
+        left[:, -1] *= -1
+        rotation = left @ right_t
     out = np.eye(4)
-    out[:3, :3] = cam0_to_pose[:3, :3]
+    out[:3, :3] = rotation
     return out
 
 

@@ -191,7 +191,9 @@ class PrepNcoreStage(Stage):
     """Chuyển đoạn khung của split sang clip NCore V4 (Instant NuRec đọc)."""
 
     # 0.3.0: rig nằm ngang theo hệ pose GPS/IMU (``rig_frame``); clip cũ có world nghiêng
-    version: ClassVar[str] = "0.3.0"
+    # 0.3.1: ma trận xoay rig chiếu về SO(3) (0.3.0 lệch trực chuẩn 1e-6, NuRec báo
+    # "T_world_base must be the same" khi ghép đoạn trên clip 864 khung)
+    version: ClassVar[str] = "0.3.1"
     cacheable: ClassVar[bool] = True
     uses_lidar: ClassVar[bool] = False
     inputs: ClassVar[dict[str, str]] = {"scene": "scene", "split": "split"}

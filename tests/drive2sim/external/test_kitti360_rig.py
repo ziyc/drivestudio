@@ -56,6 +56,16 @@ def test_level_rig_sees_the_camera_pitch() -> None:
     assert R_CAM_TO_FLU[2, 2] == 0.0
 
 
+def test_level_rig_rotation_is_exactly_orthonormal() -> None:
+    cam0_to_pose = translate(0.8, 0.0, 1.6) @ rot_y(5.0) @ R_CAM_TO_FLU
+    cam0_to_pose[:3, :3] *= 1.0 + 1e-6  # calibration làm tròn 7 chữ số
+    lidar_to_pose = np.eye(4)
+    lidar_to_cam0 = np.linalg.inv(cam0_to_pose) @ lidar_to_pose
+    rotation = rig.level_cam0_to_rig(lidar_to_cam0, lidar_to_pose)[:3, :3]
+    assert np.abs(rotation.T @ rotation - np.eye(3)).max() < 1e-12
+    assert np.linalg.det(rotation) == pytest.approx(1.0)
+
+
 def test_level_world_keeps_kitti_up() -> None:
     first = translate(10.0, -4.0, 2.0) @ rot_z(30.0) @ rot_y(4.0)  # rig khung đầu, xe chúc 4°
     anchor = rig.world_anchor(first, level=True)
