@@ -36,7 +36,10 @@ NO_VOXELIZE = "--no-voxelize"
 CONTEXT_FRAMES = "--context-frames"
 
 
-CONTEXT_CALLS = [0]  # số lần sampler đã giới hạn chạy; 0 sau khi dựng xong là patch không ăn
+# Mỗi lần sampler giới hạn chạy, nó ghi các ảnh đã chọn (camera<TAB>timestamp) vào file này.
+# NuRec lấy mẫu trong tiến trình con của DataLoader (fork), nên biến đếm trong bộ nhớ không về tới
+# tiến trình chính; file thì về. Rỗng sau khi dựng xong là patch không ăn.
+CONTEXT_LOG: list[Path] = []
 
 
 def restrict_context_sampler(sampler_type: type, allowed: dict[str, list[int]]) -> None:
@@ -75,7 +78,6 @@ def restrict_context_sampler(sampler_type: type, allowed: dict[str, list[int]]) 
         Raises:
             ValueError: Nếu camera không còn ảnh train để chọn.
         """
-        CONTEXT_CALLS[0] += 1
         indices = {}
         restricted = {}
         for camera, timestamps in camera_frame_timestamps_us.items():
@@ -85,12 +87,34 @@ def restrict_context_sampler(sampler_type: type, allowed: dict[str, list[int]]) 
             indices[camera] = keep
             restricted[camera] = timestamps[keep]
         sampled = original(self, sample_idx, restricted, time_intervals, rng)
-        return {
+        chosen = {
             camera: [int(indices[camera][index]) for index in frames]
             for camera, frames in sampled.items()
         }
+        if CONTEXT_LOG:
+            with CONTEXT_LOG[0].open("a", encoding="utf-8") as log:
+                for camera, frames in chosen.items():
+                    times = camera_frame_timestamps_us[camera]
+                    log.writelines(f"{camera}\t{int(times[i])}\n" for i in frames)
+        return chosen
 
     sampler_type.sample_frame_batch = sample
+
+
+def check_context_log(path: Path, allowed: dict[str, list[int]]) -> str:
+    """Lỗi của file ghi context (rỗng: sampler không chạy; ảnh ngoài tập train), hoặc ``""``."""
+    lines = path.read_text(encoding="utf-8").splitlines() if path.is_file() else []
+    if not lines:
+        return "sampler giới hạn context không được gọi lần nào"
+    allowed_sets = {camera: set(times) for camera, times in allowed.items()}
+    outside = []
+    for line in lines:
+        camera, time = line.split("\t")
+        if int(time) not in allowed_sets.get(camera, set()):
+            outside.append(line)
+    if outside:
+        return f"{len(outside)} ảnh context ngoài tập train, ví dụ {outside[0]}"
+    return ""
 
 
 def rename_outputs(ply_dir: Path, part: int) -> list[Path]:
@@ -133,6 +157,8 @@ def main() -> int:
 
         index = args.index(CONTEXT_FRAMES)
         allowed = json.loads(Path(args[index + 1]).read_text(encoding="utf-8"))
+        CONTEXT_LOG.append(Path(args[index + 1]).with_suffix(".used.tsv"))
+        CONTEXT_LOG[0].unlink(missing_ok=True)
         args = args[:index] + args[index + 2 :]
         for sampler in (
             samplers.AdaptiveSequentialFrameBatchSampler,
@@ -149,14 +175,13 @@ def main() -> int:
         )
         print("Không giới hạn số Gaussian: bỏ bước voxel hoá khi ghép", flush=True)
     code = cli.main(args)
-    if CONTEXT_FRAMES in sys.argv[1:] and not CONTEXT_CALLS[0]:
-        # NuRec dùng sampler khác hai lớp đã thay: context có thể đã lấy cả khung test.
-        print(
-            "LỖI: sampler giới hạn context không được gọi lần nào; context có thể chứa khung test",
-            flush=True,
-        )
-        return code or 3
-    print(f"Context chỉ ảnh train: {CONTEXT_CALLS[0]} lượt lấy mẫu", flush=True)
+    if CONTEXT_LOG:
+        problem = check_context_log(CONTEXT_LOG[0], allowed)
+        if problem:
+            print(f"LỖI: {problem}; context có thể chứa khung test", flush=True)
+            return code or 3
+        used = len(CONTEXT_LOG[0].read_text(encoding="utf-8").splitlines())
+        print(f"Context chỉ ảnh train: {used} ảnh, ghi ở {CONTEXT_LOG[0].name}", flush=True)
     return code
 
 

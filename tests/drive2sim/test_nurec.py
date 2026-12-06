@@ -565,15 +565,45 @@ def test_nurec_sampler_never_uses_held_out_nearest_frame() -> None:
 
     restrict_context_sampler(Sampler, {"front": [0, 200], "left": [100]})
     timestamps = {"front": np.array([0, 100, 200]), "left": np.array([0, 100, 200])}
-    from drive2sim.external.nurec.tools import nurec_predict
 
-    before = nurec_predict.CONTEXT_CALLS[0]
     selected = Sampler().sample_frame_batch(0, timestamps, [])
     assert selected == {"front": [0], "left": [1]}
-    assert nurec_predict.CONTEXT_CALLS[0] == before + 1  # main() báo lỗi nếu đếm vẫn là 0
     assert timestamps["front"].tolist() == [0, 100, 200]
     with pytest.raises(ValueError, match="không có ảnh train"):
         Sampler().sample_frame_batch(0, {"unknown": np.array([100])}, [])
+
+
+def test_nurec_context_log_survives_worker_processes(tmp_path: Path) -> None:
+    # NuRec lấy mẫu trong tiến trình con (DataLoader, fork): ảnh đã chọn phải về tới tiến trình
+    # chính qua file, và main() báo lỗi khi file rỗng hoặc có ảnh ngoài tập train.
+    np = pytest.importorskip("numpy")
+    import multiprocessing
+
+    from drive2sim.external.nurec.tools import nurec_predict
+
+    class Sampler:
+        def sample_frame_batch(
+            self, sample: int, timestamps: dict, intervals: list, rng: object = None
+        ) -> dict[str, list[int]]:
+            return {camera: [0] for camera in timestamps}
+
+    allowed = {"front": [0, 200]}
+    nurec_predict.restrict_context_sampler(Sampler, allowed)
+    log = tmp_path / "context_frames.used.tsv"
+    nurec_predict.CONTEXT_LOG[:] = [log]
+    try:
+        assert "không được gọi" in nurec_predict.check_context_log(log, allowed)
+        process = multiprocessing.get_context("fork").Process(
+            target=Sampler().sample_frame_batch, args=(0, {"front": np.array([0, 100, 200])}, [])
+        )
+        process.start()
+        process.join()
+        assert log.read_text() == "front\t0\n"
+        assert nurec_predict.check_context_log(log, allowed) == ""
+        log.write_text("front\t100\n")
+        assert "ngoài tập train" in nurec_predict.check_context_log(log, allowed)
+    finally:
+        nurec_predict.CONTEXT_LOG.clear()
 
 
 def test_refinement_uses_train_pairs_with_dense_held_out_camera(
