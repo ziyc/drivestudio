@@ -3,7 +3,8 @@
 #
 #   bash envs/week05_vast.sh up <offer_id> <thư mục file KITTI-360 chính thức>
 #   bash envs/week05_vast.sh status      # tiến độ trên máy thuê và bộ canh
-#   bash envs/week05_vast.sh destroy     # huỷ máy (hỏi lại); bản đầy đủ chỉ còn trên máy thuê
+#   bash envs/week05_vast.sh archive /media/usb/d2s_week05   # bản đầy đủ (có checkpoint) ra ổ ngoài
+#   bash envs/week05_vast.sh destroy     # huỷ máy (hỏi lại); chạy archive trước
 #
 # Thứ tự (song song chỗ được, để ít giờ máy nhất):
 #   1. thuê máy (đĩa VAST_DISK_GB, mặc định 120 GB: tiền lưu trữ tính theo dung lượng kể cả khi dừng)
@@ -67,9 +68,19 @@ cmd_status() {
   echo "--- bộ canh"; tail -n 3 "$REPO/logs/watchdog.log" 2>/dev/null || echo "chưa chạy"
 }
 
+cmd_archive() {  # mọi run của đợt, bản đầy đủ, vào <dir>/runs/... (cùng bố cục với workdir)
+  local dest="${1:?cần thư mục đích, ví dụ /media/usb/d2s_week05}" run_id n=0
+  mkdir -p "$dest"
+  for run_id in $(vast exec "cut -f2 logs/week05_runs.txt" | sort -u); do
+    D2S_WORKDIR="$dest" bash "$REPO/envs/vast.sh" pull-run "$run_id" && n=$((n + 1))
+  done
+  echo "đã chép $n run vào $dest/runs ($(du -sh "$dest" | cut -f1))"
+}
+
 case "${1:-}" in
+  archive) shift; cmd_archive "$@" ;;
   up) shift; cmd_up "$@" ;;
   status) cmd_status ;;
   destroy) w4 destroy ;;
-  *) sed -n '2,19p' "$0"; exit 2 ;;
+  *) sed -n '2,20p' "$0"; exit 2 ;;
 esac
