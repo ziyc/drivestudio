@@ -250,12 +250,13 @@ def start_run(body: CreateRunBody, request: Request) -> dict:
 def _drivable(record: RunRecord, run_dir: Path, has_nurec_ply: bool, has_checkpoint: bool) -> bool:
     """Run có chạy được trong CARLA không (trang Lái thử, nút "Chạy trong CARLA").
 
-    Run NuRec cần PLY của model; run dòng DriveStudio cần ``Renderer`` L2 (checkpoint), hoặc gói
-    xem trước 0.3 trở lên (``carla_package``), nên run PVG có gói cũng lái thử được.
+    Run Instant NuRec (cả Hybrid: có stage ``train.nurec``) cần PLY của model; run dòng
+    DriveStudio cần ``Renderer`` L2 (checkpoint), hoặc gói xem trước 0.3 trở lên
+    (``carla_package``), nên run PVG có gói cũng lái thử được.
     """
     if record.status != "succeeded":
         return False
-    if record.approach.approach_id == "nurec":
+    if any(stage.stage_id == "train.nurec" for stage in record.stages):  # nurec, nurec_hybrid
         return has_nurec_ply
     if record.level in ("L2", "L3", "L4") and has_checkpoint:
         return True

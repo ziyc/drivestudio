@@ -83,6 +83,38 @@ Mục đích: xác nhận trang Môi trường cài được và báo đúng tr�
 
 Mang về: bảng kết quả từng mục (ghi vào tài liệu), log cài của các mục lỗi.
 
+## E. Hybrid "Instant NuRec + NuRec" (NuRec của NVIDIA)
+
+Mục đích: chạy lần đầu nhánh `nurec_hybrid_full`. Instant NuRec dựng PLY gộp, rồi NuRec
+(github.com/NVIDIA/NuRec, `release/26.10`) khởi tạo lớp nền từ PLY đó và train theo cảnh. Code viết
+theo tài liệu NVIDIA, chưa chạy thật.
+
+Cần: GPU > 24 GB (khuyến nghị 48 GB: A100, L40S, H100…), driver R580+, Docker 23.0.1+ có Buildx,
+NVIDIA Container Toolkit 1.13.5+, môi trường Instant NuRec (mục B). Build NuRec lần đầu khoảng 25
+phút trên 16 nhân.
+
+```bash
+bash envs/install_nurec_full.sh
+d2s run start nurec_hybrid_full --scene kitti360_0003_long --split every8_stereo_long
+```
+
+Những chỗ phải kiểm tra, vì tài liệu không nói rõ:
+
+1. Clip NCore của `prep.ncore` có đúng định dạng NuRec cần không (tài liệu chỉ nói NCore V4 cho
+   Instant NuRec). Nếu `ncore-aux-data` hay train báo lỗi định dạng, ghi lại lỗi.
+2. Tên LiDAR `lidar_velodyne` và tên camera của clip được NuRec nhận không.
+3. Preset `car2sim_6cam.yaml` dùng được với 2–4 camera của KITTI-360 không.
+4. `eval.nurec_full/nurec_metrics.json` có những khoá nào. Nếu thiếu `test/ssim` hoặc `test/lpips`
+   thì không có `summary.json`; ghi lại khoá thực tế để sửa `make_summary`.
+5. `render.nurec_full_video`: lệnh `render --export-video` ghi video ở đâu.
+
+Giới hạn đã biết: NuRec không có khoá chọn khung test, nên khung test của split cũng vào train.
+Điểm `nurec-val` vì vậy không so ngang được với các phương pháp khác.
+
+Mang về: log của ba stage (`train.nurec_full`, `eval.nurec_full`, `render.nurec_full_video`),
+`train_stats.json`, `nurec_metrics.json`, `nurec_run/config/parsed.yaml`, video, manifest. USDZ và
+checkpoint chỉ mang về nếu cần render lại.
+
 ## Code liên quan
 
 | Việc | Code | Test |
@@ -90,4 +122,5 @@ Mang về: bảng kết quả từng mục (ghi vào tài liệu), log cài củ
 | Ghép trời vào chase NuRec | `render.nurec_video` (`sky`), `external/nurec/tools/ncore_render_chase.py` (`--export-views`, `--sky-views`), `ncore_sky_views.py` | `tests/drive2sim/stages/render/test_nurec_chase.py` |
 | Đo chỗ nối chunk | `drive2sim/scripts/chunk_seam.py` | `tests/drive2sim/scripts/test_chunk_seam.py` |
 | Manifest tái lập | `drive2sim/scripts/repro_manifest.py` | `tests/drive2sim/scripts/test_repro_manifest.py` |
+| Hybrid Instant NuRec + NuRec | `drive2sim/external/nurec/full.py`, `tools/nurec_dev.sh`, `envs/install_nurec_full.sh`, stage `train.nurec_full`, `eval.nurec_full`, `render.nurec_full_video`, `approaches/nurec_hybrid_full.yaml` | `tests/drive2sim/stages/test_nurec_full.py` |
 | Đặt tham số khi xuất lại | `d2s export ... --set KHOÁ=GIÁ_TRỊ` | `tests/drive2sim/cli/test_export_sets.py` |

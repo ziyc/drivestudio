@@ -160,6 +160,11 @@ export function RunPage({ runId }: { runId: string }) {
   if (run.error) return <div className="page"><ErrorBox error={run.error} /></div>;
   if (!run.data) return <div className="page"><Loading rows={6} /></div>;
   const data = run.data;
+  // Run Instant NuRec ra PLY, kể cả Hybrid Refinement (nurec_hybrid): nhận theo stage train.nurec.
+  // Hybrid "Instant NuRec + NuRec" (train.nurec_full) ra USDZ, không có PLY: không dùng các nút PLY.
+  const isNurec =
+    (data.stages?.some((s) => s.stage_id === "train.nurec") ?? false) &&
+    !(data.stages?.some((s) => s.stage_id === "train.nurec_full") ?? false);
   const status = live.statuses.__run__ ?? data.status;
   const shownStatus = runStatus(data, live.statuses.__run__);
   const active = status === "running" || status === "pending";
@@ -188,7 +193,7 @@ export function RunPage({ runId }: { runId: string }) {
   const canCarla =
     data.drivable ??
     (data.executor === "local" &&
-      (data.approach.approach_id === "nurec" ||
+      (isNurec ||
         (trainSucceeded && (approachLevel === "L2" || approachLevel === "L3" || approachLevel === "L4"))));
 
   const action = async (label: string, path: string, body?: unknown) => {
@@ -271,20 +276,20 @@ export function RunPage({ runId }: { runId: string }) {
                   </button>
                 )}
                 {/* run NuRec không có checkpoint drivestudio: không xuất gói xem trước được */}
-                {!splats.data?.preview && data.approach.approach_id !== "nurec" && (
+                {!splats.data?.preview && !isNurec && (
                   <button className="btn" onClick={() => action(t("run.toast.export", { kind: "preview" }), `${base}/export`, { kind: "preview" })}>
                     <Download size={19} />
                     {t("run.action.export_preview")}
                   </button>
                 )}
                 {/* run NuRec tạo trước khi có stage video: thêm video đi dọc đoạn đường */}
-                {data.approach.approach_id === "nurec" && !data.stages?.some((s) => s.stage_id === "render.nurec_video") && (
+                {isNurec && !data.stages?.some((s) => s.stage_id === "render.nurec_video") && (
                   <button className="btn" onClick={() => action(t("run.toast.export", { kind: "video" }), `${base}/export`, { kind: "video" })} title={t("run.action.export_video_help")}>
                     <Download size={19} />
                     {t("run.action.export_video")}
                   </button>
                 )}
-                {data.approach.approach_id === "nurec" && data.executor === "local" && !data.stages?.some((s) => s.stage_id === "train.nurec_refine" && Number(s.params?.iters ?? 0) > 0) && (
+                {isNurec && data.executor === "local" && !data.stages?.some((s) => s.stage_id === "train.nurec_refine" && Number(s.params?.iters ?? 0) > 0) && (
                   <button className="btn" onClick={() => setRefine({ iters: 30000, strategy: "none" })} title={t("run.action.refine_help")}>
                     <Sparkles size={19} />
                     {t("run.action.refine")}
@@ -542,7 +547,7 @@ export function RunPage({ runId }: { runId: string }) {
                 )}
               </div>
             )}
-              {!active && <RunDownloads runId={runId} nurec={data.approach.approach_id === "nurec"} />}
+              {!active && <RunDownloads runId={runId} nurec={isNurec} />}
               <RunConfig data={data} stages={stages} approach={approaches?.[data.approach.approach_id]} />
             </div>
           )}
@@ -651,7 +656,7 @@ export function RunPage({ runId }: { runId: string }) {
             </div>
           )}
 
-          {tab === "artifacts" && !active && <RunDownloads runId={runId} nurec={data.approach.approach_id === "nurec"} />}
+          {tab === "artifacts" && !active && <RunDownloads runId={runId} nurec={isNurec} />}
           {tab === "artifacts" && <RunArtifacts
               runId={runId}
               onReexport={
