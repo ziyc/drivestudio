@@ -692,6 +692,38 @@ class _Runner:
             # tiếp) bị huỷ ngay mà không rõ lý do.
             (self.run_dir / D2S_DIR / CANCEL_FILE).unlink(missing_ok=True)
 
+    def _needed_stages(self, wiring: list[dict[str, object]]) -> set[int]:
+        """Chỉ số các stage phải chạy, cùng mọi stage nguồn mà chúng cần đầu vào.
+
+        Stage phải chạy là stage chưa ``succeeded``, hoặc stage không cache chưa có file ``done``.
+        Từ đó lần ngược theo ``wiring``: nguồn của một stage phải chạy cũng cần thư mục kết quả.
+        Stage có cache đã ``succeeded`` mà nằm ngoài tập này thì không phải tính lại khi cache của
+        nó đã bị dọn.
+
+        Args:
+            wiring: Đầu vào của từng stage, như ``wire_inputs`` trả về.
+
+        Returns:
+            Tập chỉ số stage.
+        """
+        pending: list[int] = []
+        for index, stage in enumerate(self.record.stages):
+            if stage.status != "succeeded":
+                pending.append(index)
+                continue
+            cls = self.registry.get(stage.stage_id) if stage.stage_id in self.registry else None
+            done = self.run_dir / D2S_DIR / "stages" / stage.stage_id / DONE_FILE
+            if cls is None or (not cls.cacheable and not done.is_file()):
+                pending.append(index)
+        needed: set[int] = set()
+        while pending:
+            index = pending.pop()
+            if index in needed:
+                continue
+            needed.add(index)
+            pending.extend(source for source in wiring[index].values() if isinstance(source, int))
+        return needed
+
     def _execute_stages(
         self,
         wiring: list[dict[str, object]],
@@ -717,6 +749,7 @@ class _Runner:
                         "message": f"đã tắt {stopped} của trang Xem 3D để giải phóng VRAM",
                     }
                 )
+        needed = self._needed_stages(wiring)
         for index, stage_record in enumerate(self.record.stages):
             stage_id = stage_record.stage_id
             if (self.run_dir / D2S_DIR / CANCEL_FILE).exists():
@@ -745,8 +778,11 @@ class _Runner:
             for input_name, source in wiring[index].items():
                 if isinstance(source, int):
                     source_dir, source_key = artifact_dirs[source], artifact_keys[source]
-                    assert source_dir is not None and source_key is not None
-                    inputs[input_name] = source_dir
+                    assert source_key is not None
+                    # Nguồn bị bỏ qua (cache đã mất, không stage nào cần chạy lại) chỉ có khoá:
+                    # stage này khi đó cũng không chạy (xem _needed_stages).
+                    if source_dir is not None:
+                        inputs[input_name] = source_dir
                     input_keys.append(source_key)
                 else:
                     input_keys.append(self.input_key(str(source), cls.split_content_key))
@@ -760,6 +796,17 @@ class _Runner:
                         self.scene.scene_id, stage_id, cls.version, stage_record.params, input_keys
                     )
                     output_dir = cache.lookup(key)
+                    if (
+                        output_dir is None
+                        and index not in needed
+                        and stage_record.status == "succeeded"
+                        and stage_record.cache_key == key
+                    ):
+                        # Kết quả cache đã bị dọn nhưng không stage nào phía sau còn phải chạy
+                        # (ví dụ chỉ xuất lại export.preview): không tính lại, giữ khoá cho các
+                        # stage sau.
+                        artifact_keys[index] = key
+                        continue
                     if output_dir is None:
                         stage_record.cache_key, stage_record.cache_hit = key, False
                         self.start_stage(stage_record)
