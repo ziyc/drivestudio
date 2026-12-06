@@ -86,3 +86,17 @@ def test_lidar_to_pose_from_calibration_files(tmp_path: Path) -> None:
     got = rig.lidar_to_pose_from_calibration(tmp_path)
     assert got is not None
     assert np.allclose(got, cam0_to_pose @ np.linalg.inv(cam0_to_velo))
+
+
+def test_rig_rotation_is_exact_so_rigid_inverse_matches() -> None:
+    # R_rect_00 của KITTI-360 chỉ trực chuẩn tới ~1e-6; Instant NuRec nghịch đảo pose bằng R^T, sai
+    # số đó nhân quãng đường ~1 km làm hỏng bước gộp đoạn (T_world_base lệch quá 1e-3).
+    skew = np.eye(3) + np.array([[0, 2e-6, 0], [0, 0, 0], [1e-6, 0, 0]])
+    rotation = rig.orthonormal(skew)
+    assert np.abs(rotation.T @ rotation - np.eye(3)).max() < 1e-12
+    assert np.linalg.det(rotation) > 0
+    assert np.abs(rotation - skew).max() < 1e-5
+    lidar_to_pose = np.eye(4)
+    lidar_to_pose[:3, :3] = skew
+    out = rig.level_cam0_to_rig(np.eye(4), lidar_to_pose)[:3, :3]
+    assert np.abs(out.T @ out - np.eye(3)).max() < 1e-12

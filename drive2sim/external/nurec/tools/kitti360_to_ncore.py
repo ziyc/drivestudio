@@ -40,7 +40,7 @@ import io
 import json
 import pickle
 import pickle_compat  # reads NumPy-2 pickles on NumPy 1.x (tools/pickle_compat.py)
-from kitti360_rig import level_cam0_to_rig, lidar_to_pose_from_calibration, world_anchor  # drive2sim
+from kitti360_rig import level_cam0_to_rig, lidar_to_pose_from_calibration, orthonormal, world_anchor  # drive2sim
 import sys
 import tarfile
 from pathlib import Path
@@ -478,6 +478,8 @@ def convert(args) -> Path:
     rig_to_kworld = np.stack([poses[f] @ np.linalg.inv(cam0_to_rig) for f in fids])
     rig_to_world = np.linalg.inv(world_anchor(rig_to_kworld[0], level))[None] @ rig_to_kworld
     rig_to_world[:, 3, :] = [0, 0, 0, 1]
+    for pose in rig_to_world:  # drive2sim: exact rotations, Instant NuRec inverts poses as R^T
+        pose[:3, :3] = orthonormal(pose[:3, :3])
     log(f"trajectory length {np.linalg.norm(np.diff(rig_to_world[:, :3, 3], axis=0), axis=1).sum():.1f} m")
 
     out = Path(args.out)

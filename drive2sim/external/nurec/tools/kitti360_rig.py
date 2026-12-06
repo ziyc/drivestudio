@@ -47,6 +47,21 @@ def lidar_to_pose_from_calibration(data: Path) -> Optional[np.ndarray]:
     return cam0_to_pose @ np.linalg.inv(cam0_to_velo)
 
 
+def orthonormal(rotation: np.ndarray) -> np.ndarray:
+    """Nearest rotation matrix (SVD).
+
+    KITTI-360 calibration and poses are rotations only to about 1e-6 (R_rect_00, 7-digit poses);
+    Instant NuRec inverts poses as rigid transforms (R^T), so the residual times a ~1 km trajectory
+    broke its chunk merge check (atol 1e-3 on T_world_base).
+    """
+    u, _, vt = np.linalg.svd(rotation)
+    out = u @ vt
+    if np.linalg.det(out) < 0:
+        u[:, -1] *= -1
+        out = u @ vt
+    return out
+
+
 def level_cam0_to_rig(lidar_to_cam0: np.ndarray, lidar_to_pose: np.ndarray) -> np.ndarray:
     """Rectified camera 0 -> rig, where the rig has the pose frame's axes and camera 0's origin.
 
@@ -55,7 +70,7 @@ def level_cam0_to_rig(lidar_to_cam0: np.ndarray, lidar_to_pose: np.ndarray) -> n
     """
     cam0_to_pose = lidar_to_pose @ np.linalg.inv(lidar_to_cam0)
     out = np.eye(4)
-    out[:3, :3] = cam0_to_pose[:3, :3]
+    out[:3, :3] = orthonormal(cam0_to_pose[:3, :3])
     return out
 
 
