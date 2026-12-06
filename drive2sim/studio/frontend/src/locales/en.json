@@ -1692,5 +1692,6 @@
   "new.chunk.summary": "{count} chunks over {frames} frames",
   "new.chunk.owned": "Kept when joining: {from}–{to}",
   "new.chunk.legend": "Light bar: the frames a chunk trains on. Dark bar: the frames it keeps in the joined video.",
-  "new.action.start_chunks": "Create {count} runs"
+  "new.action.start_chunks": "Create {count} runs",
+  "new.env.check.nurec_full": "NVIDIA NuRec (Docker)"
 }

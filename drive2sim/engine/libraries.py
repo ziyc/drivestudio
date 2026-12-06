@@ -71,6 +71,19 @@ CATALOG: list[dict] = [
         "size": "~7 GB", "minutes": 15,
     },
     {
+        "id": "env-nurec-full", "group": "Môi trường", "name": "NuRec (NVIDIA)",
+        "desc": "NuRec train theo cảnh, khởi tạo từ PLY của Instant NuRec, cho phương pháp Hybrid "
+        "\"Instant NuRec + NuRec\". Mã nguồn nhánh release/26.10, Docker image nurec_dev:local "
+        "build tại máy (cần Docker có Buildx, NVIDIA Container Toolkit, driver R580+); train cần "
+        "GPU trên 24 GB.",
+        "links": [
+            ["GitHub", "https://github.com/NVIDIA/NuRec"],
+            ["Tài liệu", "https://docs.nvidia.com/nurec/"],
+        ],
+        "check": ("nurec_full", None), "install": ("env", "nurec_full", 1),
+        "requires": ["env-nurec"], "size": "chưa đo (Docker image)", "minutes": 30,
+    },
+    {
         "id": "env-fixer", "group": "Môi trường", "name": "Fixer (NVIDIA)",
         "desc": "Mô hình diffusion một bước của NVIDIA vá ảnh render ở góc lệch làn cho vòng "
         "Fixer của Instant NuRec (train.nurec_refine, fixer: true). Venv Python 3.10 riêng "
@@ -544,6 +557,14 @@ def item_status(item: dict) -> dict:
             }
         except (RuntimeError, OSError, subprocess.TimeoutExpired) as exc:
             return {"status": "missing", "found": str(exc)}
+    if kind == "nurec_full":
+        from drive2sim.external.nurec import full
+
+        problems = full.environment_problems()
+        if not problems:
+            return {"status": "ok", "found": str(full.nurec_full_dir())}
+        started = (full.nurec_full_dir() / "deps").is_dir()
+        return {"status": "partial" if started else "missing", "found": "; ".join(problems)}
     if kind == "fixer":
         from drive2sim.external.fixer import fixer_home, fixer_python
 

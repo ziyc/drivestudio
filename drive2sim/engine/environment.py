@@ -49,6 +49,7 @@ _CHECK_LABELS = {
     "pytorch": "PyTorch",
     "cuda": "CUDA của PyTorch",
     "nurec_source": "mã nguồn Instant NuRec",
+    "nurec_full": "NuRec của NVIDIA (bash envs/install_nurec_full.sh)",
     "nurec_env": "môi trường Python của Instant NuRec",
     "nurec_checkpoint": "checkpoint Instant NuRec",
     "xsim_source": "mã nguồn XSIM",
@@ -80,6 +81,7 @@ def environment_check(
     needs_smpl: bool = False,
     workdir_root: Optional[Path] = None,
     smpl_optional: bool = False,
+    needs_nurec_full: bool = False,
 ) -> dict[str, Any]:
     """Bảng kiểm tra môi trường cho một codebase.
 
@@ -88,6 +90,7 @@ def environment_check(
         needs_smpl: Approach có dựng người bằng SMPL không (có stage ``prep.smpl``); khi đó cần
             thêm file mô hình SMPL (``drive2sim.paths.find_smpl_model``).
         workdir_root: Thư mục làm việc, một trong các chỗ tìm file SMPL.
+        needs_nurec_full: Plan có ``train.nurec_full``: kiểm thêm NuRec của NVIDIA.
         smpl_optional: SMPL chỉ có thể cần (tuỳ chọn ``auto`` chưa biết split có người không):
             thiếu file thì ``warn`` thay vì ``missing``.
 
@@ -109,7 +112,7 @@ def environment_check(
             "message": None,
         }
     if env == "nurec":
-        return _nurec_check()
+        return _nurec_check(needs_nurec_full)
     if env == "xsim":
         # Chuẩn bị dữ liệu và chấm điểm của run XSIM chạy ở môi trường chính: kiểm cả hai.
         return _xsim_check(
@@ -178,9 +181,14 @@ def environment_check(
     return result
 
 
-def _nurec_check() -> dict[str, Any]:
-    """Bảng kiểm tra môi trường của Instant NuRec (``drive2sim/external/nurec``)."""
+def _nurec_check(needs_full: bool = False) -> dict[str, Any]:
+    """Bảng kiểm tra môi trường của Instant NuRec (``drive2sim/external/nurec``).
+
+    ``needs_full``: plan có ``train.nurec_full`` (Hybrid "Instant NuRec + NuRec"): thêm mục NuRec
+    của NVIDIA (mã nguồn, Docker, image ``nurec_dev:local``).
+    """
     from drive2sim.external import nurec
+    from drive2sim.external.nurec import full
 
     gpus = _gpus()
     checks = [
@@ -192,6 +200,16 @@ def _nurec_check() -> dict[str, Any]:
         },
         *nurec.environment_checks(),
     ]
+    if needs_full:
+        problems = full.environment_problems()
+        checks.append(
+            {
+                "id": "nurec_full",
+                "level": "missing" if problems else "ok",
+                "found": "; ".join(problems) if problems else str(full.nurec_full_dir()),
+                "expected": full.BRANCH,
+            }
+        )
     levels = {check["level"] for check in checks}
     level = "missing" if "missing" in levels else "warn" if "warn" in levels else "ok"
     result: dict[str, Any] = {
@@ -305,7 +323,10 @@ class EnvironmentMissingError(Exception):
 
 
 def require_local_environment(
-    codebase: str, needs_smpl: bool = False, workdir_root: Optional[Path] = None
+    codebase: str,
+    needs_smpl: bool = False,
+    workdir_root: Optional[Path] = None,
+    needs_nurec_full: bool = False,
 ) -> dict[str, Any]:
     """Dừng sớm nếu máy này thiếu môi trường để chạy approach trên máy.
 
@@ -316,6 +337,7 @@ def require_local_environment(
         codebase: Trường ``codebase`` của file approach.
         needs_smpl: Run có stage tạo artifact ``smpl`` (cần file mô hình SMPL).
         workdir_root: Thư mục làm việc, một chỗ tìm file SMPL.
+        needs_nurec_full: Plan có ``train.nurec_full``.
 
     Returns:
         Kết quả ``environment_check`` khi không thiếu gì.
@@ -324,7 +346,12 @@ def require_local_environment(
         EnvironmentMissingError: Nếu mức là ``missing``; thông báo theo
             ``missing_environment_message``.
     """
-    env = environment_check(codebase, needs_smpl=needs_smpl, workdir_root=workdir_root)
+    env = environment_check(
+        codebase,
+        needs_smpl=needs_smpl,
+        workdir_root=workdir_root,
+        needs_nurec_full=needs_nurec_full,
+    )
     if env["message"]:
         raise EnvironmentMissingError(env["message"], env)
     return env

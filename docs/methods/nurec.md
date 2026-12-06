@@ -61,8 +61,10 @@ Hybrid có hai phương pháp, cùng nhận PLY của Instant NuRec làm điểm
 - `nurec_hybrid_full` (Instant NuRec + NuRec): NuRec của NVIDIA (github.com/NVIDIA/NuRec,
   `release/26.10`, chạy trong Docker) khởi tạo lớp nền từ PLY rồi train theo cảnh
   (`train.nurec_full`), chấm bằng `mode=val` (`eval.nurec_full`, giao thức `nurec-val`) và render
-  từ USDZ (`render.nurec_full_video`). NuRec không chọn được khung test, nên khung test cũng vào
-  train. Chưa chạy thật: runbook mục E.
+  từ USDZ (`render.nurec_full_video`). Khung test của split không vào train: sampler `holdout`
+  của NuRec (đọc từ mã nguồn `release/26.10`, `nurec/datasets/samplers/holdout.py`) loại chúng,
+  `val` chấm đúng chúng ở độ phân giải gốc, bật SSIM, LPIPS (preset mặc định chấm khung đã train,
+  chỉ PSNR, nửa độ phân giải). Chưa chạy thật: runbook mục E.
 
 Approach `nurec` để `refine_iters` mặc định 0 (feed-forward thuần).
 

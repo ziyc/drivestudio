@@ -10,9 +10,11 @@ cảnh. Các bước, đều chạy trong container NuRec (``drive2sim/external/
 3. ``mode=train`` với preset ``car2sim_6cam``,
    ``+model.layers.background.initialization.path=<scene_nurec.ply của train.nurec>``.
 
-Giới hạn đã biết: NuRec không có khoá chọn khung test (chỉ chọn theo camera và khoảng thời gian),
-nên khung test của split cũng vào train; điểm của ``eval.nurec_full`` vì vậy không so ngang được
-với phương pháp khác. ``train_stats.json`` ghi ``test_frames_in_training: true``.
+Khung test của split không vào train: sampler ``holdout`` của NuRec loại chúng khỏi train và
+``mode=val`` chấm đúng chúng (``full.holdout_overrides``); SSIM, LPIPS được bật. Khung test phải
+cách đều trong clip (split ``every_nth_frame:N`` trên đoạn khung liền nhau). Còn khác giao thức của
+``eval.ncore`` (vùng chấm, cách tính LPIPS), nên ``eval.nurec_full`` ghi giao thức riêng.
+LiDAR của mọi khung vẫn vào train, như các approach DriveStudio.
 
 Kết quả (thư mục ``nurec_run/``): ``artifacts/last.usdz``, ``checkpoints/last.ckpt``,
 ``config/parsed.yaml``. Không có PLY: chấm và render đi qua lệnh của NuRec (``eval.nurec_full``,
@@ -32,6 +34,7 @@ from drive2sim.engine.registry import register_stage
 from drive2sim.engine.stage import Stage, StageContext
 from drive2sim.external.nurec import full
 from drive2sim.stages.commands import LOG_FILE, run_logged
+from drive2sim.stages.eval.ncore import clip_test_indices
 from drive2sim.stages.prep.ncore import CLIP_FILE
 from drive2sim.stages.train.nurec import MERGED_PLY, STATS_FILE
 
@@ -47,7 +50,7 @@ class NurecFullParams(BaseModel):
     Attributes:
         max_epochs: Số epoch (preset NVIDIA: 1 epoch = 30.000 mẫu).
         use_lidar: Đưa LiDAR của clip vào train (``dataset.lidar_ids``).
-        val_front_only: Chỉ chấm camera trước như preset NVIDIA; tắt thì chấm mọi camera.
+        val_front_only: Chỉ chấm camera trước như preset NVIDIA; tắt thì chấm mọi camera đã train.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -115,6 +118,13 @@ class TrainNurecFullStage(Stage):
             for c in ctx.split.cameras
             if c in clip["sensors"] and c not in ctx.split.test_only_cameras
         ]
+        try:
+            start, step = full.holdout(
+                clip_test_indices(clip, [frame for frame, _ in ctx.split.test]),
+                len(clip["frame_ids"]),
+            )
+        except full.HoldoutError as error:
+            raise RuntimeError(str(error)) from None
         manifest = link_clip(inputs["clip"], out / DATA_DIR, clip["clip"])
         log = out / LOG_FILE
         started = time.monotonic()
@@ -133,6 +143,7 @@ class TrainNurecFullStage(Stage):
                 init_ply,
                 params.max_epochs,
                 val_cameras=() if params.val_front_only else cameras,
+                extra=[*full.holdout_overrides(start, step), *full.metric_overrides()],
             ),
             log,
             should_stop=ctx.should_stop,
@@ -156,8 +167,8 @@ class TrainNurecFullStage(Stage):
                 "cameras": cameras,
                 "lidars": lidars,
                 "run_dir": run_dir.relative_to(out).as_posix(),
-                # NuRec không có khoá chọn khung test: khung test của split cũng vào train.
-                "test_frames_in_training": True,
+                "holdout": {"start": start, "step": step},
+                "test_frames_in_training": False,
             }
         )
         (out / STATS_FILE).write_text(json.dumps(stats, indent=2) + "\n")

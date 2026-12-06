@@ -72,3 +72,33 @@ def test_link_clip_and_find_run_dir(tmp_path: Path) -> None:
         usdz.write_text("x")
         os.utime(outputs / name, (mtime, mtime))
     assert find_run_dir(outputs) == outputs / "new"
+
+
+def test_holdout_matches_every_nth_split() -> None:
+    # Clip 100 khung, split every_nth_frame:8 lấy khung 3, 11, 19, ...
+    assert full.holdout(range(3, 100, 8), 100) == (3, 8)
+    with pytest.raises(full.HoldoutError, match="cách đều"):
+        full.holdout([3, 11, 20], 100)
+    with pytest.raises(full.HoldoutError, match="cách đều"):
+        full.holdout(range(3, 60, 8), 100)  # thiếu khung test ở cuối clip
+    with pytest.raises(full.HoldoutError, match="ít nhất 2"):
+        full.holdout([5], 100)
+
+
+def test_train_command_keeps_test_frames_out_of_training(tmp_path: Path) -> None:
+    extra = [*full.holdout_overrides(3, 8), *full.metric_overrides()]
+    command = full.train_command(
+        tmp_path / "c.json", tmp_path / "o", ["c1"], [], tmp_path / "p.ply", 1, extra=extra
+    )
+    sampler = "++dataset.samplers.batch_sampler"
+    for key in (
+        f"{sampler}.camera_frame_sampler.name=holdout",
+        f"{sampler}.camera_sensor_sampler.name=uniform",  # coverage đòi cả hai nửa là coverage
+        f"{sampler}.camera_frame_sampler.exclude_frames_start=3",
+        f"{sampler}.camera_frame_sampler.exclude_every_n_frames=8",
+        "++dataset.val_camera_frame_start=3",
+        "++dataset.val_camera_frame_step=8",
+        "++system.test.metrics.lpips.enabled=true",
+    ):
+        assert key in command, key
+    assert "++system.test.metrics.ssim.enabled=true" in full.val_command(tmp_path, tmp_path / "v")

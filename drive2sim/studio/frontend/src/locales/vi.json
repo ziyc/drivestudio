@@ -1692,5 +1692,6 @@
   "new.chunk.summary": "{count} chunk trên {frames} khung",
   "new.chunk.owned": "Giữ lại khi nối: {from}–{to}",
   "new.chunk.legend": "Vạch nhạt: đoạn train của chunk. Vạch đậm: đoạn chunk giữ lại khi nối video.",
-  "new.action.start_chunks": "Tạo {count} run"
+  "new.action.start_chunks": "Tạo {count} run",
+  "new.env.check.nurec_full": "NuRec của NVIDIA (Docker)"
 }

@@ -43,6 +43,7 @@ REPO_DIR = PACKAGE_DIR.parent
 SCRIPTS = {
     "main": "envs/install_main.sh",
     "nurec": "envs/install_nurec.sh",
+    "nurec_full": "envs/install_nurec_full.sh",
     "xsim": "envs/install_xsim.sh",
     "fixer": "envs/install_fixer.sh",
     "carla": "envs/install_carla.sh",
@@ -55,6 +56,7 @@ SCRIPTS = {
 PYTHON: dict[str, Optional[tuple]] = {
     "main": (3, 10),
     "nurec": None,
+    "nurec_full": None,
     "xsim": None,
     "fixer": None,
     "carla": None,
@@ -203,6 +205,7 @@ class InstallFlow:
         item_id = {
             "main": "env-main",
             "nurec": "env-nurec",
+            "nurec_full": "env-nurec-full",
             "fixer": "env-fixer",
             "carla": "env-carla",
             "depth": "env-depth",

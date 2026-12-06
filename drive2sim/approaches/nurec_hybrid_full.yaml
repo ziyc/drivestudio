@@ -2,8 +2,8 @@
 # NuRec của NVIDIA (github.com/NVIDIA/NuRec, release/26.10) dùng PLY đó khởi tạo lớp nền rồi train
 # theo cảnh, như luồng chính thức trong docs.nvidia.com/nurec ("Reconstruct an AV Scene with NuRec").
 # NuRec chạy trong Docker (envs/install_nurec_full.sh), cần GPU > 24 GB; chấm bằng mode=val và render
-# bằng lệnh render của NuRec, vì NuRec ra USDZ chứ không ra PLY. NuRec không có khoá chọn khung test,
-# nên khung test của split cũng vào train: điểm không so ngang được với phương pháp khác.
+# bằng lệnh render của NuRec, vì NuRec ra USDZ chứ không ra PLY. Khung test của split không vào train
+# (sampler holdout của NuRec), val chấm đúng các khung đó với PSNR, SSIM, LPIPS.
 # Chưa chạy thật lần nào: docs/experiments/remote_validation_runbook.md mục E.
 schema_version: d2s-approach/0.3
 approach_id: nurec_hybrid_full

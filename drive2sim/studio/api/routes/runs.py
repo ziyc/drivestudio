@@ -209,6 +209,7 @@ def _require_local(request: Request, approach_id: str, stage_ids: list[str]) -> 
         load_approach(approach_id).codebase,
         needs_smpl=produces_artifact(stage_ids, "smpl"),
         workdir_root=state_of(request).workdir.root,
+        needs_nurec_full="train.nurec_full" in stage_ids,
     )
 
 

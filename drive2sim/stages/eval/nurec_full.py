@@ -6,8 +6,11 @@ Stage này chép số đó sang ``nurec_metrics.json`` và, khi đủ cả PSNR,
 với giao thức ``eval.standard``/``eval.ncore``. Thiếu SSIM hoặc LPIPS thì không ghi
 ``summary.json`` (không bịa số): Studio hiện run chưa có điểm, PSNR vẫn ở ``nurec_metrics.json``.
 
-Không so ngang được với phương pháp khác: NuRec train cả khung test của split (xem
-``train.nurec_full``), và ``mode=val`` chọn khung chấm theo luật của NuRec.
+Khung chấm là khung test của split, không vào train (holdout, xem ``train.nurec_full``), độ phân
+giải gốc. Còn khác ``eval.ncore`` ở vùng chấm (NuRec bỏ tia không hợp lệ; ``eval.ncore`` bỏ thân xe
+và vùng mắt cá ngoài góc dùng được) và cách tính LPIPS, nên giao thức ghi riêng. Muốn cùng giao
+thức hoàn toàn thì đổi Gaussian của NuRec ra PLY rồi chấm bằng ``eval.ncore`` (chưa làm: cần
+USDZ thật để biết định dạng).
 
 File này chứa ``read_metrics``, ``make_summary`` và ``EvalNurecFullStage``.
 """
@@ -119,7 +122,8 @@ class EvalNurecFullStage(Stage):
                     "protocol": PROTOCOL,
                     "source": str(found[-1]),
                     "metrics": metrics,
-                    "test_frames_in_training": stats.get("test_frames_in_training", True),
+                    "test_frames_in_training": stats.get("test_frames_in_training"),
+                    "holdout": stats.get("holdout"),
                 },
                 indent=2,
             )

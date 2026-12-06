@@ -108,8 +108,17 @@ Những chỗ phải kiểm tra, vì tài liệu không nói rõ:
    thì không có `summary.json`; ghi lại khoá thực tế để sửa `make_summary`.
 5. `render.nurec_full_video`: lệnh `render --export-video` ghi video ở đâu.
 
-Giới hạn đã biết: NuRec không có khoá chọn khung test, nên khung test của split cũng vào train.
-Điểm `nurec-val` vì vậy không so ngang được với các phương pháp khác.
+6. Holdout: trong `nurec_run/config/parsed.yaml`, `camera_frame_sampler.name` là `holdout`,
+   `exclude_frames_start`/`exclude_every_n_frames` khớp `holdout` trong `train_stats.json`, và
+   `val_camera_frame_start/step` giống vậy. Chỉ số khung của NuRec tính theo từng camera trong clip;
+   kiểm tra nó trùng chỉ số khung của clip (`clip.json`, `frame_ids`) bằng cách đối chiếu mốc thời
+   gian của vài ảnh `val` với khung test của split. Lệch thì holdout loại nhầm khung.
+7. Mang về danh sách công cụ export của NuRec (`nurec_dev bazelisk run //:run -- --help` và
+   `--help` của từng công cụ export) cùng một `last.usdz`, `last.ckpt`: để viết bộ đổi Gaussian ra
+   PLY, chấm bằng `eval.ncore` cùng giao thức với các phương pháp khác.
+
+Điểm `nurec-val` là điểm trên khung chưa thấy (holdout), đủ PSNR, SSIM, LPIPS, độ phân giải gốc;
+còn khác `eval.ncore` ở vùng chấm và cách tính LPIPS.
 
 Mang về: log của ba stage (`train.nurec_full`, `eval.nurec_full`, `render.nurec_full_video`),
 `train_stats.json`, `nurec_metrics.json`, `nurec_run/config/parsed.yaml`, video, manifest. USDZ và

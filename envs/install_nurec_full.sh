@@ -14,6 +14,7 @@ FROM=1
 while [ $# -gt 0 ]; do
   case "$1" in
     --from) FROM="$2"; shift 2 ;;
+    --python) shift 2 ;;  # Studio truyền Python của nó; NuRec chạy trong Docker nên bỏ qua
     *) echo "không hiểu tham số $1" >&2; exit 2 ;;
   esac
 done
