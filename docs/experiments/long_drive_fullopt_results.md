@@ -170,6 +170,7 @@ Giá chạy 0,575 USD/giờ; giữ máy ở trạng thái dừng tính khoảng 
 - Commit (chờ K): cây làm việc gồm code T1–T9, đường calibration chính thức, ghép trời, `render.novel` thêm `keep_frames` và `chase_*`, `envs/waymo_nurec/`, docs, benchmark `benchmarks/long_fullopt.{yaml,json}`.
 - T9 chấm chung ba mức mặt nạ (cần bước xuất ảnh render của khung test).
 - Reality View của F0, và khung 0–863 cho F1; `preset: chase` ngay trong stage `render.nurec_video`; ghép trời cho chase của NuRec.
+  Cập nhật 06/12/2026: code ghép trời cho chase NuRec (`render.nurec_video` với `sky: true`) và đặt tham số khi xuất lại (`d2s export video <run> --set preset=chase --set sky=true`) đã có, có test bằng dữ liệu giả, chưa chạy thật; các bước chạy ở `docs/experiments/remote_validation_runbook.md`.
 - NuRec Waymo chưa nối vào `prep.ncore` và chưa chạy `pa-front` full data.
 - Máy vast.ai đã huỷ ngày 05/12/2026 theo yêu cầu của K (`vastai show instances` rỗng; số dư còn 3,16 USD), nên không còn tính phí đĩa. Mọi dữ liệu cần dùng đã pull về trước khi huỷ.
 
