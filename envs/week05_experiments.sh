@@ -107,9 +107,9 @@ start_or_resume() {  # <khoá> <đối số d2s run start...>: chạy mới, ho�
   else
     log "$key: d2s run start $*"
     local out
-    out="$(d2s run start "$@" --executor local --json --quiet | tail -1)" || true
+    out="$(d2s run start "$@" --executor local --json --quiet)" || true  # JSON nhiều dòng
     run_id="$(echo "$out" | json_field "['run_id']" 2>/dev/null || true)"
-    if [ -z "$run_id" ]; then log "$key: không tạo được run: $out"; return 1; fi
+    if [ -z "$run_id" ]; then log "$key: không tạo được run: $(echo "$out" | tail -n 20)"; return 1; fi
     record "$key" "$run_id"
     [ "$(status_of "$run_id")" = succeeded ] || { log "$key: $run_id lỗi"; return 1; }
   fi
@@ -138,7 +138,7 @@ step_chunks() {
   if [ -z "$(awk -F'\t' -v k="$key" 'index($1, k) == 1' "$RUNS_FILE")" ]; then
     log "$key: d2s run chunks omnire --split $CHUNK_BASE"
     out="$(d2s run chunks omnire --scene "$SCENE" --split "$CHUNK_BASE" "${OMNIRE_SETS[@]}" \
-      --json --no-run --quiet | tail -1)"
+      --json --no-run --quiet)"
     for run_id in $(echo "$out" | python -c "import json,sys; [print(c['run_id']) for c in json.load(sys.stdin)['chunks']]"); do
       record "$key$i" "$run_id"; i=$((i + 1))
     done

@@ -55,8 +55,20 @@ fetch() {  # ba script chính thức tải vào $RAW/KITTI-360 (data_2d_raw/, da
     [ -n "$(ls "$root/data_2d_raw/$SEQ/$cam/data_rgb" 2>/dev/null | head -1)" ] || fail "thiếu ảnh $cam"
   done
   [ -n "$(ls "$root/data_3d_raw/$SEQ/velodyne_points/data" 2>/dev/null | head -1)" ] || fail "thiếu Velodyne"
+  pack_tars "$root"
   touch "$root/.fetch_done"
   log "FETCH_DONE ($(du -sh "$root" | cut -f1); image_00: $(ls "$root/data_2d_raw/$SEQ/image_00/data_rect" | wc -l) ảnh)"
+}
+
+pack_tars() {  # prep.ncore (converter NCore) đọc data_2d_raw/<seq>_image_0X.tar, data_3d_raw/<seq>.tar
+  # (định dạng bản tải cũ); tar không nén của thư mục đã giải nén, converter tìm file theo tên
+  local root="$1" cam
+  for cam in image_00 image_01 image_02 image_03; do
+    [ -f "$root/data_2d_raw/${SEQ}_$cam.tar" ] ||
+      tar -cf "$root/data_2d_raw/${SEQ}_$cam.tar" -C "$root/data_2d_raw/$SEQ" "$cam"
+  done
+  [ -f "$root/data_3d_raw/$SEQ.tar" ] || tar -cf "$root/data_3d_raw/$SEQ.tar" -C "$root/data_3d_raw" "$SEQ"
+  log "đã đóng tar cho prep.ncore"
 }
 
 ingest() {
@@ -102,6 +114,7 @@ chain() {
 case "${1:-}" in
   chain) chain ;;
   fetch) fetch ;;
+  pack) pack_tars "$RAW/KITTI-360" ;;
   ingest) ingest ;;
   *) sed -n '2,16p' "$0"; exit 2 ;;
 esac
