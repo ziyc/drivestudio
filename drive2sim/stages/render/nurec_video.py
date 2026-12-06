@@ -98,6 +98,8 @@ class NurecVideoParams(BaseModel):
         fixer_dtype: Kiểu số của Fixer, như ``render.novel``.
         keep_frames: Giữ ``fixer_frames/`` (``render/``, ``alpha/``, ``ground/``, ``fixed/``) sau
             khi xong, để ``scripts/novel_metrics.py`` đo; mặc định xoá khi có Fixer.
+        sky: Ghép bầu trời của NuRec (``*.sky.npz`` của ``train.nurec``) vào ảnh chase: thêm bước
+            xuất pose chase và bước lấy mẫu cubemap ở môi trường NuRec (``ncore_sky_views.py``).
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -122,6 +124,7 @@ class NurecVideoParams(BaseModel):
     fixer_mode: Literal["full", "holes"] = "full"
     fixer_dtype: Literal["auto", "bf16", "fp16", "fp32"] = "auto"
     keep_frames: bool = False
+    sky: bool = False
 
     @model_validator(mode="after")
     def _check_chase_options(self) -> "NurecVideoParams":
@@ -133,7 +136,7 @@ class NurecVideoParams(BaseModel):
         chase_only = (
             self.distance_m, self.elevation_deg, self.frames,
             self.shift_right_m or None, self.shift_up_m or None, self.pitch_deg or None,
-            self.fixer or None, self.keep_frames or None,
+            self.fixer or None, self.keep_frames or None, self.sky or None,
         )  # fmt: skip
         if self.preset is None and any(value is not None for value in chase_only):
             raise ValueError(
@@ -186,6 +189,7 @@ def build_chase_commands(
     render_dir: Path,
     camera: str,
     render_id: str,
+    sky_file: Optional[Path] = None,
 ) -> list[list[str]]:
     """Câu lệnh render chase (``ncore_render_chase.py``, môi trường chính) và vòng Fixer.
 
@@ -196,9 +200,14 @@ def build_chase_commands(
         render_dir: Thư mục nhận ``novel.mp4``, ``novel.json`` (``<stage>/<name>/``).
         camera: Tên sensor NCore của camera trước.
         render_id: Định danh ghi vào ``novel.json``.
+        sky_file: ``*.sky.npz`` của run; cần khi ``params.sky``.
 
     Returns:
-        ``[lệnh render]``, thêm hai lệnh Fixer (vá, trộn) khi ``params.fixer``.
+        ``[lệnh render]``; khi ``params.sky`` là ``[xuất pose chase, lấy mẫu trời, render ghép
+        trời]``; thêm hai lệnh Fixer (vá, trộn) khi ``params.fixer``.
+
+    Raises:
+        ValueError: ``params.sky`` mà không có ``sky_file``.
     """
     render = [
         sys.executable, "-u", str(nurec.TOOLS_DIR / "ncore_render_chase.py"),
@@ -214,14 +223,29 @@ def build_chase_commands(
         render += ["--elevation-deg", str(params.elevation_deg)]
     if params.frames is not None:
         render += ["--frames", str(params.frames[0]), str(params.frames[1])]
+    steps: list[list[str]] = []
+    if params.sky:
+        if sky_file is None:
+            raise ValueError("sky: true cần file *.sky.npz của train.nurec")
+        chase_views, chase_sky = render_dir / "chase_views.npz", render_dir / "chase_sky.npz"
+        steps += [
+            [*render, "--export-views", str(chase_views)],
+            [
+                str(nurec.nurec_python()), "-u", str(nurec.TOOLS_DIR / "ncore_sky_views.py"),
+                str(chase_views), str(sky_file), "--out", str(chase_sky),
+                "--max-side", str(max(CHASE_SIZE)),
+            ],
+        ]  # fmt: skip
+        render += ["--sky-views", str(chase_sky)]
     if params.keep_frames or params.fixer:
         render.append("--keep-frames")
+    steps.append(render)
     if not params.fixer:
-        return [render]
+        return steps
     fixer_params = NovelParams(
         fixer=True, fixer_mode=params.fixer_mode, fixer_dtype=params.fixer_dtype
     )
-    return [render, *build_fixer_commands(fixer_params, render_dir)]
+    return [*steps, *build_fixer_commands(fixer_params, render_dir)]
 
 
 def dense_gt_command(
@@ -239,7 +263,7 @@ def dense_gt_command(
 class RenderNurecVideoStage(Stage):
     """Vẽ PLY của NuRec ở mọi khung của clip thành video ``flythrough.mp4``."""
 
-    version: ClassVar[str] = "0.2.0"
+    version: ClassVar[str] = "0.3.0"
     cacheable: ClassVar[bool] = False
     uses_lidar: ClassVar[bool] = False
     inputs: ClassVar[dict[str, str]] = {"model": "model", "clip": "ncore_clip", "split": "split"}
@@ -326,8 +350,19 @@ class RenderNurecVideoStage(Stage):
             log,
             should_stop=ctx.should_stop,
         )  # fmt: skip
+        sky_file = None
+        if params.sky:
+            from drive2sim.scripts.nurec_sky_eval import find_sky_file
+
+            sky_file = find_sky_file(inputs["model"])
         commands = build_chase_commands(
-            params, inputs["model"] / MERGED_PLY, views, render_dir, sensor, make_render_id()
+            params,
+            inputs["model"] / MERGED_PLY,
+            views,
+            render_dir,
+            sensor,
+            make_render_id(),
+            sky_file,
         )
         try:
             for step, command in enumerate(commands):

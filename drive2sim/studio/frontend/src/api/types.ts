@@ -131,6 +131,8 @@ export interface RunAssets {
   video: boolean;
   checkpoint: boolean;
   drivable: boolean;
+  /** Run Instant NuRec có file bầu trời ``*.sky.npz`` (chase ghép trời được). */
+  sky?: boolean;
 }
 
 export interface RunDetail extends RunRecord {
@@ -497,4 +499,26 @@ export interface EditDraft {
   name: string;
   updated_utc: string;
   edit: ActorEdit;
+}
+
+/** Một chunk của nhóm (`/api/chunk-groups`): đoạn khung, đoạn giữ lại khi nối, split và run. */
+export interface ChunkItem {
+  index: number;
+  frame_range: [number, number];
+  owned: [number, number];
+  split_id: string;
+  run_id?: string | null;
+  status?: string | null;
+}
+
+/** Nhóm chunk: các run của một lần dựng cảnh dài theo chunk (`chunk_groups/<group_id>.json`). */
+export interface ChunkGroup {
+  group_id: string;
+  scene_id: string;
+  base_split_id: string;
+  approach_id?: string | null;
+  length: number;
+  overlap: number;
+  created_utc?: string | null;
+  chunks: ChunkItem[];
 }

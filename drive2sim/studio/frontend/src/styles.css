@@ -952,3 +952,11 @@ pre.log.live-log { max-height: 330px; min-height: 120px; overflow: auto; margin:
 .folder-browser-item { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border: 0; border-bottom: 1px solid var(--line); background: transparent; color: inherit; text-align: left; cursor: pointer; font: inherit; font-size: 13px; }
 .folder-browser-item:last-child { border-bottom: 0; }
 .folder-browser-item:hover { background: var(--hover); }
+
+/* Chia chunk ở Chạy mới: mỗi chunk một hàng; vạch nhạt là cả đoạn, vạch đậm là đoạn giữ lại khi nối. */
+.chunk-planner { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.chunk-bars { display: grid; gap: 6px; margin-top: 8px; }
+.chunk-bar-row { display: grid; grid-template-columns: 28px minmax(120px, 1fr) auto auto; gap: 10px; align-items: center; }
+.chunk-bar-track { position: relative; height: 12px; border-radius: 6px; background: var(--sunken); }
+.chunk-bar { position: absolute; top: 0; bottom: 0; border-radius: 6px; background: var(--accent-soft); }
+.chunk-bar.owned { top: 3px; bottom: 3px; background: var(--accent); }

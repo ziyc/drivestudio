@@ -1682,5 +1682,15 @@
   "viewer.actors.focus": "Tới actor",
   "viewer.actors.first_frame": "Tới khung đầu có actor",
   "viewer.edits.more": "Thao tác phiên bản",
-  "viewer.edits.record_format": "Quay góc nhìn hiện tại thành WebM, kèm thông tin bản chỉnh. Đây là video từ trình duyệt."
+  "viewer.edits.record_format": "Quay góc nhìn hiện tại thành WebM, kèm thông tin bản chỉnh. Đây là video từ trình duyệt.",
+  "viewer.asset.sky": "Có trời",
+  "viewer.asset.sky_hint": "Run Instant NuRec có file bầu trời (*.sky.npz): Reality View ghép trời được (sky: true của render.nurec_video)",
+  "new.chunk.enable": "Chia thành chunk (cảnh dài)",
+  "new.chunk.info": "Chia đoạn khung của split thành các chunk chồng nhau; mỗi chunk một split và một run cùng cấu hình. Khi nối, mỗi chunk giữ nửa đoạn chồng phía mình.",
+  "new.chunk.length": "Độ dài chunk (khung)",
+  "new.chunk.overlap": "Độ chồng (khung)",
+  "new.chunk.summary": "{count} chunk trên {frames} khung",
+  "new.chunk.owned": "Giữ lại khi nối: {from}–{to}",
+  "new.chunk.legend": "Vạch nhạt: đoạn train của chunk. Vạch đậm: đoạn chunk giữ lại khi nối video.",
+  "new.action.start_chunks": "Tạo {count} run"
 }

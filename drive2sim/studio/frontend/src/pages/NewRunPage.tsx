@@ -4,7 +4,8 @@
 import { AlertTriangle, CheckCircle2, Cloud, Cpu, Database, Play, RefreshCw, Upload, XCircle, Zap } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, asApiError, post, seg, useApi, type ApiError } from "../api/client";
-import type { Approach, CheckResult, List, Manifest, OptionValue, RunRecord, SceneDetail } from "../api/types";
+import type { Approach, CheckResult, ChunkGroup, List, Manifest, OptionValue, RunRecord, SceneDetail } from "../api/types";
+import { ChunkPlanner, DEFAULT_CHUNKS, type ChunkSettings } from "../components/ChunkPlanner";
 import { ColabSetup, type ColabSetupStatus } from "../components/ColabSetup";
 import { KaggleSetup, type KaggleSetupStatus } from "../components/KaggleSetup";
 import { StageRoad } from "../components/StageRoad";
@@ -61,6 +62,8 @@ export function NewRunPage({
   const [checkedKey, setCheckedKey] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
   const [starting, setStarting] = useState(false);
+  const [chunks, setChunks] = useState<ChunkSettings>(DEFAULT_CHUNKS);
+  const [chunkPreview, setChunkPreview] = useState<ChunkGroup | null>(null);
   const [startError, setStartError] = useState<ApiError | null>(null);
 
   const approach = approaches.data?.items.find((a) => a.approach_id === approachId);
@@ -139,15 +142,14 @@ export function NewRunPage({
     setStarting(true);
     setStartError(null);
     try {
-      const run = await post<RunRecord>("/api/runs", {
-        approach_id: approachId,
-        scene_id: sceneId,
-        split_id: splitId,
-        preset,
-        options,
-        quick,
-        executor,
-      });
+      const body = { approach_id: approachId, scene_id: sceneId, split_id: splitId, preset, options, quick, executor };
+      if (chunks.enabled) {
+        // Nhóm chunk: một run mỗi chunk; mở danh sách run của cảnh để theo dõi cả nhóm.
+        await post<ChunkGroup>("/api/chunk-groups", { ...body, length: chunks.length, overlap: chunks.overlap });
+        go({ page: "runs", sceneId });
+        return;
+      }
+      const run = await post<RunRecord>("/api/runs", body);
       go({ page: "run", runId: run.run_id });
     } catch (err) {
       setStartError(asApiError(err));
@@ -273,6 +275,9 @@ export function NewRunPage({
                 <code>{usedCameras.map((c) => c.camera_id).join(", ")}</code>
                 <InfoTip>{t("lens.hint")}</InfoTip>
               </p>
+            )}
+            {sceneId && splitId && (
+              <ChunkPlanner sceneId={sceneId} splitId={splitId} value={chunks} onChange={setChunks} onPreview={setChunkPreview} />
             )}
             {scenes.data?.total === 0 && (
               <div style={{ marginTop: 15 }}>
@@ -621,11 +626,13 @@ export function NewRunPage({
               <button
                 className="btn primary"
                 onClick={start}
-                disabled={!checkIsCurrent || starting || !approachMatchesTab}
+                disabled={!checkIsCurrent || starting || !approachMatchesTab || (chunks.enabled && !chunkPreview)}
                 style={{ minHeight: 38, width: "100%" }}
               >
                 <Play size={19} />
-                {t(checking ? "workspace.checking" : starting ? "new.action.starting" : executor === "kaggle" ? "new.action.start_kaggle" : executor === "colab" ? "new.action.start_colab" : "new.action.start")}
+                {chunks.enabled && chunkPreview && !checking && !starting
+                  ? t("new.action.start_chunks", { count: chunkPreview.chunks.length })
+                  : t(checking ? "workspace.checking" : starting ? "new.action.starting" : executor === "kaggle" ? "new.action.start_kaggle" : executor === "colab" ? "new.action.start_colab" : "new.action.start")}
               </button>
               <ErrorBox error={startError} />
             </div>

@@ -691,6 +691,7 @@ export function ViewerPage({ runId }: { runId?: string }) {
                         {a && (
                           <span className="row wrap" style={{ gap: 5, marginTop: 4 }}>
                             {a.preview && <span className="tag go">{t("viewer.asset.preview")}</span>}
+                            {a.sky && <span className="tag" title={t("viewer.asset.sky_hint")}>{t("viewer.asset.sky")}</span>}
                             {a.ply && <span className="tag">{t("viewer.asset.ply")}</span>}
                             {a.video && <span className="tag">{t("viewer.asset.video")}</span>}
                             {a.checkpoint && <span className="tag">{t("viewer.asset.checkpoint")}</span>}

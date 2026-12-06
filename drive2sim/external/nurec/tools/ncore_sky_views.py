@@ -88,7 +88,10 @@ def main(argv: list[str] | None = None) -> int:
     affine = np.zeros((len(views["camera"]), 3, 4), np.float32)
     for i, camera in enumerate(views["camera"]):
         camera = str(camera)
-        height, width = views["image"][i].shape[:2]
+        if "image" in views:
+            height, width = views["image"][i].shape[:2]
+        else:  # view chase của ncore_render_chase.py --export-views: không có ảnh
+            height, width = int(views["height"][i]), int(views["width"][i])
         scale = min(1.0, args.max_side / max(height, width))
         K = views["K"][i].astype(np.float64).copy()
         if scale < 1:

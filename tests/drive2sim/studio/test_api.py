@@ -1007,7 +1007,13 @@ def test_runs_include_assets_reports_local_viewer_and_drive_files(client: TestCl
         "video": False,
         "checkpoint": True,
         "drivable": True,
+        "sky": False,
     }
+    # Bầu trời của NuRec nằm ngoài PLY: có *.sky.npz trong train.nurec thì cờ sky bật.
+    (stages / "train.nurec" / "raw").mkdir(parents=True)
+    (stages / "train.nurec" / "raw" / "part00.sky.npz").write_bytes(b"npz")
+    with_sky = client.get("/api/runs", params={"include_assets": "1"}).json()["items"][0]
+    assert with_sky["assets"]["sky"] is True
 
 
 def test_l1_run_with_03_package_is_drivable(client: TestClient) -> None:
@@ -1145,3 +1151,34 @@ def test_sources_inspect_rejects_unknown_override_role(client: TestClient, tmp_p
     )
     assert response.status_code == 400
     assert "bogus_role" in response.json()["error"]["message"]
+
+
+def test_chunk_group_preview_create_and_list(client: TestClient) -> None:
+    """Chia split thành chunk: xem trước không ghi gì, tạo thì có split và run cho mỗi chunk."""
+    split_id = create_split(client)
+    body = {"scene_id": SCENE, "split_id": split_id, "length": 8, "overlap": 4}
+    preview = client.post("/api/chunk-groups/preview", json=body)
+    assert preview.status_code == 200, preview.text
+    chunks = preview.json()["chunks"]
+    assert [c["frame_range"] for c in chunks] == [[0, 7], [4, 9]]
+    assert [c["owned"] for c in chunks] == [[0, 5], [6, 9]]
+    assert len(client.get(f"/api/scenes/{SCENE}/splits").json()["items"]) == 1
+    bad = client.post("/api/chunk-groups/preview", json={**body, "overlap": 8})
+    assert bad.status_code == 422
+
+    created = client.post("/api/chunk-groups", json={"approach_id": "toy", **body})
+    assert created.status_code == 202, created.text
+    group = created.json()
+    assert all(c["run_id"] for c in group["chunks"])
+    client.app.state.studio.queue.wait_idle()
+    splits = {s["split_id"]: s for s in client.get(f"/api/scenes/{SCENE}/splits").json()["items"]}
+    assert splits[group["chunks"][1]["split_id"]]["frame_range"] == [4, 9]
+    listed = client.get("/api/chunk-groups", params={"scene_id": SCENE}).json()
+    assert listed["total"] == 1
+    assert [c["status"] for c in listed["items"][0]["chunks"]] == ["succeeded", "succeeded"]
+    one = client.get(f"/api/chunk-groups/{group['group_id']}")
+    assert one.status_code == 200
+    # Tạo lần hai cùng tham số: dùng lại split, nhóm mới không ghi đè nhóm cũ.
+    again = client.post("/api/chunk-groups", json={"approach_id": "toy", **body})
+    assert again.status_code == 202 and again.json()["group_id"] != group["group_id"]
+    client.app.state.studio.queue.wait_idle()

@@ -1682,5 +1682,15 @@
   "viewer.actors.focus": "Focus actor",
   "viewer.actors.first_frame": "Go to first actor frame",
   "viewer.edits.more": "Version actions",
-  "viewer.edits.record_format": "Record the current view as WebM with edit metadata. This recording uses the browser renderer."
+  "viewer.edits.record_format": "Record the current view as WebM with edit metadata. This recording uses the browser renderer.",
+  "viewer.asset.sky": "Sky",
+  "viewer.asset.sky_hint": "Instant NuRec run has a sky file (*.sky.npz): Reality View can composite the sky (sky: true of render.nurec_video)",
+  "new.chunk.enable": "Split into chunks (long scene)",
+  "new.chunk.info": "Split the frame range of the split into overlapping chunks; each chunk gets its own split and a run with the same configuration. When joining, each chunk keeps its half of the overlap.",
+  "new.chunk.length": "Chunk length (frames)",
+  "new.chunk.overlap": "Overlap (frames)",
+  "new.chunk.summary": "{count} chunks over {frames} frames",
+  "new.chunk.owned": "Kept when joining: {from}–{to}",
+  "new.chunk.legend": "Light bar: the frames a chunk trains on. Dark bar: the frames it keeps in the joined video.",
+  "new.action.start_chunks": "Create {count} runs"
 }

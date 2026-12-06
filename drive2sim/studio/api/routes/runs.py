@@ -267,7 +267,7 @@ def _run_assets(workdir: Workdir, record: RunRecord) -> dict[str, bool]:
 
     Dùng cho màn chọn run của trang Xem 3D và Mô phỏng (``GET /api/runs?include_assets=1``) để gắn
     nhãn ``Preview``, ``PLY``, ``Video``, ``Checkpoint`` và lọc run lái thử được mà không nạp JSON
-    lớn hay gọi GPU.
+    lớn hay gọi GPU. ``sky``: run Instant NuRec có file bầu trời ``*.sky.npz``.
     """
     run_dir = workdir.run_dir(record.scene_id, record.approach.approach_id, record.run_id)
     stages_dir = run_dir / D2S_DIR / "stages"
@@ -286,12 +286,19 @@ def _run_assets(workdir: Workdir, record: RunRecord) -> dict[str, bool]:
         for stage in ("train.nurec_refine", "train.nurec")
     )
     drivable = _drivable(record, run_dir, has_nurec_ply, has_checkpoint)
+    # Bầu trời của Instant NuRec nằm ngoài PLY (*.sky.npz); có thì chase ghép trời được.
+    has_sky = any(
+        next((stages_dir / stage).rglob("*.sky.npz"), None) is not None
+        for stage in ("train.nurec", "train.nurec_refine")
+        if (stages_dir / stage).is_dir()
+    )
     return {
         "preview": has_preview,
         "ply": has_ply,
         "video": has_video,
         "checkpoint": has_checkpoint,
         "drivable": drivable,
+        "sky": has_sky,
     }
 
 

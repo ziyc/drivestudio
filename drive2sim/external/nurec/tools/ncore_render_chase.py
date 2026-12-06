@@ -12,9 +12,21 @@ Công cụ lấy pose camera nguồn từ đó, ước lượng độ cao mặt 
 Ghi vào ``--out`` cùng tên file với ``render.novel``: ``novel.mp4``, ``novel.json`` và
 ``fixer_frames/{render,alpha}/NNNNNN.png`` (``--keep-frames``: cho vòng Fixer).
 
-Phần numpy thuần (``source_from_views``, ``road_from_depth``, ``chase_poses_for``) tách khỏi phần
-GPU để test không cần gsplat. Phần ghép bầu trời từ ``*.sky.npz`` chưa làm: định dạng file đó chưa
-kiểm tra (``sky_files`` chỉ cảnh báo). Chưa chạy thật trên GPU.
+Bầu trời (NuRec ghi riêng trong ``*.sky.npz``, không nằm trong PLY) ghép qua ba bước, vì lấy mẫu
+cubemap cần môi trường NuRec còn công cụ này chạy ở môi trường chính (như ``nurec_sky_eval.py``):
+
+    <python chính> ncore_render_chase.py <ply> <views.npz> --camera <s> --out <d> \
+        --export-views <d>/chase_views.npz              # chỉ tính pose chase, không vẽ
+    <python NuRec> ncore_sky_views.py <d>/chase_views.npz <part00.sky.npz> \
+        --out <d>/chase_sky.npz --max-side <cạnh dài của ảnh chase>
+    <python chính> ncore_render_chase.py <ply> <views.npz> --camera <s> --out <d> \
+        --sky-views <d>/chase_sky.npz                   # vẽ và ghép trời
+
+Ba lệnh phải cùng tham số rig, cỡ ảnh và ``--frames``. Ghép theo ``composite_sky`` của
+``ncore_sky_views.py`` (công thức của ``instant_nurec/predict/render_preview.py``), dùng affine màu
+của camera nguồn. Phần numpy thuần (``source_from_views``, ``road_from_depth``,
+``chase_poses_for``, ``chase_views``, ``load_sky_views``) tách khỏi phần GPU để test không cần
+gsplat. Chưa chạy thật trên GPU.
 """
 
 from __future__ import annotations
@@ -127,11 +139,62 @@ def road_from_depth(
 
 
 def sky_files(ply: Path) -> list[Path]:
-    """File bầu trời ``*.sky.*`` nằm cạnh PLY (NuRec ghi riêng, không nằm trong PLY).
-
-    Ghép bầu trời chưa làm (định dạng chưa kiểm tra); hàm chỉ cho biết file có không để cảnh báo.
-    """
+    """File bầu trời ``*.sky.*`` nằm cạnh PLY (NuRec ghi riêng, không nằm trong PLY)."""
     return sorted(ply.parent.glob("*.sky.*"))
+
+
+def chase_views(
+    poses: list[tuple[int, np.ndarray]], K: np.ndarray, width: int, height: int, camera: str
+) -> dict[str, np.ndarray]:
+    """View của các camera chase theo định dạng ``views.npz`` mà ``ncore_sky_views.py`` đọc.
+
+    ``camera`` là sensor nguồn, để ``ncore_sky_views.py`` lấy affine màu của camera đó. Không có
+    ảnh: ``height``, ``width`` cho cỡ ảnh thay cho ``image``.
+
+    Args:
+        poses: ``(khung, c2w 4×4)`` của từng ảnh chase, như ``chase_poses_for`` trả về.
+        K: Ma trận nội 3×3 của ảnh chase.
+        width: Chiều rộng ảnh chase.
+        height: Chiều cao ảnh chase.
+        camera: Sensor NCore của camera nguồn.
+    """
+    n = len(poses)
+    return {
+        "camera": np.array([camera] * n),
+        "frame": np.array([frame for frame, _ in poses], np.int64),
+        "viewmat": np.stack([np.linalg.inv(pose) for _, pose in poses]).astype(np.float64),
+        "K": np.repeat(np.asarray(K, np.float64)[None], n, 0),
+        "radial": np.zeros((n, 4), np.float64),
+        "model": np.array(["pinhole"] * n),
+        "height": np.full(n, height, np.int64),
+        "width": np.full(n, width, np.int64),
+    }
+
+
+def load_sky_views(path: Path, count: int, width: int, height: int) -> tuple[list, np.ndarray]:
+    """Đọc ``chase_sky.npz`` của ``ncore_sky_views.py``: ảnh trời ``float32[H, W, 3]`` và affine.
+
+    Ảnh trời khác cỡ ảnh chase (``--max-side`` nhỏ hơn cạnh dài) thì phóng về cỡ đó.
+
+    Raises:
+        ValueError: Số view khác số ảnh chase (ba lệnh không cùng ``--frames`` hay rig).
+    """
+    with np.load(path, allow_pickle=True) as npz:
+        skies, affine = list(npz["sky"]), npz["affine"].astype(np.float32)
+    if len(skies) != count:
+        raise ValueError(
+            f"{path.name} có {len(skies)} view, chase có {count} ảnh: chạy --export-views và "
+            "--sky-views với cùng tham số rig, cỡ ảnh và --frames"
+        )
+    out = []
+    for sky in skies:
+        sky = np.asarray(sky, np.float32)
+        if sky.shape[:2] != (height, width):
+            import cv2
+
+            sky = cv2.resize(sky, (width, height), interpolation=cv2.INTER_LINEAR)
+        out.append(sky)
+    return out, affine
 
 
 # --------------------------------------------------------------------------------- phần GPU
@@ -169,13 +232,25 @@ def main(argv: Optional[list[str]] = None) -> int:
     p.add_argument("--frames", type=int, nargs=2, default=None)
     p.add_argument("--render-id", default="00000000-000000-0000")
     p.add_argument("--keep-frames", action="store_true", help="ghi fixer_frames/{render,alpha}")
+    p.add_argument("--export-views", help="chỉ ghi pose chase ra file này cho ncore_sky_views.py")
+    p.add_argument("--sky-views", help="chase_sky.npz của ncore_sky_views.py: ghép trời")
     a = p.parse_args(argv)
+    if a.export_views and a.sky_views:
+        p.error("--export-views và --sky-views là hai bước riêng")
+    # Kiểm trước khi vẽ: NovelRender chỉ kiểm render_id lúc ghi novel.json, sau cả lượt vẽ.
+    from drive2sim.core import identifiers
+
+    try:
+        identifiers.check_render_id(a.render_id)
+    except ValueError as error:
+        p.error(str(error))
 
     import imageio.v2 as imageio
     import torch
 
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from ncore_eval_render import load_ply
+    from ncore_sky_views import composite_sky
 
     from drive2sim.core import files
     from drive2sim.core.schema import NovelRender
@@ -185,8 +260,10 @@ def main(argv: Optional[list[str]] = None) -> int:
 
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
-    for path in sky_files(Path(a.ply)):
-        print(f"CẢNH BÁO: chưa ghép bầu trời từ {path.name} (định dạng chưa kiểm tra)", flush=True)
+    if not a.sky_views and not a.export_views:
+        for path in sky_files(Path(a.ply)):
+            print(f"CẢNH BÁO: không ghép trời {path.name}: cần --export-views rồi --sky-views",
+                  flush=True)  # fmt: skip
     with np.load(a.views, allow_pickle=True) as npz:
         views = {k: npz[k] for k in npz.files}
     source, K_src, rows = source_from_views(views, a.camera, tuple(a.frames) if a.frames else None)
@@ -224,6 +301,15 @@ def main(argv: Optional[list[str]] = None) -> int:
     hfov = chase.horizontal_fov(chase.ChaseRig().vfov_deg, a.width, a.height)
     fx = a.width / (2 * np.tan(np.radians(hfov) / 2))
     K = np.array([[fx, 0, a.width / 2], [0, fx, a.height / 2], [0, 0, 1]])
+    if a.export_views:
+        np.savez(a.export_views, **chase_views(poses, K, a.width, a.height, a.camera))
+        print(f"wrote {a.export_views}: {len(poses)} views", flush=True)
+        return 0
+    skies, affines = (
+        load_sky_views(Path(a.sky_views), len(poses), a.width, a.height)
+        if a.sky_views
+        else (None, None)
+    )
     frames_dir = out / FIXER_DIR
     if a.keep_frames:
         (frames_dir / "render").mkdir(parents=True, exist_ok=True)
@@ -237,8 +323,11 @@ def main(argv: Optional[list[str]] = None) -> int:
     for n, (frame, pose) in enumerate(poses):
         began = time.perf_counter()
         rgb, alpha = _rasterize(gaussians, np.linalg.inv(pose), K, a.width, a.height, "RGB")
-        rgb8 = (rgb.clamp(0, 1).cpu().numpy() * 255).round().astype(np.uint8)
         alpha_np = alpha.clamp(0, 1).cpu().numpy()
+        rgb_np = rgb.clamp(0, 1).cpu().numpy()
+        if skies is not None:
+            rgb_np = composite_sky(rgb_np, alpha_np, skies[n], affines[n])
+        rgb8 = (rgb_np * 255).round().astype(np.uint8)
         times.append((time.perf_counter() - began) * 1000)
         writer.append_data(rgb8)
         ground = coverage_mod.ground_mask(pose, K, a.width, a.height, float(road[n]), up)
@@ -255,7 +344,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     part.replace(out / VIDEO_FILE)
     meta = NovelRender(
         render_id=a.render_id, created_utc=datetime.now(timezone.utc),
-        params={"fps": fps, "preset": "chase", "source": "nurec", "camera": a.camera},
+        params={"fps": fps, "preset": "chase", "source": "nurec", "camera": a.camera,
+                "sky": bool(a.sky_views)},
         num_frames=len(poses), width=a.width, height=a.height, model="opencv_pinhole",
         camera=a.camera, render_ms_mean=float(np.mean(times)),
         peak_vram_mb=int(torch.cuda.max_memory_allocated() / 2**20),
