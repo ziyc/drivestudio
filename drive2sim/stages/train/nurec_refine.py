@@ -17,6 +17,8 @@ tương phản thấp hơn ảnh thật nhiều). Stage này lấy ``scene_nurec
    trên ảnh train cộng ảnh đã vá (lỗi của ảnh vá nhân ``fixer_weight``). Như Difix3D+ (mục
    "progressive 3D update"); chỉ dùng một GPU. Xem docs/methods/fixer.md.
 
+File bầu trời ``*.sky.npz`` của ``train.nurec`` được chép theo (``copy_sky``).
+
 Kết quả ``scene_nurec.ply`` cùng định dạng với PLY của ``train.nurec`` nên ``eval.ncore``,
 ``export.nurec_ply``, ``render.nurec_video``, ``render.carla`` đứng sau dùng luôn (đầu vào
 ``model`` nhận stage gần nhất phía trước). ``train_stats.json`` cộng thời gian tối ưu vào thời gian
@@ -92,6 +94,20 @@ class RefineParams(BaseModel):
     fixer_weight: float = Field(default=0.5, gt=0, le=1)
 
 
+def copy_sky(source_dir: Path, out: Path) -> list[Path]:
+    """Chép ``*.sky.npz`` của Instant NuRec sang thư mục stage (tối ưu không đổi bầu trời).
+
+    ``render.nurec_video`` (``sky: true``) và Studio tìm file trời trong ``model`` của stage gần
+    nhất, mà plan NuRec luôn có ``train.nurec_refine`` (kể cả ``iters: 0``).
+    """
+    copied = []
+    for sky in sorted(source_dir.rglob("*.sky.npz")):
+        target = out / sky.name
+        shutil.copy2(sky, target)
+        copied.append(target)
+    return copied
+
+
 def train_indices(clip: dict, test_frames: list[int]) -> list[int]:
     """Chỉ số khung của clip dùng để tối ưu: mọi khung trừ khung test của split.
 
@@ -158,6 +174,7 @@ class TrainNurecRefineStage(Stage):
         source = inputs["model"] / MERGED_PLY
         stats_path = inputs["model"] / STATS_FILE
         stats = json.loads(stats_path.read_text(encoding="utf-8")) if stats_path.is_file() else {}
+        copy_sky(inputs["model"], out)
         if params.iters == 0:
             shutil.copy2(source, out / MERGED_PLY)
             (out / STATS_FILE).write_text(json.dumps(stats, indent=2) + "\n")

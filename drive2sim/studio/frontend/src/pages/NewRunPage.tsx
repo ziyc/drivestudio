@@ -128,7 +128,11 @@ export function NewRunPage({
     }
     let cancelled = false;
     setChecking(true);
-    post<CheckResult>(`/api/approaches/${seg(approachId)}/check`, { scene_id: sceneId, split_id: splitId, preset, options, quick })
+    // Vừa đổi approach thì options còn của approach cũ một nhịp (effect đặt lại chạy sau): chỉ gửi
+    // các mục approach này có, tránh lỗi 400 "không có mục cấu hình".
+    const known = approach?.approach_id === approachId ? approach.options ?? {} : {};
+    const sent = Object.fromEntries(Object.entries(options).filter(([name]) => name in known));
+    post<CheckResult>(`/api/approaches/${seg(approachId)}/check`, { scene_id: sceneId, split_id: splitId, preset, options: sent, quick })
       .then((result) => !cancelled && (setCheck(result), setCheckedKey(configurationKey), setCheckError(null)))
       .catch((err) => !cancelled && (setCheck(null), setCheckError(asApiError(err))))
       .finally(() => !cancelled && setChecking(false));

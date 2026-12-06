@@ -102,3 +102,43 @@ def test_train_command_keeps_test_frames_out_of_training(tmp_path: Path) -> None
     ):
         assert key in command, key
     assert "++system.test.metrics.ssim.enabled=true" in full.val_command(tmp_path, tmp_path / "v")
+
+
+def test_export_stage_for_nurec_full_runs() -> None:
+    from drive2sim.engine.run import export_stage_for
+
+    full_run = ["prep.ncore", "train.nurec", "train.nurec_full", "eval.nurec_full"]
+    assert export_stage_for("render.nurec_video", full_run) == "render.nurec_full_video"
+    for stage_id in ("export.ply_world", "export.preview", "render.carla"):
+        with pytest.raises(ValueError, match="USDZ"):
+            export_stage_for(stage_id, full_run)
+    instant = ["prep.ncore", "train.nurec", "train.nurec_refine", "export.nurec_ply"]
+    assert export_stage_for("export.ply_world", instant) == "export.nurec_ply"
+    assert export_stage_for("render.nurec_video", instant) == "render.nurec_video"
+    assert export_stage_for("export.ply_world", ["train.drivestudio"]) == "export.ply_world"
+
+
+def test_refine_carries_sky_file_forward(tmp_path: Path) -> None:
+    from drive2sim.stages.train.nurec_refine import copy_sky
+
+    raw = tmp_path / "train.nurec" / "nurec" / "run1"
+    raw.mkdir(parents=True)
+    (raw / "seq.part00.sky.npz").write_bytes(b"sky")
+    out = tmp_path / "train.nurec_refine"
+    out.mkdir()
+    assert copy_sky(tmp_path / "train.nurec", out) == [out / "seq.part00.sky.npz"]
+    assert (out / "seq.part00.sky.npz").read_bytes() == b"sky"
+
+
+@pytest.mark.parametrize(
+    "stages",
+    [["train.nurec", "train.nurec_refine"], ["train.nurec", "train.nurec_full"]],
+)
+def test_nurec_runs_have_no_gpu_frame_server(tmp_path: Path, stages: list[str]) -> None:
+    from drive2sim.engine.render_check import gpu_render_supported
+
+    for stage in stages:
+        (tmp_path / "d2s" / "stages" / stage).mkdir(parents=True)
+    assert not gpu_render_supported(tmp_path)
+    (tmp_path / "d2s" / "stages" / "train.drivestudio").mkdir()
+    assert gpu_render_supported(tmp_path)

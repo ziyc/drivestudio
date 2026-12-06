@@ -54,11 +54,11 @@ from drive2sim.engine.run import (
     LOG_FILE,
     RUN_FILE,
     create_run,
+    export_stage_for,
     insert_stage,
     list_runs,
     load_env,
     load_summary,
-    ply_export_stage,
     request_cancel,
     require_enabled_approach,
     reset_stage,
@@ -437,8 +437,10 @@ def export_run(run_id: str, body: ExportBody, request: Request) -> dict:
     require_enabled_approach(current.approach.approach_id)
     stage_id = EXPORT_STAGES[body.kind]
     stage_ids = [s.stage_id for s in current.stages]
-    if body.kind == "ply":  # run Instant NuRec: export.nurec_ply, không phải export.ply_world
-        stage_id = ply_export_stage(stage_ids)
+    try:  # run Instant NuRec: export.nurec_ply; run NuRec (USDZ): video riêng, không PLY
+        stage_id = export_stage_for(stage_id, stage_ids)
+    except ValueError as error:
+        raise HTTPException(400, f"run {run_id}: {error}") from None
     if body.kind == "preview" and NUREC_TRAIN in stage_ids:
         raise HTTPException(
             400,

@@ -20,7 +20,7 @@ from drive2sim.engine.run import (
     D2S_DIR,
     RUN_FILE,
     execute_run,
-    ply_export_stage,
+    export_stage_for,
     require_enabled_approach,
     reset_stage,
 )
@@ -118,9 +118,11 @@ def export(args: argparse.Namespace) -> int:
     require_enabled_approach(
         files.load(run_dir / D2S_DIR / RUN_FILE, RunRecord).approach.approach_id
     )
-    if stage_id == "export.ply_world":  # run Instant NuRec có stage PLY riêng
-        record = files.load(run_dir / D2S_DIR / RUN_FILE, RunRecord)
-        stage_id = ply_export_stage([s.stage_id for s in record.stages])
+    record = files.load(run_dir / D2S_DIR / RUN_FILE, RunRecord)
+    try:  # run Instant NuRec có stage PLY riêng; run NuRec (USDZ) có video riêng, không có PLY
+        stage_id = export_stage_for(stage_id, [s.stage_id for s in record.stages])
+    except ValueError as error:
+        raise UsageError(str(error)) from None
     reset_stage(run_dir, stage_id, params=params or None)
     record = execute_run(run_dir, workdir, sink=event_printer(args))
     emit(args, record.model_dump(mode="json"), f"run {record.run_id}: {record.status}")

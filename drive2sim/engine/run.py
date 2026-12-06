@@ -1201,6 +1201,35 @@ def ply_export_stage(stage_ids: list[str]) -> str:
     return next((s for s in PLY_EXPORT_OVERRIDES if s in stage_ids), "export.ply_world")
 
 
+NUREC_FULL_TRAIN = "train.nurec_full"
+# Run Hybrid "Instant NuRec + NuRec": model là USDZ của NuRec, không có PLY hay checkpoint.
+NUREC_FULL_EXPORTS = {"render.nurec_video": "render.nurec_full_video"}
+NUREC_FULL_NO_PLY = ("export.ply_world", "export.nurec_ply", "export.preview", "render.carla")
+
+
+def export_stage_for(stage_id: str, stage_ids: list[str]) -> str:
+    """Stage thật sự chạy khi xuất lại ``stage_id`` cho run có các stage ``stage_ids``.
+
+    ``export.ply_world`` của run Instant NuRec là ``export.nurec_ply``. Run có
+    ``train.nurec_full`` ra USDZ: video là ``render.nurec_full_video``; PLY, gói xem trước, CARLA
+    cần PLY hoặc checkpoint nên bị từ chối thay vì chạy rồi lỗi.
+
+    Raises:
+        ValueError: Run không xuất được loại này.
+    """
+    if NUREC_FULL_TRAIN in stage_ids:
+        if stage_id in NUREC_FULL_EXPORTS:
+            return NUREC_FULL_EXPORTS[stage_id]
+        if stage_id in NUREC_FULL_NO_PLY:
+            raise ValueError(
+                f"run Instant NuRec + NuRec ra USDZ của NuRec, không có PLY hay checkpoint: không "
+                f"chạy được {stage_id} (đổi Gaussian của NuRec sang PLY chưa làm)"
+            )
+    if stage_id == "export.ply_world":
+        return ply_export_stage(stage_ids)
+    return stage_id
+
+
 def insert_stage(
     run_dir: Path,
     stage_id: str,
