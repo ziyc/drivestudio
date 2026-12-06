@@ -77,6 +77,7 @@ cmd_setup() {
   # Mẫu có "/" đầu chỉ khớp ở gốc: "data" không gốc sẽ loại cả drive2sim/recon/data (mã nguồn).
   sync_to "$REPO/" "$VAST_DIR/" --exclude .git --exclude '.venv*' --exclude node_modules \
     --exclude /data --exclude /runs --exclude /cache --exclude /.demo --exclude /.d2s \
+    --exclude /docs --exclude /.claude --exclude /.superpowers --exclude /benchmarks \
     --exclude '__pycache__' --exclude '*.pyc' --exclude /drive2sim/studio/frontend/src
   local commit dirty
   commit="$(git -C "$REPO" rev-parse HEAD)"
