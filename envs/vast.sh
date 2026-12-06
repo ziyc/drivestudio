@@ -10,6 +10,7 @@
 #   bash envs/vast.sh run <đối số của d2s run start>   # chạy nền, ví dụ: run omnire --scene ... --split ...
 #   bash envs/vast.sh status                # log mới nhất và nvidia-smi
 #   bash envs/vast.sh pull [<run_id>]       # kéo runs/ và cache/ về; chạy giữa chừng được
+#   bash envs/vast.sh pull-run <run_id>     # chỉ một run, không kéo cache/ (D2S_PULL_LIGHT=1: bỏ *.pth, scene.ply)
 #   bash envs/vast.sh exec <lệnh>           # chạy lệnh bất kỳ trong thư mục làm việc trên máy thuê
 #   bash envs/vast.sh setup-extra           # cài thêm MCGS-SLAM và Instant NuRec (nền, có log)
 #   bash envs/vast.sh wave <1|2|3> [tuỳ chọn của setup_benchmark_week04 queue]
@@ -137,6 +138,7 @@ cmd_pull() {
     sync_from "$VAST_DIR/runs/" "$LOCAL_WORKDIR/runs/"
   fi
   # cache: chỉ lấy mục máy này chưa có, bỏ thư mục ghi dở
+  [ "${D2S_PULL_CACHE:-1}" = 1 ] || return 0
   sync_from "$VAST_DIR/cache/" "$LOCAL_WORKDIR/cache/" --ignore-existing --exclude '*.partial'
 }
 
@@ -186,6 +188,7 @@ case "$command" in
   run) cmd_run "$@" ;;
   status) cmd_status ;;
   pull) cmd_pull "$@" ;;
+  pull-run) D2S_PULL_CACHE=0 cmd_pull "${1:?cần run_id}" ;;  # một run, không kéo cache/
   exec) cmd_exec "$@" ;;
   setup-extra) cmd_setup_extra ;;
   wave) cmd_wave "$@" ;;

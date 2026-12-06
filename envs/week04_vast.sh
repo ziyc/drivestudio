@@ -79,14 +79,14 @@ cmd_rent() {
 
 cmd_bootstrap() {
   need_host
-  raw_ssh 'bash -s' << 'EOF'
+  raw_ssh "NO_GCLOUD=${NO_GCLOUD:-0} bash -s" << 'EOF'
 set -e
 export DEBIAN_FRONTEND=noninteractive
-apt-get update -qq && apt-get install -y -qq rsync git curl tmux unzip libgl1 libglib2.0-0 libegl1 libgles2 libglvnd0 libosmesa6 libxrender1 libx11-6 libxext6 libxi6 libxrandr2 libxxf86vm1 libxcursor1 libxinerama1 libusb-1.0-0 > /dev/null
+apt-get update -qq && apt-get install -y -qq rsync git curl wget tmux unzip libgl1 libglib2.0-0 libegl1 libgles2 libglvnd0 libosmesa6 libxrender1 libx11-6 libxext6 libxi6 libxrandr2 libxxf86vm1 libxcursor1 libxinerama1 libusb-1.0-0 > /dev/null
 python3 -m pip install -q uv
 # kaggle trên PyPI không khai báo phụ thuộc six, nên lệnh kaggle báo ModuleNotFoundError nếu không thêm.
 uv tool install -q --with six kaggle || uv tool upgrade -q --with six kaggle
-if [ ! -x /opt/google-cloud-sdk/bin/gcloud ]; then
+if [ "$NO_GCLOUD" != 1 ] && [ ! -x /opt/google-cloud-sdk/bin/gcloud ]; then
   curl -sSL https://sdk.cloud.google.com | bash -s -- --disable-prompts --install-dir=/opt > /dev/null
 fi
 # ~/.profile vì vast.sh chạy lệnh bằng login shell không tương tác (~/.bashrc thường thoát sớm)
