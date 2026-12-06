@@ -132,7 +132,8 @@ cmd_pull() {
     # D2S_PULL_LIGHT=1: bỏ checkpoint (*.pth) và scene.ply (hàng trăm MB, ở mạng chậm mất hàng giờ);
     # kéo lại không đặt biến này để lấy nốt. Bộ lọc rsync khớp theo thứ tự nên loại trừ đặt trước.
     local light=()
-    if [ "${D2S_PULL_LIGHT:-0}" = 1 ]; then light=(--exclude '*.pth' --exclude 'scene.ply'); fi
+    # file trung gian lớn (npz, itar) chỉ ở máy thuê và ổ ngoài
+    if [ "${D2S_PULL_LIGHT:-0}" = 1 ]; then light=(--exclude '*.pth' --exclude 'scene.ply' --max-size=200M); fi
     sync_from "$VAST_DIR/runs/" "$LOCAL_WORKDIR/runs/" "${light[@]}" --include "*/" --include "*/*/$run_id/***" --exclude "*"
   else
     sync_from "$VAST_DIR/runs/" "$LOCAL_WORKDIR/runs/"
