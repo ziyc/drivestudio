@@ -36,6 +36,9 @@ NO_VOXELIZE = "--no-voxelize"
 CONTEXT_FRAMES = "--context-frames"
 
 
+CONTEXT_CALLS = [0]  # số lần sampler đã giới hạn chạy; 0 sau khi dựng xong là patch không ăn
+
+
 def restrict_context_sampler(sampler_type: type, allowed: dict[str, list[int]]) -> None:
     """Giới hạn context trước khi tìm ảnh gần nhất, rồi trả chỉ số trong clip đầy đủ.
 
@@ -72,6 +75,7 @@ def restrict_context_sampler(sampler_type: type, allowed: dict[str, list[int]]) 
         Raises:
             ValueError: Nếu camera không còn ảnh train để chọn.
         """
+        CONTEXT_CALLS[0] += 1
         indices = {}
         restricted = {}
         for camera, timestamps in camera_frame_timestamps_us.items():
@@ -144,7 +148,16 @@ def main() -> int:
             lambda self, primitive: primitive
         )
         print("Không giới hạn số Gaussian: bỏ bước voxel hoá khi ghép", flush=True)
-    return cli.main(args)
+    code = cli.main(args)
+    if CONTEXT_FRAMES in sys.argv[1:] and not CONTEXT_CALLS[0]:
+        # NuRec dùng sampler khác hai lớp đã thay: context có thể đã lấy cả khung test.
+        print(
+            "LỖI: sampler giới hạn context không được gọi lần nào; context có thể chứa khung test",
+            flush=True,
+        )
+        return code or 3
+    print(f"Context chỉ ảnh train: {CONTEXT_CALLS[0]} lượt lấy mẫu", flush=True)
+    return code
 
 
 if __name__ == "__main__":

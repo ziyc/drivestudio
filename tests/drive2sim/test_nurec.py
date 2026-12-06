@@ -565,8 +565,12 @@ def test_nurec_sampler_never_uses_held_out_nearest_frame() -> None:
 
     restrict_context_sampler(Sampler, {"front": [0, 200], "left": [100]})
     timestamps = {"front": np.array([0, 100, 200]), "left": np.array([0, 100, 200])}
+    from drive2sim.external.nurec.tools import nurec_predict
+
+    before = nurec_predict.CONTEXT_CALLS[0]
     selected = Sampler().sample_frame_batch(0, timestamps, [])
     assert selected == {"front": [0], "left": [1]}
+    assert nurec_predict.CONTEXT_CALLS[0] == before + 1  # main() báo lỗi nếu đếm vẫn là 0
     assert timestamps["front"].tolist() == [0, 100, 200]
     with pytest.raises(ValueError, match="không có ảnh train"):
         Sampler().sample_frame_batch(0, {"unknown": np.array([100])}, [])
