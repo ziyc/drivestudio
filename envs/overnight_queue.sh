@@ -73,26 +73,35 @@ NUREC_COMMON=(--scene "$KITTI" --split "$SPLIT_KITTI" --set model=pa-front --set
 q1_r0() { d2s_run q1_r0 nurec "${NUREC_COMMON[@]}" --set rectify_front=true; }
 q1_r1() { d2s_run q1_r1 nurec "${NUREC_COMMON[@]}" --set rectify_front=true; }
 q1_r2() { d2s_run q1_r2 nurec "${NUREC_COMMON[@]}" --set rectify_front=true; }
-q1_b0() { d2s_run q1_b0 nurec "${NUREC_COMMON[@]}"; }
-q1_b1() { d2s_run q1_b1 nurec "${NUREC_COMMON[@]}"; }
+# Từ train.nurec 0.5.0 rectify_front mặc định True; 92e8 chạy khi mặc định còn False, nên B đặt tắt rõ.
+q1_b0() { d2s_run q1_b0 nurec "${NUREC_COMMON[@]}" --set rectify_front=false; }
+q1_b1() { d2s_run q1_b1 nurec "${NUREC_COMMON[@]}" --set rectify_front=false; }
 
 # ---------------------------------------------------------------------------------- Q2
 # Reality View của R0 (rig mặc định, rig chưa thấy), Fixer mode full, giữ khung để đo.
+# Mỗi lần `d2s export video` ghi đè thư mục render.nurec_video của run (chase_def mất khi xuất
+# chase_unseen) và thừa hưởng tham số của lần xuất trước (xuất def sau unseen vẫn dùng rig unseen,
+# nên def đặt rõ distance_m, elevation_deg, shift_right_m về mặc định), nên sau mỗi lần xuất chép thư mục rig sang $STATE/q2/<hậu tố>_<rig>.
+q2_keep() {  # q2_keep <bước nguồn> <hậu tố> <rig>
+  local rid
+  rid="$(run_id_of "$1")"
+  mkdir -p "$STATE/q2"
+  cp -r runs/*/nurec/"$rid"/d2s/stages/render.nurec_video/chase_"$3" "$STATE/q2/${2}_$3"
+}
 q2_chase() {  # q2_chase <bước nguồn> <hậu tố>
   local src="$1" tag="$2"
   d2s_export_video "q2_${tag}_def" "$src" --set preset=chase --set name=chase_def \
-    --set 'frames=[0,463]' --set fixer=true --set keep_frames=true
+    --set 'frames=[0,463]' --set fixer=true --set keep_frames=true \
+    --set distance_m=null --set elevation_deg=null --set shift_right_m=0 && q2_keep "$src" "$tag" def
   d2s_export_video "q2_${tag}_unseen" "$src" --set preset=chase --set name=chase_unseen \
     --set 'frames=[0,463]' --set fixer=true --set keep_frames=true \
-    --set distance_m=12 --set elevation_deg=24 --set shift_right_m=1.5
+    --set distance_m=12 --set elevation_deg=24 --set shift_right_m=1.5 && q2_keep "$src" "$tag" unseen
 }
 q2_metrics() {  # q2_metrics <bước nguồn> <hậu tố>
-  local src="$1" tag="$2" rid dir
-  rid="$(run_id_of "$src")"
-  [ -n "$rid" ] || return 1
+  local tag="$2" dir
   for rig in def unseen; do
-    dir="$(ls -d runs/*/nurec/"$rid"/d2s/stages/render.nurec_video/chase_"$rig"/fixer_frames 2> /dev/null | head -1)"
-    [ -n "$dir" ] || { note "không thấy fixer_frames của $tag $rig"; continue; }
+    dir="$STATE/q2/${tag}_$rig/fixer_frames"
+    [ -d "$dir" ] || { note "không thấy fixer_frames của $tag $rig"; continue; }
     python -m drive2sim.scripts.novel_metrics "$dir" --out "$STATE/novel_metrics_${tag}_$rig.json" \
       > "$STATE/logs/novel_metrics_${tag}_$rig.log" 2>&1 || note "novel_metrics $tag $rig lỗi"
   done
