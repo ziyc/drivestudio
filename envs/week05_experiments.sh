@@ -31,12 +31,18 @@ CHUNK_BASE="${CHUNK_BASE:-every8_stereo_t464}"  # split gốc của nhóm chunk,
 CHUNK_RANGE="${CHUNK_RANGE:-0,463}"
 OMNIRE_SETS=(--set renderer=3dgeer --set fastgs=true)  # cấu hình c1, c2 cũ
 LOGS="${LOGS:-logs}"
-# Giới hạn giờ mỗi bước (mặc định 4): chunks gồm 3 run OmniRe, full gồm cài đặt dữ liệu phụ và train.
-STEP_HOURS_instant="${STEP_HOURS_instant:-2}"
-STEP_HOURS_refine="${STEP_HOURS_refine:-2}"
-STEP_HOURS_dynamic="${STEP_HOURS_dynamic:-2}"
-STEP_HOURS_full="${STEP_HOURS_full:-6}"
-STEP_HOURS_chunks="${STEP_HOURS_chunks:-9}"
+# Giới hạn giờ mỗi bước: chốt cuối khi một bước treo mà vẫn ghi file (bộ canh envs/vast_watchdog.sh
+# bắt treo thật: không file nào đổi và GPU rảnh). Đặt khoảng 3 lần ước tính trên RTX 3090 để không
+# cắt bước chạy chậm hợp lệ. Bước bị cắt chạy tiếp được: chạy lại script, stage đã xong giữ nguyên,
+# train.drivestudio train tiếp từ checkpoint_resume.pth.
+STEP_HOURS_instant="${STEP_HOURS_instant:-3}"
+STEP_HOURS_refine="${STEP_HOURS_refine:-4}"
+STEP_HOURS_dynamic="${STEP_HOURS_dynamic:-3}"
+STEP_HOURS_full="${STEP_HOURS_full:-10}"
+STEP_HOURS_chunks="${STEP_HOURS_chunks:-15}"
+# Split stereo (image_00, image_01 chỉ test): chỉ image_00 làm context, nên dùng model một camera
+# pa-front như các run N0–N2 cũ (mặc định pa-multiview cần image_00, 02, 03).
+NUREC_SETS=(--set model=pa-front)
 RUNS_FILE="$LOGS/week05_runs.txt"
 mkdir -p "$LOGS"
 touch "$RUNS_FILE"
@@ -114,11 +120,17 @@ step_chunks() {
   done
 }
 
-step_instant() { start_or_resume instant nurec --scene "$SCENE" --split "$SPLIT" && chase_sky instant; }
-step_refine() { start_or_resume refine nurec_hybrid --scene "$SCENE" --split "$SPLIT" && chase_sky refine; }
-step_full() { start_or_resume full nurec_hybrid_full --scene "$SCENE" --split "$SPLIT"; }
+step_instant() {
+  start_or_resume instant nurec --scene "$SCENE" --split "$SPLIT" "${NUREC_SETS[@]}" && chase_sky instant
+}
+step_refine() {
+  start_or_resume refine nurec_hybrid --scene "$SCENE" --split "$SPLIT" "${NUREC_SETS[@]}" \
+    && chase_sky refine
+}
+step_full() { start_or_resume full nurec_hybrid_full --scene "$SCENE" --split "$SPLIT" "${NUREC_SETS[@]}"; }
 step_dynamic() {
-  start_or_resume dynamic nurec --scene "$SCENE" --split "$SPLIT" --set include_dynamic=true
+  start_or_resume dynamic nurec --scene "$SCENE" --split "$SPLIT" "${NUREC_SETS[@]}" \
+    --set include_dynamic=true
 }
 
 status() {

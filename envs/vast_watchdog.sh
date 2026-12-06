@@ -30,11 +30,12 @@ log() { echo "[$(date '+%m-%d %H:%M')] $*"; echo "[$(date '+%m-%d %H:%M')] $*" >
 remote() { bash "$REPO/envs/vast.sh" exec "$1" 2> /dev/null; }
 
 spent() {  # tiền đã tốn: (bây giờ - lúc bắt đầu) x giá/giờ, theo vastai
-  vastai show instance "$VAST_INSTANCE_ID" --raw 2> /dev/null | python3 -c "
-import json, sys, time
+  # Không có start_date thì lấy lúc thuê (lúc rent ghi .vast.env); không có giá thì báo lỗi (?)
+  vastai show instance "$VAST_INSTANCE_ID" --raw 2> /dev/null | RENTED="$(stat -c %Y "$REPO/.vast.env")" python3 -c "
+import json, os, sys, time
 d = json.load(sys.stdin)
-start = d.get('start_date') or time.time()
-print(round((time.time() - start) / 3600 * float(d.get('dph_total') or 0), 2))"
+start = float(d.get('start_date') or os.environ['RENTED'])
+print(round((time.time() - start) / 3600 * float(d['dph_total']), 2))"
 }
 
 stop_machine() {
