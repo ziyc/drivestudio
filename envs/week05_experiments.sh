@@ -11,6 +11,9 @@
 #   dynamic    Instant NuRec có vật chuyển động  (include_dynamic): mẫu để viết scene graph sau
 #   full       Instant NuRec + NuRec             (nurec_hybrid_full; cần Docker, GPU > 24 GB)
 #   chunks     OmniRe chia chunk, khung 0–463 (0–175, 144–319, 288–463, như c1–c3 cũ)
+#   fixer      Instant NuRec + Refinement 30k + vòng Fixer khi train (fixer=true, Difix3D+), kèm video
+#              chase có Fixer                                     [cần envs/install_fixer.sh]
+#   fixvideo   video chase có Fixer (vá từng khung, không train lại) cho run của bước refine
 #   refine81k  như refine, 81.000 bước (như N2 cũ)            [tuỳ chọn, không trong mặc định]
 #   long       OmniRe cả cảnh, lịch dài 81.000 bước (như F1)  [tuỳ chọn, không trong mặc định]
 #
@@ -48,6 +51,8 @@ hours_of() {
     instant|dynamic) echo 3 ;;
     refine) echo 4 ;;
     refine81k) echo 8 ;;
+    fixer) echo 5 ;;
+    fixvideo) echo 2 ;;
     full) echo 10 ;;
     chunks) echo 12 ;;
     long) echo 8 ;;
@@ -126,6 +131,16 @@ chase_sky() {  # <khoá>: video chase có trời cho run Instant NuRec / + Refin
     && touch "$marker" || log "$1: video chase lỗi"
 }
 
+fixer_video() {  # <khoá>: video chase có trời và có Fixer (novel_fixer.mp4) cho run của khoá, một lần
+  local run_id
+  run_id="$(run_of "$1")"
+  [ -n "$run_id" ] && [ "$(status_of "$run_id")" = succeeded ] || { log "$1: chưa có run xong để vá"; return 1; }
+  local marker="$LOGS/week05_fixvideo_$run_id.done"
+  [ -f "$marker" ] && return 0
+  d2s export video "$run_id" --set preset=chase --set sky=true --set fixer=true --set keep_frames=true \
+    && touch "$marker" || { log "$1: video Fixer lỗi"; return 1; }
+}
+
 nurec_step() {  # <khoá> <approach> [--set ...]: một run NuRec trên split của biến thể
   local key="$1" approach="$2"; shift 2
   ensure_split "$SPLIT"
@@ -161,6 +176,8 @@ run_step() {  # <biến thể>:<bước>
     refine) nurec_step "$key" nurec_hybrid && chase_sky "$key" ;;
     refine81k) nurec_step "$key" nurec_hybrid --set train.nurec_refine.iters=81000 && chase_sky "$key" ;;
     dynamic) nurec_step "$key" nurec --set include_dynamic=true ;;
+    fixer) nurec_step "$key" nurec_hybrid --set fixer=true && fixer_video "$key" ;;
+    fixvideo) fixer_video "${key%%:*}:refine" ;;
     full) nurec_step "$key" nurec_hybrid_full ;;
     chunks) step_chunks ;;
     long)
