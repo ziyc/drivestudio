@@ -25,6 +25,7 @@ tiếp; mục lỗi không dừng cả hàng. Dừng thì dừng mục đang cà
 
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -42,18 +43,26 @@ REPO_DIR = PACKAGE_DIR.parent
 SCRIPTS = {
     "main": "envs/install_main.sh",
     "nurec": "envs/install_nurec.sh",
+    "nurec_full": "envs/install_nurec_full.sh",
     "xsim": "envs/install_xsim.sh",
     "fixer": "envs/install_fixer.sh",
     "carla": "envs/install_carla.sh",
+    "depth": "envs/install_depth.sh",
+    "mcgs": "envs/install_mcgs.sh",
+    "sam2": "envs/install_sam2.sh",
 }
 # Python mà Studio phải chạy bằng: môi trường chính cài vào chính Python đó (envs/main.yml);
 # NuRec dựng venv riêng bằng uv, nên Python của Studio chỉ chạy script cài.
 PYTHON: dict[str, Optional[tuple]] = {
     "main": (3, 10),
     "nurec": None,
+    "nurec_full": None,
     "xsim": None,
     "fixer": None,
     "carla": None,
+    "depth": None,
+    "mcgs": None,
+    "sam2": None,
 }
 STEP = re.compile(r"^=== \d\d:\d\d:\d\d (\d+)/(\d+) (.*)$")
 LOG_TAIL = 6000
@@ -164,11 +173,19 @@ class InstallFlow:
                 f"Python {want[0]}.{want[1]}: tạo env bằng envs/{env}.yml rồi mở Studio bằng "
                 "Python của env đó"
             )
-        if not self._gpus():
+        if env != "depth" and not self._gpus():
             raise ValueError(
                 f"máy này không có GPU NVIDIA (nvidia-smi): cài môi trường {env} xong vẫn không "
                 f"train được; {environment.REMOTE_HINT}"
             )
+        for tool in ("git", "bash"):
+            if shutil.which(tool) is None:
+                raise ValueError(f"cần cài công cụ hệ thống {tool} trước")
+        if env in {"nurec", "depth", "sam2"} and shutil.which("uv") is None:
+            raise ValueError("cần cài uv trước (mục uv trong trang Môi trường)")
+        # Giữ khoảng trống tối thiểu cho file tạm; kích thước đầy đủ ghi ở từng mục.
+        if shutil.disk_usage(Path.home()).free < 2 * 1024**3:
+            raise ValueError("ổ đĩa thư mục người dùng còn dưới 2 GB; cần dọn trước khi cài")
         return script
 
     def start(self, env: str = "main", from_step: int = 1) -> dict:
@@ -185,7 +202,19 @@ class InstallFlow:
             return self.view()
         script = self.preflight(env)
         command = ["bash", str(script), "--python", self._python, "--from", str(int(from_step))]
-        return self._launch(env, command, int(from_step))
+        item_id = {
+            "main": "env-main",
+            "nurec": "env-nurec",
+            "nurec_full": "env-nurec-full",
+            "fixer": "env-fixer",
+            "carla": "env-carla",
+            "depth": "env-depth",
+            "mcgs": "env-mcgs",
+            "sam2": "env-sam2",
+        }.get(env)
+        with self._lock:
+            self._all = None
+        return self._launch(env, command, int(from_step), verify_item=item_id)
 
     def start_command(self, name: str, command: list[str]) -> dict:
         """Chạy một lệnh cài (bảng thư viện) như một lần cài: log, dừng được, mỗi lúc một việc.
@@ -196,12 +225,16 @@ class InstallFlow:
         """
         if self.busy():
             return self.view()
+        with self._lock:
+            self._all = None
         return self._launch(name, command, 1)
 
     def busy(self) -> bool:
         """Đang có lần cài chạy, hoặc hàng "Cài tất cả" chưa xong."""
         with self._lock:
-            running = self._process is not None and self._process.poll() is None
+            running = (self._process is not None and self._process.poll() is None) or (
+                self._reader is not None and self._reader.is_alive()
+            )
             queued = self._queue is not None and self._queue.is_alive()
         return running or queued
 
@@ -254,6 +287,7 @@ class InstallFlow:
         from drive2sim.engine import libraries
 
         assert self._all is not None
+        libraries.clear_checks()
         for index, entry in enumerate(list(self._all["items"])):
             if self._all_stop:
                 self._set_item(index, "cancelled")
@@ -287,16 +321,36 @@ class InstallFlow:
                 self._reader.join()
             state = self.view()["state"]
             result = {"succeeded": "installed", "cancelled": "cancelled"}.get(state, "failed")
-            self._set_item(index, result, None if result != "failed" else "xem log")
+            reason = None if result != "failed" else "xem log"
+            if result == "installed":
+                libraries.clear_checks()
+                try:
+                    checked = libraries.item_status(item)
+                    if checked["status"] != "ok":
+                        raise ValueError(str(checked.get("found") or "còn thiếu"))
+                except Exception as error:  # noqa: BLE001 - checker lỗi không được treo hàng
+                    result = "failed"
+                    reason = f"Kiểm tra sau cài chưa đạt: {error}"
+            self._set_item(index, result, reason)
         with self._lock:
             results = {i["result"] for i in self._all["items"]}
             self._all["state"] = (
-                "cancelled" if self._all_stop else "failed" if "failed" in results else "succeeded"
+                "cancelled"
+                if self._all_stop
+                else "failed"
+                if results & {"failed", "skipped"}
+                else "succeeded"
             )
             self._all["finished_at"] = time.time()
             self._all["current"] = None
 
-    def _launch(self, env: str, command: list[str], from_step: int) -> dict:
+    def _launch(
+        self,
+        env: str,
+        command: list[str],
+        from_step: int,
+        verify_item: Optional[str] = None,
+    ) -> dict:
         self._log_dir.mkdir(parents=True, exist_ok=True)
         log_path = self._log_dir / f"install-{env}.log"
         env_vars = dict(os.environ, PYTHONUNBUFFERED="1")
@@ -314,11 +368,18 @@ class InstallFlow:
             self._log = ""
             self._cancelled = False
             process = self._process
-        self._reader = threading.Thread(target=self._read, args=(process, log_path), daemon=True)
+        self._reader = threading.Thread(
+            target=self._read, args=(process, log_path, verify_item), daemon=True
+        )
         self._reader.start()
         return self.view()
 
-    def _read(self, process: "subprocess.Popen[str]", log_path: Path) -> None:
+    def _read(
+        self,
+        process: "subprocess.Popen[str]",
+        log_path: Path,
+        verify_item: Optional[str] = None,
+    ) -> None:
         with log_path.open("a", encoding="utf-8") as log:
             log.write(f"\n##### {time.strftime('%Y-%m-%d %H:%M:%S')} {' '.join(process.args)}\n")
             for line in process.stdout or ():
@@ -340,6 +401,21 @@ class InstallFlow:
 
             for stray in libraries.remove_stray_packages():
                 note = f"đã xoá {stray}: gói cài nhầm vào site-packages, che thư mục của repo\n"
+                with log_path.open("a", encoding="utf-8") as log:
+                    log.write(note)
+                with self._lock:
+                    self._log += note
+        if code == 0 and verify_item and not self._cancelled:
+            from drive2sim.engine import libraries
+
+            libraries.clear_checks()
+            try:
+                checked = libraries.item_status(libraries.BY_ID[verify_item])
+                if checked["status"] != "ok":
+                    raise ValueError(str(checked.get("found") or "còn thiếu thành phần"))
+            except Exception as error:  # noqa: BLE001 - lỗi checker phải kết thúc lần cài
+                code = 1
+                note = f"Kiểm tra sau cài chưa đạt: {error}\n"
                 with log_path.open("a", encoding="utf-8") as log:
                     log.write(note)
                 with self._lock:

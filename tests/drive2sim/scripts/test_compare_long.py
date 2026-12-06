@@ -16,9 +16,9 @@ cv2 = pytest.importorskip("cv2")
 from drive2sim.scripts import compare_long  # noqa: E402
 
 
-def _pair(shift: int = 0) -> tuple:
+def _pair(shift: int = 0, shape: tuple = (24, 32)) -> tuple:
     rng = np.random.default_rng(1)
-    gt = rng.integers(0, 255, (24, 32, 3), dtype=np.uint8)
+    gt = rng.integers(0, 255, (*shape, 3), dtype=np.uint8)
     render = gt.copy()
     if shift:
         render[:, :8] = np.clip(render[:, :8].astype(int) + shift, 0, 255)
@@ -92,7 +92,8 @@ def test_lpips_is_none_when_the_package_is_missing(monkeypatch: pytest.MonkeyPat
 
 
 def test_evaluate_model_reads_render_alpha_and_gt_dirs(tmp_path: Path) -> None:
-    render, gt = _pair(shift=30)
+    # Đủ lớn cho AlexNet của LPIPS khi gói lpips có mặt (ảnh 24x32 làm lớp pooling báo lỗi).
+    render, gt = _pair(shift=30, shape=(96, 128))
     big_gt = cv2.resize(gt, None, fx=2, fy=2, interpolation=cv2.INTER_NEAREST)
     for sub in ("model/render", "model/alpha", "gt"):
         (tmp_path / sub).mkdir(parents=True)

@@ -251,6 +251,19 @@ theo từng mốc. Không thay loader, định dạng cảnh hay cách chọn ca
 - Nếu dữ liệu chuẩn của một cảnh bị ingest lại với cùng `scene_id` và cùng phiên bản converter, cache cũ không tự mất hiệu lực; khi ingest lại phải đổi `scene_id` hoặc dọn cache của cảnh đó.
 - `cache/` lớn dần; dùng `d2s cache gc`.
 
+**Cache depth theo split (05/12/2026).** `init.depth` chỉ dựng điểm từ `split.train`, nên bật
+`split_content_key` để dùng cơ chế băm nội dung split sẵn có của engine. Xoá run rồi xoá và
+tạo lại split cùng tên không xoá cache; chỉ dùng tên sẽ lấy nhầm hình học cũ. Cách này tránh
+rò rỉ ảnh test và không cần băm RGB. Đổi lại run mới phải tính lại depth một lần thay vì dùng
+cache theo tên trước đây; cache cũ và kết quả run đã hoàn thành vẫn được giữ nguyên.
+
+**Worker depth trên cloud (05/12/2026).** Notebook Kaggle và script job Colab đọc stage trong
+gói job, chỉ chạy `envs/install_depth.sh` khi có `init.depth`. Môi trường chính không đổi
+phiên bản transformers; Colab giữ venv depth trong phiên và cài lại khi script đổi hoặc venv
+thiếu. Ưu điểm là máy sạch có worker đúng thiết kế; nhược điểm là lần đầu tốn thêm mạng,
+dung lượng và thời gian cài. Đã kiểm nhánh điều kiện bằng installer giả; chưa nghiệm thu cài
+và suy model trên VM cloud sạch.
+
 ### 2.8 Train trên Kaggle qua một executor riêng
 
 **Khái niệm.** Kaggle cho chạy notebook trên GPU miễn phí, giới hạn thời gian mỗi phiên và quota theo tuần. Kaggle API cho phép upload dữ liệu, đẩy notebook, hỏi trạng thái và tải kết quả.
@@ -297,6 +310,15 @@ môi trường Jupyter do Kaggle quản lý. Phép thử lại trên Kaggle CPU 
 log cách nhau đúng 6 giây. Chưa xác nhận hồi quy train GPU với cách ghi log mới.
 
 ### 2.9 Môi trường
+
+**Kiểm chứng khi bàn giao (06/12/2026).** Danh mục `engine/libraries.py` dùng import thực trong
+worker Python có timeout, cache 120 giây; refresh chủ động và sau cài xoá cache. Bộ cài xác nhận
+lại mục đã cài trước khi báo thành công. Giữ `ok/partial/missing` và không thêm engine cài mới.
+Lý do: tìm thấy module hoặc exit code 0 chưa bảo đảm sử dụng được. Ưu điểm: tránh báo sẵn sàng
+sai; chi phí: lần quét mới chậm hơn do import, không nạp model vào tiến trình Studio.
+Mục có bộ cài sẵn (MCGS, SAM2) dùng lại script; SLAM/autolabel/SMPL nêu rõ phần cài tay.
+Chưa nghiệm thu cài toàn bộ trên máy GPU sạch; test giả lập không thay cho nghiệm thu này.
+
 
 **Bộ nhớ mask trong loader (01/12/2026).** `CameraData` giữ mask bầu trời, vật động,
 người và xe bằng boolean; `get_image` đổi từng khung về float32 trước khi nội suy và
@@ -415,6 +437,19 @@ và kiểm tra hai bộ với từng chế độ màu. Không thêm thư viện 
 - Không dùng Rerun (đã thử, chạy lag với cảnh lớn), SuperSplat, PlayCanvas (vẽ splat trong trình duyệt, cùng giới hạn với chế độ xem trước).
 
 ### 2.13 Chế độ xem trước không cần GPU CUDA: Spark trong trình duyệt, file PLY
+
+**Bố cục và ảnh GPU khi chỉnh actor (06/12/2026).** Bảng nổi kiểu kính trong mờ (blur và
+saturate cảnh phía sau, chữ có bóng; `prefers-reduced-transparency` thì nền đục), tab có nhãn,
+nhóm camera và hiển thị nâng cao. Danh sách actor nằm trên phần phiên bản, có tìm kiếm; chọn
+một actor trong danh sách thì hiện hộp viền và bay camera tới (`actorCenter`, `flyTo`), actor
+vắng ở khung đang xem thì nhảy tới khung đầu nó có mặt trước. Hộp viền tính từ phân vị 1–99%
+tâm Gaussian của actor, không phải box của dataset (`boxes.json` chỉ dùng cho CARLA). Lỗi vẽ
+một khung ảnh chính xác chỉ báo tạm thời; lần camera dừng sau thử lại.
+Timeline dùng cả camera khi gói không có actor. `hasActorChanges` nhận ra phiên bản đã đổi
+trạng thái hoặc pose; ảnh checkpoint bị tắt khi mở tab Actor hoặc có thay đổi, để không che
+kết quả và gizmo. Người dùng có thể tắt ảnh GPU để giải phóng worker. Đây là sửa sai nguồn
+ảnh, không đưa edit vào checkpoint; chi phí là khi chỉnh chỉ còn chất lượng gói trình duyệt.
+Giữ nguyên định dạng gói/API và mọi phiên bản đã lưu.
 
 **Khái niệm.**
 - *Spark* (MIT, World Labs) là thư viện JavaScript vẽ Gaussian splat trong trình duyệt, chạy trên three.js, dùng card đồ hoạ của máy xem qua WebGL2; card tích hợp thường cũng đủ. Theo README và mã nguồn (bản ngày 19/10/2026): spherical harmonics tới bậc 3 (`maxSh = 3`, `src/ExtSplats.ts`); đọc PLY, SPZ, SPLAT, KSPLAT, SOG; có level-of-detail; nhiều đối tượng splat di chuyển riêng được; không có fisheye.
@@ -735,6 +770,30 @@ nội suy thời gian, không đổi môi trường CARLA, SPZ hay thuật toán
 khi chạy test số học/video CPU; thiếu phụ thuộc làm lệnh lỗi, không bỏ qua âm thầm. `make test-gpu`
 kiểm phụ thuộc số học/render rồi chạy cả suite trong môi trường GPU.
 
+### 2.22 Nối artifact chuẩn bị cảnh, đường CARLA và video L3 (05/12/2026)
+
+- **Vấn đề:** Studio/CLI chưa truyền artifact vào `prep.road`; writer CARLA chưa dùng road;
+  worker FCOS3D dùng contract camera/API cũ; video L3 bị buộc qua kiểm gói mô phỏng đầy đủ.
+- **Quyết định:** chọn đầu vào theo khoá cache tường minh qua `SceneEnricher.resolve_inputs`.
+  Kiểm cùng cảnh, đúng loại và hoàn tất trước khi chạy; khoá đầu vào tham gia khoá cache stage.
+  `render.carla.road_cache_key` đi qua cả nguồn package và renderer L2. `road.store.road_for_run`
+  suy T_scene_run từ camera chung tại đầu/giữa/cuối split, kiểm sai số vị trí ≤ 0,05 m và ma trận
+  quay với atol 1e-3; chỉ nhận phép căn cứng giữ z-up. Không căn được thì báo lỗi, không xuất map lệch.
+- **Video:** `prepare_video_scene` chỉ dựng metadata camera/timeline cho video xem trước.
+  `PackageScene(preview_only=True)` cho vẽ phần đã xuất, vẫn kiểm file, pose và số khung.
+  Cấu hình render thiếu được khôi phục từ config của chính run; renderer 3DGS cũ lấy từ lựa chọn
+  đã lưu trong run.json. Camera cũ lấy loại ống kính và hệ số méo từ cảnh gốc. Không đoán dữ liệu
+  vắng. `validate_package` mặc định vẫn kiểm nghiêm ngặt cho mô phỏng.
+- **Ưu điểm:** giữ nguyên gói/nhãn gốc, chọn artifact tái lập được, khép hai đường xuất CARLA,
+  video dùng được với package cũ mà không cần nạp checkpoint hoặc train lại.
+- **Nhược điểm và giới hạn:** phục hồi video cũ cần config và calibration gốc; thiếu thì phải
+  xuất lại gói. World đổi trục trọng lực hoặc CamPose không cùng phép căn cứng bị từ chối khi gắn
+  road. Video xem trước vẫn thiếu thành phần mà exporter đã bỏ, có ghi rõ trong provenance.
+- **FCOS3D:** worker nhắm API MMDetection3D 1.4.0: `CameraFrame.intrinsics` → K,
+  `data_list/images/CAM_FRONT/cam2img`, kết quả là một Det3DDataSample. Chỉ nhận pinhole đã khử
+  méo; box camera bottom-center đổi về tâm hình học world, yaw quanh z. Cross-camera NMS dùng
+  BEV AABB xấp xỉ. Chưa có phép đo chất lượng suy luận model thật trong đợt sửa này.
+
 ## 3. Cấu trúc repo đích
 
 ```
@@ -752,7 +811,7 @@ drivestudio_plus/                          branch drive2sim
 │   ├── methods/                           ghi chú phương pháp: 3dgeer.md, fastgs.md, fastergs.md, densify_3dgut.md (densify và ngưỡng của 3DGUT), omnire_node_gather.md (gom Gaussian theo node của OmniRe)
 │   ├── media/                             hình cho README
 │   ├── drivestudio.md                     dùng thẳng script DriveStudio, ghi chú bản fork (chuyển từ README cũ)
-│   └── drive2sim/                         SPEC.md, ARCHITECTURE.md, CONTRACTS.md
+│   └── drive2sim/                         SPEC.md, ARCHITECTURE.md, CONTRACTS.md, SIM_PACKAGE.md, ROAD_DATA.md
 ├── drive2sim/
 │   ├── paths.py                           đường dẫn tới assets/ và configs/ trong package
 │   ├── assets/                            ego_masks/<dataset>/<camera>.png, scene_lists/<dataset>_*.txt
@@ -777,22 +836,27 @@ drivestudio_plus/                          branch drive2sim
 │   │   ├── rendering/                     videos.py
 │   │   ├── utils/                         camera, geometry, logging, misc, visualization, backup
 │   │   └── tools/                         train.py, eval.py, viewer.py, export_ply.py, gather_results.py (thay dần bằng stage và CLI)
-│   ├── core/                              identifiers.py, schema.py, files.py, split.py, camera.py (khớp Mei → OpenCV fisheye) (đã có); transforms.py (chưa có)
-│   ├── ingest/                            detect.py (source inspect), dispatch.py (chọn chuỗi), drivestudio.py (converter chung cho 7 dataset), kitti360.py (converter KITTI-360), kitti360_boxes.py (box 3D KITTI-360), phenikaa.py (converter PHENIKAA), ego_masks.py (mask thân xe theo camera), images.py, manifest.py, validate.py, maps/ (HD map → `map/lanes.json`: nuplan.py, geopackage.py, projection.py)
-│   ├── stages/                            commands.py, scene_view.py; prep/masks_segformer.py, prep/smpl.py, prep/mcgs.py, train/drivestudio.py, train/mcgs.py, eval/standard.py, eval/ply.py, eval/mcgs.py, export/ply_world.py, export/preview.py (đã có); init/, render/ (khung)
-│   ├── engine/                            stage.py, registry.py, resolve.py, approaches.py, workdir.py, scenes.py, cache.py, run.py, report.py, benchmark.py, housekeeping.py (xoá, dọn cache), pack.py (gói bàn giao), remote.py (phần chung của executor Kaggle và Colab: kiểm tra commit, ghép output tải về)
-│   ├── approaches/                        omnire.yaml, streetgs.yaml, mcgs.yaml
+│   ├── road/                              backends.py, lidar_traj.py, xodr.py, store.py (G4)
+│   ├── core/                              identifiers.py, schema.py, files.py, split.py, camera.py (khớp Mei → OpenCV fisheye), sensors.py (CanonicalSensorReader universal cho LiDAR đa cột và 4 mô hình camera) (đã có); transforms.py (chưa có)
+│   ├── ingest/                            detect.py (source inspect), dispatch.py (chọn chuỗi), drivestudio.py (converter chung cho 7 dataset), kitti360.py, kitti360_boxes.py, phenikaa.py, phenikaa_tracking.py, custom.py, custom_boxes.py (chuẩn hoá lớp, tracking, mask động kể cả ftheta), probe.py, checklist.py (bảng kiểm 12 vai trò & kiểm định role_overrides), readers/, ego_masks.py, images.py, manifest.py, reports.py, validate.py, maps/ (nuplan.py, geopackage.py, projection.py: HD map → map/lanes.json)
+│   ├── stages/                            commands.py, scene_view.py; prep/ (masks_segformer, smpl, smpl_release, ncore, mcgs, observations), train/ (drivestudio, nurec, nurec_refine, mcgs, xsim), eval/ (standard, ply, ncore, mcgs, xsim), export/ (ply_world, nurec_ply, preview), render/ (carla, novel, nurec_video); init/ (khung)
+│   ├── engine/                            stage.py, registry.py, resolve.py, approaches.py, workdir.py, scenes.py, cache.py, enrich.py (SceneEnricher chạy stage cấp cảnh dùng chung cache với run), run.py, report.py, benchmark.py, chunked.py, readiness.py, housekeeping.py (xoá, dọn cache), pack.py (gói bàn giao), remote.py (phần chung của executor Kaggle và Colab)
+│   ├── approaches/                        omnire.yaml, streetgs.yaml, pvg.yaml, deformablegs.yaml, beziergs.yaml, nurec.yaml, mcgs.yaml, xsim.yaml (tạm tắt)
 │   ├── kaggle/                            client.py, bundle.py, executor.py, packing.py (gói output), ingest.py (ingest trên Kaggle), names.py (tên notebook và dataset, CONTRACTS mục 10.1), setup.py, templates/run.ipynb, templates/ingest.ipynb
 │   ├── colab/                             client.py, executor.py, setup.py, accounts.py, account_helper.py, drive.py, templates/job.sh (mục 2.16)
-│   ├── sim/                   (khung)     renderer.py (L2), package_scene.py (cảnh từ gói xem trước), package_validation.py (kiểm hợp đồng gói), carla_package.py (scene.usdz từ gói), road_map.py (bản đồ làn vào gói), opendrive_lanes.py (map.xodr nhiều làn), trajectory.py, chase.py, coverage.py, render_video.py, novel_fixer.py, actors.py (L3), server/ (L4; protos/ từ NuRec)
-│   ├── studio/                            api/ (app.py, state.py, events.py, jobs.py, kaggle_watch.py, colab_watch.py, remote_watch.py, routes/<nhóm>.py); frontend/ (Vite + React: src/pages/, src/components/, src/viewer/ (Spark, renderedTrajectory.ts: đọc và phát quỹ đạo đã render), src/live.tsx, src/locales/, src/api/generated/, dist/ đã build); viz/ (khung)
-│   ├── external/              nurec/: Instant NuRec (môi trường, PLY; tools/ chạy bằng Python của NuRec); mcgs/: MCGS-SLAM (đường dẫn, căn quỹ đạo, view test, calib)
-│   ├── scripts/                           công cụ phát triển chạy một lần: make_demo.py, check_kitti360_projection.py (chiếu LiDAR KITTI-360 lên ảnh, tỉ số cạnh), setup_benchmark_week04.py (split, lệnh chạy, file định nghĩa benchmark tuần 04; docs/experiments/benchmark_week04.md), setup_long_fullopt.py (split chunk c3 và file định nghĩa benchmark cảnh dài; docs/experiments/long_drive_fullopt_vast.md), chunked_novel.py (nối Reality View của các chunk, ghi seams.json), novel_metrics.py (đo Reality View không cần ảnh thật), compare_long.py (chấm chung camera gốc trên cảnh dài)
-│   └── cli/                               main.py, output.py; source.py, scene.py, split.py, approach.py, run.py, report.py, benchmark.py, export.py, pack.py, cache.py, kaggle.py, colab.py, studio.py, schema.py
+│   ├── sim/                               renderer.py, drivestudio_renderer.py (L2), package_scene.py (cảnh từ gói xem trước), package_validation.py (kiểm hợp đồng gói), package_check.py (đo PSNR gói vs renderer theo camera), carla_scene.py, carla_package.py, carla_drivestudio.py, carla_nurec.py, carla_drive.py, road_map.py (bản đồ làn vào gói), opendrive_lanes.py (map.xodr nhiều làn), trajectory.py, chase.py, coverage.py, render_video.py, novel_fixer.py, model_files.py, server/sensorsim.py (L4); actors.py (L3 gói), package_video.py (video gói có phiên bản)
+│   ├── studio/                            api/ (app.py, state.py, events.py, jobs.py, kaggle_watch.py, colab_watch.py, remote_watch.py, carla_drive.py, ego_mask_tool.py, sam2_worker.py, routes/<nhóm>.py); frontend/ (Vite + React: src/pages/, src/components/, src/viewer/, src/live.tsx, src/locales/, src/api/generated/, dist/ đã build); viz/ (khung)
+│   ├── external/                          nurec/ (Instant NuRec, tools/ chạy bằng Python của NuRec), mcgs/ (MCGS-SLAM), fixer/ (run_fixer.py, te_shim/), xsim/ (tạm tắt)
+│   ├── scripts/                           công cụ phát triển chạy một lần: make_demo.py, check_kitti360_projection.py, convert_custom_scene.py, data_acceptance.py, fisheye_angle_bands.py, setup_benchmark_week04.py, video_layouts.py, setup_long_fullopt.py, chunked_novel.py, novel_metrics.py, compare_long.py, nurec_sky_eval.py
+│   └── cli/                               main.py, output.py; source.py, scene.py, split.py, approach.py, run.py, render.py, report.py, benchmark.py, export.py, pack.py, cache.py, libraries.py, kaggle.py, colab.py, studio.py, schema.py
 ├── third_party/                           smplx (pip -e, import smplx); Humans4D (submodule, import hmr2); ncore (submodule, tag v19.9.0: converter NCore); gsplat-geer (submodule, fork `awun0105/3dgeer` nhánh `drive2sim`: gsplat-geer của Bosch `f15cee2` + `glm` + kỹ thuật kernel Faster-GS, cài bằng `envs/install_main.sh` bước 4)
 ├── envs/                                  main.yml (conda: Python 3.10), install_main.sh (cài môi trường chính, dùng chung cho Kaggle), install_cuda.sh (CUDA 12.8 riêng khi nvcc của máy khác major), install_nurec.sh, install_mcgs.sh, install_sam2.sh, vast.sh (GPU thuê); bộ cài một lệnh: install.sh (Linux, macOS), install.ps1 (Windows), install.mjs (lệnh Node `npx github:thaianh20021/drive2sim`, khai trong package.json ở gốc) (mục 2.9, docs/install.md)
-└── tests/drive2sim/           (khung)     cùng cây thư mục với drive2sim/; fixtures/
+└── tests/drive2sim/                       cùng cây thư mục với drive2sim/; fixtures/
 ```
+
+Khi dựng USDZ, `carla_scene.write_usdz` ưu tiên HD map của dataset, rồi artifact
+`prep.road`, cuối cùng là đường bám quỹ đạo; giữ được cả hai nguồn đường khi ghép nhánh.
+Nguồn đã chọn được ghi trong `data_info.json.road_source` (CONTRACTS mục 2.3, G4).
 
 `sim/package_validation.py` là bộ kiểm hợp đồng package dùng chung, không cần NumPy/PyTorch.
 
@@ -811,12 +875,15 @@ Chạy script bằng `python -m`, ví dụ `python -m drive2sim.recon.tools.trai
 | Cần thêm | Đặt ở | Tên file, tên lớp | Đăng ký hoặc khai báo ở |
 |---|---|---|---|
 | Dataset đã có script tiền xử lý của DriveStudio | `drive2sim/ingest/drivestudio.py` | Một dòng `DriveStudioSource` trong `SOURCES` (camera, LiDAR, cách đổi tên chuỗi sang `--scene_ids`) | Hàm `_detect_<dataset>` trong `drive2sim/ingest/detect.py`, thêm vào `_DETECTORS` |
-| Nguồn dữ liệu mới chưa có script (CARLA, dữ liệu hãng xe riêng) | `drive2sim/ingest/` và `drive2sim/ingest/readers/` | Bộ đọc định dạng trong `readers/` (`pointcloud.py`, `calib.py`, `poses.py`, `boxes.py`, `colmap.py`, `nerfstudio.py`), bộ quét tự động `probe.py` và converter chuẩn `custom.py`; COLMAP, Nerfstudio và thư mục tự thu đi trực tiếp qua `d2s scene ingest` | Nhánh trong `drive2sim/ingest/dispatch.py` và hàm nhận dạng trong `detect.py` |
+| Nguồn dữ liệu mới chưa có script (CARLA, dữ liệu hãng xe riêng) | `drive2sim/ingest/` và `drive2sim/ingest/readers/` | Bộ đọc định dạng trong `readers/` (`pointcloud.py`, `calib.py`, `poses.py`, `boxes.py`, `colmap.py`, `nerfstudio.py`), bộ quét tự động `probe.py`, bảng kiểm 12 mục & kiểm định file chọn tay `checklist.py`, và converter chuẩn `custom.py`; COLMAP, Nerfstudio và thư mục tự thu đi trực tiếp qua `d2s scene ingest` | Nhánh trong `drive2sim/ingest/dispatch.py` và hàm nhận dạng trong `detect.py` |
+| Đọc cảm biến chuẩn hoá cho stage `prep.*` / `init.*` (LiDAR đa cột, 4 mô hình camera) | `drive2sim/core/sensors.py` | `CanonicalSensorReader`, `LidarFrame`, `CameraCalibration` | Các stage G1–G4 đọc trực tiếp từ `manifest.yaml` qua lớp này, không rẽ nhánh theo tên dataset |
+| Chạy stage làm giàu cấp cảnh độc lập (dùng chung cache với run) | `drive2sim/engine/enrich.py` | `SceneEnricher`, `EnrichmentResult` | Trang Cảnh, CLI và luồng mô phỏng gọi trực tiếp; dùng chung `CacheStore` và khoá cache với `engine/run.py` |
 | HD map của dataset (làn, đoạn nối) cho CARLA | `drive2sim/ingest/maps/` | `<dataset>.py` có `write_scene_map` ghi `map/lanes.json` (CONTRACTS mục 2.3); định dạng dùng chung `geopackage.py`, `projection.py` | Gọi từ converter của dataset khi ingest và từ `d2s scene map`; dataset mới có world khác pose xe ở khung đầu thì thêm cách đổi vào `sim/road_map.py` |
 | Đánh giá độ sẵn sàng theo từng method | `drive2sim/engine/readiness.py` | `assess_scene_readiness`, `assess_probe_readiness` | `d2s scene validate/show/ingest`, `d2s source inspect`, `GET /api/scenes/{scene_id}` |
 | Quỹ đạo dựng sẵn và số đo cho render L2 (chỉ numpy) | `drive2sim/sim/` | `chase.py` (preset `chase`), `coverage.py` (vùng trống); quỹ đạo dựng sẵn mới thêm hàm vào `chase.py` hoặc file `<tên>.py` cùng chỗ | Giá trị mới của `NovelParams.preset`, nhánh trong `render_video.py`; CONTRACTS mục 8.1 |
 | Phát quỹ đạo đã render trong viewer trình duyệt | `drive2sim/studio/frontend/src/viewer/` | `renderedTrajectory.ts`: đọc pose, nội tham số, ánh xạ bước phát sang khung cảnh | `ViewerPage.tsx`; API danh sách render cung cấp `trajectory_url` (CONTRACTS mục 11.1) |
 | Stage mới | `drive2sim/stages/<nhóm>/` | `<tên>.py`, lớp `<Nhóm><Tên>Stage`, `stage_id` là `<nhóm>.<tên>` | `@register_stage("<nhóm>.<tên>")` trong chính file đó |
+| Lớp đường cấp cảnh | `drive2sim/road/`, `stages/prep/road.py` | `RoadFile`, `PrepRoadStage`, backend `lidar_traj` | CONTRACTS 5.4; ROAD_DATA.md |
 | Loại artifact mới | `drive2sim/core/schema.py` | giá trị mới của `artifact_type` | Bảng CONTRACTS mục 5.4 |
 | Approach mới | `drive2sim/approaches/` | `<approach_id>.yaml` | Tự nạp khi engine khởi động |
 | Lựa chọn mới cho một mục cấu hình (ví dụ `init.slam`) | Stage mới như trên | | Thêm vào `options.<mục>.choices` của approach |
@@ -836,7 +903,12 @@ Chạy script bằng `python -m`, ví dụ `python -m drive2sim.recon.tools.trai
 | Metric đo thêm trong vòng render (numpy thuần, test được ở `.venv` nhẹ) | `drive2sim/recon/rendering/depth_metrics.py`, `drive2sim/recon/rendering/color_match.py` | `compute_depth_metrics`; `fit_color_affine`, `apply_color_affine`, `static_region_mask`, `export_gap` | `render` trong `recon/rendering/videos.py`; `recon/tools/eval_ply.py` (`export_gap`) |
 | Chạy trên GPU thuê (vast.ai) | `envs/vast.sh`, target `vast-*` trong `Makefile` | | Mục 2.18 |
 | Codebase ngoài chạy trong env riêng (MCGS-SLAM) | `drive2sim/external/<codebase>/` (đường dẫn, `align.py`, `calib.py`), `envs/install_<codebase>.sh`, `approaches/<codebase>.yaml`, stage `prep/mcgs.py`, `train/mcgs.py`, `eval/mcgs.py` | | Mục 2.19 |
-| Kiểm tra gói cảnh trước khi chọn nguồn hoặc nạp | `drive2sim/sim/package_validation.py` | `validate_package`: schema, năng lực, tham chiếu, camera, track và timeline | Bộ chọn CARLA, `carla_package.package_parts`, `PackageScene`; CONTRACTS mục 7 |
+| Chọn artifact chuẩn bị cảnh và căn road theo run | `drive2sim/engine/enrich.py`, `drive2sim/road/store.py` | `resolve_inputs`, `road_for_run` | Studio/CLI và hai writer CARLA; mục 2.22 |
+| Video L3 từ metadata camera của gói | `drive2sim/sim/package_video.py` | `prepare_video_scene`, `render_package_video` | Tách kiểm xem trước khỏi kiểm mô phỏng; mục 2.22 |
+| Gán nhãn chỉ camera FCOS3D | `drive2sim/autolabel/camera_worker.py`, `backends.py` | `camera_matrix`, `Fcos3dBackend` | Worker MMDetection3D 1.4.0; không cần LiDAR |
+| Kiểm tra gói cảnh trước khi chọn nguồn hoặc nạp | `drive2sim/sim/package_validation.py`, `drive2sim/sim/package_check.py` | `validate_package` (schema, năng lực, tham chiếu, camera, track, timeline); `package_check` (đo PSNR gói vs renderer theo từng camera) | Bộ chọn CARLA, `carla_package.package_parts`, `PackageScene`; CONTRACTS mục 7 |
+| Chỉnh actor của gói và phiên bản | `drive2sim/sim/actors.py`, `engine/edits.py`, `studio/api/routes/edits.py`, `cli/edit.py` | delta world, phiên bản bất biến, nháp; CONTRACTS mục 7.2 | Viewer và CLI |
+| Render video gói có phiên bản | `drive2sim/sim/package_video.py` | `render_package_video`, `video.mp4`, `video.json`, `edit.json` | `d2s edit render`; GPU local |
 | API cho Studio | `drive2sim/studio/api/routes/<nhóm>.py` | đường dẫn `/api/<nhóm số nhiều>/...`, verb, lỗi và sự kiện theo CONTRACTS mục 11 | `app.py` |
 | Màn hình Studio | `drive2sim/studio/frontend/src/pages/` | `PascalCase.tsx`; chuỗi giao diện trong `src/locales/vi.json`, `en.json` (CONTRACTS mục 10.6) | Router của frontend |
 | Gói output notebook Kaggle | `drive2sim/kaggle/packing.py` | `pack_output`, `unpack_output`, `pack_file_pattern` | Ô cuối notebook và `executor.pull_run`; CONTRACTS 9.2 |
@@ -989,7 +1061,22 @@ Xem các stage `export.*` ở mục 4.3.
 
 - `chase.py`, `coverage.py`, `novel_fixer.py` (L2, mục 2.20): preset `chase` của `render.novel`, số đo vùng trống ghi vào `novel.json`, bước trộn và ghi video của vòng Fixer.
 - `renderer.py` (L2, mục 2.20): `CameraSpec`, `ActorState`, `Renderer` (CONTRACTS mục 8), bảng renderer theo `codebase` và `load_renderer(run_dir, workdir)`. `DriveStudioRenderer` (`sim/drivestudio_renderer.py`) nạp trainer như viewer GPU (cảnh ảo và config do `sim/model_files.py: prepare` dựng, hàm nạp `load` của `recon/tools/frame_server.py`), dựng `camera_infos`, `image_infos` cho camera ảo qua `PixelSource.prepare_virtual_camera` + `novel_view_frame` rồi gọi `trainer.forward(novel_view=True)`. Hàm dựng quỹ đạo mới (dịch ngang, đổi độ cao, đổi góc) nằm ở `sim/trajectory.py` (Python thuần + numpy, dùng `core/pose.py`); tiến trình con render video ở `sim/render_video.py`. `NuRecRenderer` (bọc `Scene.render` của `server/sensorsim.py`) làm sau.
-- `actors.py` (L3): liệt kê, ẩn, xoá xe và sửa quỹ đạo bằng cách thay `instances_trans`, `instances_quats`, `instances_fv` của RigidNodes. Tìm hiểu Asset Harvester (NVIDIA) để hoàn thiện mặt xe chưa thấy khi đổi quỹ đạo: `docs/methods/asset_harvester.md`.
+- `actors.py` (L3 gói): liệt kê actor, kiểm phiên bản, tính delta quỹ đạo world bằng tịnh tiến
+  tuyến tính và quaternion slerp. `engine/edits.py` lưu phiên bản bất biến và nháp;
+  `studio/api/routes/edits.py`, `cli/edit.py` dùng chung kho lưu. Viewer Spark áp cùng thuật toán
+  trong `viewer/actorEdit.ts` với cùng fixtures Python/TS. `package_video.py` dùng `PackageScene`
+  để render camera ghi sẵn có edit, không nạp checkpoint. Đường checkpoint `ActorEditor`, thêm
+  actor và lấp mặt xe (Asset Harvester, `docs/methods/asset_harvester.md`) chưa làm.
+
+**Quyết định L3 MVP (05/12/2026).** Chỉnh gói bằng pose và trạng thái thay vì sửa trọng số trainer:
+không train lại, Studio giữ được môi trường nhẹ và phiên bản có thể áp lại. Giá phải trả là
+không dựng được mặt chưa quan sát, bóng/nền không đi theo actor, không đổi dáng SMPL và không
+đổi camera/quỹ đạo trong video server ngoài camera ghi sẵn. Chọn CLI `d2s edit render` riêng
+thay cho thêm chế độ vào `render.novel`: hai đường có nguồn gói và checkpoint khác nhau, tránh
+làm L2 nhận nhầm phiên bản L3. Render chạy trong tiến trình CLI của môi trường GPU; output mới
+được ghi `.partial` rồi đổi tên, mang bản sao edit và SHA-256. Chưa xếp hàng render này qua
+Studio hoặc executor. Không đổi khai báo mức approach chỉ vì gói hỗ trợ chỉnh actor.
+
 - `server/` (L4): cài `SensorsimService` theo proto của NuRec (giữ nguyên ghi chú license), ánh xạ `render_camera` và `batch_render_camera` sang `renderer.py`, `dynamic_objects` sang `actors.py`; hàm chưa hỗ trợ trả `UNIMPLEMENTED`.
 
 ### 4.9 studio
@@ -1115,6 +1202,7 @@ KITTI-360 và PHENIKAA đã dùng chung `StandardPixelSource`; có ánh xạ tê
 | Studio: công cụ kiểm tra dữ liệu ở trang Cảnh: ảnh toàn cảnh 360° và LiDAR chồng ảnh (`studio/api/frame_tools.py`). Các phần khác của trang legacy Fisheye Fusion Lab đã có sẵn ở drive2sim: nhập KITTI-360 (ingest), dữ liệu demo (`make_demo`), train GEER nhỏ (run 3DGEER, thử nhanh), trang Experiment (So sánh, báo cáo), gói zip Colab, Kaggle (executor), tập con (split theo đoạn khung, camera; `d2s pack`) | Chạy thật trên KITTI-360 `drive_0005`: toàn cảnh phủ 79% (2048×1024, 1,9 s), LiDAR khít mép nhà, xe trên camera pinhole và mắt cá; khi merge nhánh `feat/studio-fisheye-lab` (20/11/2026) ghép với ảnh chồng do loader tạo (`recon/tools/lidar_overlay.py`): cùng thang màu, điểm trên thân xe tô xám, test phép chiếu nhanh trùng loader, dataset cách nhanh chưa đọc được thì dùng ảnh của loader cho các khung có sẵn | |
 | Studio: nhận dạng dataset khi duyệt Google Drive (cùng `inspect_source` trên cây dựng lại, như Fisheye Fusion Lab nhận ra gốc KITTI-360 trên Drive), chỉ tải một chuỗi KITTI-360 (`kitti360.sequence_prefixes`) hoặc vài mục đã tick (`include` của `pull_folder`) | Chạy thật trên Drive của người dùng: `datasets/kitti360_full` nhận ra KITTI-360 | |
 | Studio: bản xem trước video cho trình duyệt (`studio/api/preview.py`); Colab tải qua `colab exec` khi API nội dung lỗi | Xong; test; chưa phát thử với run thật | `b1983fb`, `6fb4609` |
+| Trang Môi trường: quét bỏ cache, import worker có timeout, kiểm lại sau cài, danh mục MCGS/SAM2/SLAM/autolabel/SMPL | Test hồi quy checker và hàng đợi; build UI và kiểm trình duyệt local. Chưa cài toàn bộ trên máy GPU sạch | |
 | `envs/main.yml`, `envs/install_main.sh`, ô cài phụ thuộc trong notebook Kaggle dùng chung script; kiểm tra môi trường (`engine/environment.py`, `GET /api/approaches/{id}/environment`, `d2s approach check`) | Đã cài thử trên máy cá nhân (Quadro T2000, CUDA toolkit 12.8); notebook Kaggle chạy thật 14/11/2026: qua bước PyTorch và `requirements.txt` trong venv 3.10, lỗi ở bước build gsplat-geer vì image Kaggle chỉ có `nvcc` 13.0, khác major với torch cu121; nay `install_main.sh` thấy khác major thì cài CUDA 12.8 riêng (`envs/install_cuda.sh`, gói conda của NVIDIA, ~3 GB, không cần root) rồi build bằng bản đó | |
 | Cài một lệnh: `envs/install.sh` (Linux: chế độ `full` khi có GPU NVIDIA, venv Python 3.10 rồi `d2s libraries install --all`; macOS, Linux không GPU: `studio`, venv Python 3.11), `envs/install.ps1` (Windows, `studio`), `envs/install.mjs` (Node: `install`, `start` chạy nền cho máy chủ không màn hình, `status`, `stop`; lấy mã nguồn bằng git clone hoặc gói nén của bản phát hành); nút **Cài tất cả** (`InstallFlow.start_all`, `POST /api/libraries/install-all`) và `d2s libraries` | Windows 10: `install.ps1`, `drive2sim-studio`, lệnh Node `install --start`, `status`, `stop` chạy hết. Máy lab: `install.sh --studio-only` và lệnh Node chạy hết; Cài tất cả cài 4 mục, bỏ Argoverse 2 (thiếu Rust), không đổi numpy, torch, matplotlib, OpenCV. Chưa chạy trọn `install.sh --full` từ máy trắng (build CUDA cỡ 1,5 giờ); chưa kiểm tra macOS | |
 | Stage `prep.masks_segformer`, `prep.smpl` (cache, thư mục cảnh ảo); đầu vào tuỳ chọn của stage; approach `omnire`, `streetgs` có stage prep | `prep.masks_segformer` chạy thật trên máy (nuScenes `scene-0061`, 1146 ảnh, ~58 phút trên T2000; cache dùng lại được). `prep.smpl`: đã cài phụ thuộc (bước 8) và trỏ SMPL vào cache của PHALP, 4D-Humans; chạy tới bước tải weight 4D-Humans (2,6 GB, quá chậm trên máy này), **chưa ra `smpl.pkl`** | `3ab565b` |
@@ -1138,8 +1226,10 @@ KITTI-360 và PHENIKAA đã dùng chung `StandardPixelSource`; có ánh xạ tê
 | `sim/` L2: `core/pose.py`, `sim/renderer.py`, `sim/trajectory.py`, `sim/model_files.py`, `sim/drivestudio_renderer.py`, `sim/render_video.py`, `Stage.keep_outputs`, `Stage.affects_run_status`, stage `render.novel` (log riêng `<render_id>/log.txt`, giữ `failed-<render_id>.log` khi lỗi), `d2s render novel\|list\|delete`, API `/api/runs/{id}/renders`, hộp "Render quỹ đạo mới" và danh sách các lần render trên trang run (`NovelRenders.tsx`) (mục 2.20) | **Xong và đã nghiệm thu GPU (28/11/2026, Quadro T2000 4 GB)**: `omnire` và `streetgs` khai `level: L2` (PSNR khớp eval 97,33–inf dB trên `f8a6`, 94,32–108,47 dB trên `ccec`, khớp video novel inf dB; 3DGUT `opencv_fisheye` chạy trên KITTI-360 `82bc`, đo `max_angle` viewer vs train chênh 0 px; chạy thật `d2s render novel --shift-right 2` và `5`, `list`, `delete` trên `f8a6`, 191 khung ~122 ms/khung). `pvg`, `deformablegs`, `beziergs` giữ `L1` (DeformableGS hết VRAM trên T2000) | `22f285b`..`172f1a7` |
 | `render.novel` thêm `preset: chase` (`sim/chase.py`), số đo vùng trống `coverage` (`sim/coverage.py`, đầu ra `alpha` của `DriveStudioRenderer`), vòng Fixer `fixer`, `fixer_mode`, `fixer_dtype` (`sim/novel_fixer.py`, `external/fixer/run_fixer.py --dtype`), CLI `--preset --fixer --fixer-mode --fixer-dtype`, `fixer_video_url` của API, hộp render trên Studio (mục 2.20) | **Code xong, test CPU (02/12/2026); chưa chạy thật trên GPU trong repo.** Số liệu chase và Fixer ở mục 2.20 từ thử nghiệm ngoài repo (renderer numpy, Fixer trên Kaggle T4). Test route Studio (`test_renders_api.py`) chưa chạy ở máy viết code (thiếu fastapi) |
 | Viewer phát quỹ đạo đã render (`viewer/renderedTrajectory.ts`, API `trajectory_url`, mục 2.20) | Xong; test logic pose/thời gian và API, build TypeScript; kiểm tra trình duyệt bằng dữ liệu mẫu, chưa nghiệm thu hình ảnh trên checkpoint thật | |
-| `sim/` L3 (`actors.py`) | Chưa làm | |
-| `sim/` L4: server gRPC `SensorsimService` (`sim/server/sensorsim.py`), nối CARLA 1.0 (`sim/carla_nurec.py`, stage `render.carla`), trang Lái thử (`sim/carla_drive.py`) | Có cho Instant NuRec (PLY, cảnh tĩnh) và cho mọi approach L2 dòng DriveStudio (OmniRe, Street GS) qua `Renderer` (`sim/carla_drivestudio.py`, `sensorsim --run`; xe, người của model hiện theo mốc thời gian CARLA hỏi) và từ gói xem trước (`sensorsim --package --build-usdz`, `sim/package_scene.py`, `sim/carla_package.py`; stage `render.carla` và trang Lái thử dùng gói khi run có gói 0.3 có ống kính, nên run PVG có gói cũng vào được CARLA); không LiDAR; PVG vào được qua gói 0.3 (nền theo thời gian khớp công thức của run, trời float `sky_cube.npz`: ảnh khớp `--run` 48,7–50,0 dB, Street GS 42,3–43,6 dB; `docs/drive2sim/SIM_PACKAGE.md` mục 6.3); `--package --build-usdz` dựng `scene.usdz` từ gói (`sim/carla_package.py`), khớp usdz dựng từ run tới làm tròn số (mục 6.4), BezierGS và DeformableGS chưa (kế hoạch ở `docs/drive2sim/SIM_PACKAGE.md`); chưa có AD stack, chấm điểm, `d2s serve` Cảnh có HD map (nuPlan, CONTRACTS mục 2.3): `map.xodr` là mạng làn của bản đồ (`sim/opendrive_lanes.py`), các làn cùng nhóm thành một road nhiều làn nên Traffic Manager đổi làn được; đo ở SIM_PACKAGE mục 6.5, chưa chạy trên cảnh nuPlan đã train. | `3cecceb`, `21c7bd9` |
+| Nối artifact vào prep.road; gắn road_cache_key vào cả writer CARLA; phục hồi metadata video L3 từ gói cũ; sửa contract FCOS3D 1.4.0 | Đã cài (05/12/2026). Kiểm tĩnh và smoke riêng; không chạy test suite theo yêu cầu. Chưa nghiệm thu CARLA chạy thật hoặc suy luận FCOS3D thật | |
+| `sim/` L3 (`actors.py`) | MVP chỉnh gói đã cài; kiểm GPU/UI xem mục 4.9 | Chưa thêm actor, inpainting, edit checkpoint hoặc CARLA |
+| `sim/` L4: server gRPC `SensorsimService` (`sim/server/sensorsim.py`), nối CARLA 1.0 (`sim/carla_nurec.py`, stage `render.carla`), trang Lái thử (`sim/carla_drive.py`) | Có cho Instant NuRec (PLY, cảnh tĩnh) và cho mọi approach L2 dòng DriveStudio (OmniRe, Street GS) qua `Renderer` (`sim/carla_drivestudio.py`, `sensorsim --run`; xe, người của model hiện theo mốc thời gian CARLA hỏi) và từ gói xem trước (`sensorsim --package --build-usdz`, `sim/package_scene.py`, `sim/carla_package.py`; stage `render.carla` và trang Lái thử dùng gói khi run có gói 0.3 có ống kính, nên run PVG có gói cũng vào được CARLA); không LiDAR; PVG vào được qua gói 0.3 (nền theo thời gian khớp công thức của run, trời float `sky_cube.npz`: ảnh khớp `--run` 48,7–50,0 dB, Street GS 42,3–43,6 dB; `docs/drive2sim/SIM_PACKAGE.md` mục 6.3); `--package --build-usdz` dựng `scene.usdz` từ gói (`sim/carla_package.py`), khớp usdz dựng từ run tới làm tròn số (mục 6.4), BezierGS và DeformableGS chưa (kế hoạch ở `docs/drive2sim/SIM_PACKAGE.md`); chưa có AD stack, chấm điểm, `d2s serve` Cảnh có HD map (nuPlan, CONTRACTS mục 2.3): `map.xodr` là mạng làn của bản đồ (`sim/opendrive_lanes.py`), các làn cùng nhóm thành một road nhiều làn để Traffic Manager đổi làn; đo ở SIM_PACKAGE mục 6.5, chưa chạy trên cảnh nuPlan đã train. | `3cecceb`, `21c7bd9` |
+| Pha 1 nền tảng chuẩn bị cảnh universal: `CanonicalSensorReader` (`core/sensors.py`, LiDAR 4/5/6/14 cột + `lidar_pose`/`ego_pose` + `z_ground` + multi-sweep + 4 mô hình camera), chiếu `ftheta` cho `write_dynamic_masks` (`ingest/kitti360_boxes.py`, `ingest/custom_boxes.py`), `SceneEnricher` (`engine/enrich.py`, dùng chung `CacheStore` và `mask_digest` với `engine/run.py`), `ArtifactType` thêm `instances`/`road` và `LabelSource` (`core/schema.py`), nối artifact `instances` từ cache vào `resolve.py`, `prep.masks_segformer`, `prep.smpl`, `train.drivestudio`, bảng kiểm 12 vai trò + chọn file/thư mục thủ công `role_overrides` (`ingest/checklist.py`, `ingest/probe.py`, `/api/sources/browse?include_files=true`, `/api/sources/inspect`, `/api/sources/ingest`, `IngestDrawer.tsx`) | **Xong trong code (05/12/2026)**; test CPU (`.venv` và Python 3.9), `make types && make build`, `ruff` sạch. Các stage backend G3 (`prep.autolabel`), G4 (`prep.road`), G2 (`init.depth`), G1 (`init.slam`) và giao diện trang Chuẩn bị dữ liệu thuộc Pha 2–5 chưa cài | |
 
 Mã DriveStudio đã có sẵn trong `drive2sim/recon/`: loader 7 dataset; tiền xử lý (mask, SMPL); OmniRe, Street GS, PVG, Deformable-GS; renderer 3DGS / 3DGUT / 3DGEER; rolling shutter ở `ut`/`geer`; FastGS; `tools/eval.py`; video; `tools/viewer.py`; `tools/export_ply.py`; đọc NCore V4 cho PhysicalAI.
 
@@ -1154,7 +1244,7 @@ Mã DriveStudio đã có sẵn trong `drive2sim/recon/`: loader 7 dataset; tiề
 | Khởi tạo nằm trong dataset và trainer, bắt buộc có LiDAR | `drive2sim/recon/data/driving_dataset.py:189` (`get_lidar_samples`) | Tách thành stage `init.*`; trainer nhận `points_init` |
 | Đánh giá chạy ở cuối `drive2sim/recon/tools/train.py` | `do_evaluation` trong `drive2sim/recon/tools/train.py`, `drive2sim/recon/tools/eval.py` | Tách thành stage `eval.standard` |
 | Chỉ một kiểu split: test là các khung N, 2N, 3N... với mọi camera; 19 trên 21 config dataset đặt `test_image_stride: 0`, tức không có khung test | `split_train_test` trong `drive2sim/recon/data/driving_dataset.py` | Trước mắt chỉ dùng kiểu `every_nth_frame` (CONTRACTS mục 3.1); sau mới nhận split tuỳ ý |
-| ~~Chạy tiếp hỏng~~ **Đã sửa, chưa chạy thử:** trước đây khi có `--resume_from` thì không lưu checkpoint nữa; checkpoint chỉ có model; nạp optimizer báo `NotImplementedError`; chạy tiếp lặp lại bước đã lưu. Nay mỗi lần lưu ghi thêm `checkpoint_resume.pth` (model, optimizer, grad scaler; ghi đè, ghi qua file tạm rồi đổi tên), chạy tiếp nạp lại optimizer và bắt đầu từ bước sau bước đã lưu; khi train xong thì xoá file này | `drive2sim/recon/tools/train.py`, `drive2sim/recon/trainers/base.py` (`state_dict`, `load_state_dict`, `initialize_optimizer`, `save_checkpoint`) | Chạy thử trên Kaggle: ngắt giữa chừng, chạy tiếp, so với run không ngắt. Số liệu tích luỹ cho densify giữa hai lần refine và trạng thái ngẫu nhiên của bộ lấy mẫu ảnh chưa được lưu |
+| ~~Chạy tiếp hỏng~~ **Đã sửa, đã chạy thử trên run thật (05/12/2026):** run `20261205-162515-omnire-829c` (KITTI-360, không có người) chạy tiếp tới `eval.ply` thành công sau khi sửa thêm hai lỗi có từ DriveStudio gốc: node rỗng bị xoá lúc khởi tạo vẫn còn trong trainer khi chạy tiếp, và chia cho 0 khi checkpoint đã ở bước cuối; `SMPLNodes` không lưu `nn_ind` (run `1f43` dừng ở bước 15000) đã sửa và có test cho mọi loại node. Trước đây trước đây khi có `--resume_from` thì không lưu checkpoint nữa; checkpoint chỉ có model; nạp optimizer báo `NotImplementedError`; chạy tiếp lặp lại bước đã lưu. Nay mỗi lần lưu ghi thêm `checkpoint_resume.pth` (model, optimizer, grad scaler; ghi đè, ghi qua file tạm rồi đổi tên), chạy tiếp nạp lại optimizer và bắt đầu từ bước sau bước đã lưu; khi train xong thì xoá file này | `drive2sim/recon/tools/train.py`, `drive2sim/recon/trainers/base.py` (`state_dict`, `load_state_dict`, `initialize_optimizer`, `save_checkpoint`) | Chạy thử trên Kaggle: ngắt giữa chừng, chạy tiếp, so với run không ngắt. Số liệu tích luỹ cho densify giữa hai lần refine và trạng thái ngẫu nhiên của bộ lấy mẫu ảnh chưa được lưu |
 | Config chép nguyên file: `streetgs_nocampose.yaml` khác `streetgs.yaml` 9 dòng trên 148; các bản `_ut`, `_geer`, `_fastgs` khác 10–19 dòng | `drive2sim/configs/methods/*.yaml` | Một config gốc cho mỗi method; biến thể chỉ ghi phần khác, ứng với các mục cấu hình |
 | Render nằm lẫn trong viewer và trainer | `drive2sim/recon/tools/viewer.py` (2523 dòng), `drive2sim/recon/trainers/base.py` (1125 dòng) | Tách hàm render dùng riêng cho `sim/` |
 | Export không có sky, SMPL, vật biến dạng; SH của xe không xoay theo xe | `drive2sim/recon/tools/export_ply.py` | Ghi rõ giới hạn; mở rộng cho `export.preview` |
@@ -1177,7 +1267,7 @@ Mã DriveStudio đã có sẵn trong `drive2sim/recon/`: loader 7 dataset; tiề
 4. **Tách khởi tạo:** `init.lidar` tách khỏi dataset, rồi `init.depth`. Thí nghiệm có LiDAR so với không LiDAR là đổi mục cấu hình `init`. Chưa làm bước này; ô A-0 của benchmark dùng tạm tham số `train.drivestudio.lidar=false` (mục 2.17), vì tách `init.lidar` là refactor lớn cần so hồi quy trên GPU mà A-0 không cần.
 5. **Config kế thừa** thay cho config chép file. Đã cài `extends` (`drive2sim/core/config.py`, CONTRACTS mục 10.5); các biến thể `*_nocampose`, `*_geer`, `*_ut`, `*_fastgs` đã chuyển sang dạng kế thừa; `tests/drive2sim/core/test_config.py` (`VARIANTS`) kiểm mỗi biến thể chỉ khác file cha ở đúng các khoá đã khai. File gốc lấy từ DriveStudio (`omnire.yaml`, `streetgs.yaml`, `omnire_extended_cam.yaml`, `pvg.yaml`, `deformablegs.yaml`) giữ nguyên.
 6. **sim/renderer.py** → L2 (mục 2.20): `Renderer` cho dòng DriveStudio, stage `render.novel`, `d2s render novel|list|delete`, hộp trên trang run; khai `level: L2` cho approach đã nghiệm thu. Sau đó: `NuRecRenderer` và server gRPC gọi qua `Renderer`; viewer chế độ chính và frame server dùng `Renderer`.
-7. **sim/actors.py** → L3.
+7. **L3 sau MVP** → thêm actor, inpainting và áp edit vào renderer checkpoint/CARLA.
 8. **sim/server/** + CARLA → L4.
 9. `scene ingest` cho các dataset còn lại; converter NCore cho CARLA, COLMAP, dữ liệu mentor theo thứ tự cần dùng; `export.ncore` khi làm NuRec hoặc L4; gộp loader khi có điều kiện (mục 2.4).
 
@@ -1192,6 +1282,10 @@ Mã DriveStudio đã có sẵn trong `drive2sim/recon/`: loader 7 dataset; tiề
    `--package`): đề xuất ở `docs/drive2sim/SIM_PACKAGE.md`, chưa implement.
 
 ## 9. License
+
+FCOS3D dùng MMDetection3D 1.4.0 (Apache-2.0, gọi qua worker, không chép mã hoặc weights vào repo).
+Checkpoint nuScenes có điều khoản riêng; không suy quyền dùng weights từ license mã. Tham khảo
+[model card](https://huggingface.co/LibreYOLO/LibreFCOS3D); không phân phối weights cùng tool.
 
 XSIM và xsimgs dùng Apache-2.0. Checkout XSIM giữ THIRD_PARTY_LICENSES.md cho mã kế thừa gsplat, 3DGUT và OmniRe. Quyền sử dụng weights SMPL được quản lý riêng.
 
@@ -1357,5 +1451,122 @@ API, `run.json`): phá dữ liệu và API cũ, không chọn.
 Code mới nằm trong `drive2sim/studio/frontend/src/`: `workspace.css` (token và bố cục),
 `components/ReadinessList.tsx` (đánh giá theo phương pháp), `components/ChunkedResults.tsx`
 (kết quả dựng chia chunk). Các file này thuộc nhóm frontend của cây mục 3 và bảng mục 3.1.
-Tiến độ mục 7.1: triển khai giao diện workspace trên các trang hiện có, giữ API/pipeline;
-kiểm chứng build, test và trình duyệt được ghi trong [UI_UX_VALIDATION.md](UI_UX_VALIDATION.md).
+Tiến độ mục 7.1: triển khai giao diện workspace trên các trang hiện có, giữ API/pipeline.
+
+
+### Khung tiền đề L3/L4 universal (G0–G4), lưu artifact trong cache và kế hoạch triển khai (05/12/2026; Pha 1 đã cài, Pha 2–5 thiết kế)
+
+**Quyết định.** Chia tầng chuẩn bị dữ liệu cho log tự thu thành năm nhóm theo đầu ra (**G0**
+mask/SMPL đã có, **G1** pose ego, **G2** hình học khởi tạo, **G3** `prep.autolabel` sinh
+`instances/`, **G4** `prep.road` sinh `road/` → `map.xodr`). Thiết kế theo kiến trúc **ba lớp
+universal** để không viết cứng theo một dataset hay một dòng cảm biến:
+
+1. **Tầng đọc & chuẩn hoá cảm biến dùng chung (`drive2sim/core/sensors.py`):** mọi stage G1–G4 đọc
+   dữ liệu qua `CanonicalSensorReader` dựa vào `manifest.yaml`, không đọc thẳng `.bin` cố định 4
+   cột và không rẽ nhánh theo tên dataset:
+   - *LiDAR đa dạng thức:* tự nhận bố cục nhị phân trong `lidar/` (4 cột KITTI/PHENIKAA/nuScenes/
+     custom, 5–6 cột, 14 cột của Waymo, hỗ trợ nhiều cảm biến trong `manifest.lidars`), tự chọn
+     đúng pose (`lidar_pose/` nếu có, không thì `ego_pose/`), chuẩn hoá thang `intensity` về
+     `[0, 1]` kèm cờ `has_intensity` (khi toàn 0 hoặc thiếu), ước lượng cao độ mặt đất cục bộ
+     `z_ground` theo khung (không giả định cố định `-1,65 m`), và hỗ trợ gộp nhiều sweep theo
+     ego-motion (`sweep_window`) cho cảm biến thưa (16–32 tia).
+   - *Camera đa ống kính:* trả ảnh, nội tham số, hệ số méo và `T_cam_world(t)` thống nhất cho
+     `opencv_pinhole`, `ideal_pinhole`, `opencv_fisheye`, `ftheta`, dù extrinsics cố định hay lưu
+     theo từng khung.
+2. **Backend cắm rút qua Registry + Worker (`drive2sim/stages/prep/autolabel/`, `road/`, `init/`):**
+   mỗi nhóm có bảng đăng ký backend khai báo năng lực (`BackendCapabilities`: cảm biến cần, có cần
+   `intensity` không, dải mật độ điểm, độ cao gốc mong đợi để tự dịch `z` theo `z_ground` rồi dịch
+   ngược về world của cảnh). Backend nặng chạy trong môi trường riêng qua giao thức `d2s-worker`
+   (CONTRACTS mục 9); UI/CLI hiển thị tường minh tên từng backend đã đăng ký trong registry thay vì
+   gộp chung dưới tên `auto`.
+3. **Hậu xử lý chuẩn dùng chung & lưu artifact theo cấp cảnh trong `cache/` (Phương án C):**
+   - Mọi backend G3 chỉ trả `Box3D` thô trong world của cảnh rồi đi qua cùng chuỗi hậu xử lý tái sử
+     dụng `ingest/custom_boxes.py` (chuẩn hoá lớp, tracking theo tần số khung thực `scaled_gates`,
+     đánh lại ID liên tục, chiếu `dynamic_masks/` sau khi bổ sung phép chiếu `ftheta`).
+   - Kết quả G3 (`instances/`, `dynamic_masks/`) và G4 (`road/`) là artifact **cấp 1 cảnh** lưu
+     trong `cache/` kèm `provenance.json` và báo cáo đo chất lượng khi cảnh có ground truth, không
+     ghi đè `data/<scene_id>/` (xem [ROAD_DATA.md](ROAD_DATA.md)).
+   - `prep.autolabel` (G3) chạy độc lập được từ trang Cảnh/CLI hoặc chạy trong pipeline run khi chọn
+     nguồn nhãn `autolabel` (lựa chọn nguồn nhãn tường minh: `gt` | `autolabel` | `none`).
+   - `prep.road` (G4) **đứng ngoài pipeline train** (không khai báo trong `approaches/*.yaml`), chỉ
+     chạy từ trang Cảnh/CLI và bước dựng `scene.usdz` (`map.xodr`) cho CARLA.
+   - Nếu về sau thêm tính năng chỉnh sửa tay box/làn trên Studio, bản sửa tay lưu riêng ngoài
+     `cache/` để `d2s cache clean` không xoá mất công sức của người dùng.
+4. **Auto-Intake Checklist có gắn file thủ công (`ingest/probe.py`, `studio/api/routes/sources.py`,
+   `IngestDrawer.tsx`):**
+   - Mở rộng `ProbeReport` trả thêm danh sách `checklist` cố định cho toàn bộ hạng mục chuẩn của
+     `drive2sim` (trạng thái `ok` / `missing` / `invalid`, đường dẫn hiện tại, và `auto_hint` ghi rõ
+     tính năng + bước tạo tự động về sau nếu thiếu).
+   - API `/api/sources/inspect` và `/api/sources/ingest` nhận thêm `role_overrides: dict[str, str]`
+     (ánh xạ vai trò → đường dẫn file/thư mục người dùng chọn thủ công); backend chạy lại reader
+     tương ứng để kiểm tra tính hợp lệ, nối vào danh sách nguồn nạp và tính lại `method_readiness`
+     trước khi người dùng bấm Xác nhận hoặc Huỷ.
+   - Bảng kiểm chỉ báo `ok` cho mục mà converter thực sự chép vào cảnh: `probe.py` giới hạn vai trò
+     theo kiểu nguồn (`STRUCTURED_EXTRA_ROLES`; bố cục chuẩn nhận box `instances/` chuẩn và lớp phụ
+     trợ, COLMAP/nerfstudio/`scene_spec` không nhận gì thêm), `ingest_canonical` chép các lớp đó
+     trước khi dựng manifest, còn mask của nguồn tự do được đổi tên chuẩn bằng
+     `map_masks_to_frames`. Có box 3D thì `dynamic_masks/` chiếu từ box như DriveStudio.
+
+**Lý do và ưu điểm.** Hiện trong codebase các dataset đã có định dạng LiDAR khác nhau (KITTI/
+PHENIKAA 4 cột + `ego_pose`, nuScenes 4 cột + `lidar_pose`, Waymo 14 cột, log tự thu khác mật độ
+và độ cao gắn cảm biến). Tách tầng `CanonicalSensorReader` + `BackendCapabilities` giúp một backend
+chạy được trên mọi loại LiDAR/camera mà không nhân đôi code hay lỗi ngầm sai hệ trục/cường độ. Đặt
+G3/G4 trong `cache/` giữ dữ liệu canonical bất biến, so sánh trực tiếp được nhãn auto với nhãn
+ground truth trên cùng cảnh và đổi backend mà không phải ingest lại.
+
+**Nhược điểm và phạm vi ảnh hưởng.** Khác với `sky_masks/` chỉ gắn vào `scene_view` của
+`train.drivestudio`, artifact `instances/` trong `cache/` cần nối qua `ArtifactKind`
+(`drive2sim/core/schema.py`), `resolve.py` (nới `cuboids: required` khi có `prep.autolabel`),
+`prep.masks_segformer`, `prep.smpl`, `view_extras` của `train.drivestudio` và API Studio. Mở đường
+thuần camera cũng cần nới `uses_lidar = True` trong `TrainDrivestudioStage` và bỏ bắt buộc nạp
+LiDAR lúc đánh giá khi cảnh không có `lidar/`. **Phương án khác.** Ghi thẳng `instances/` và
+`road/` vào `data/<scene_id>/` lúc ingest (Phương án B): ít phải nối pipeline hơn nhưng ghi đè
+nhãn gốc và buộc ingest lại khi đổi backend, không chọn.
+
+**Kế hoạch triển khai (5 pha):**
+1. **Pha 1 — Nền tảng universal & đường nối `cache/` (đã cài đặt, test CPU ở `.venv` và Python 3.9):**
+   - `drive2sim/core/sensors.py` (`CanonicalSensorReader`: LiDAR 4/5/6/14 cột, `lidar_pose`/
+     `ego_pose`, chuẩn hoá `intensity`, ước lượng `z_ground`, multi-sweep; camera 4 mô hình ống
+     kính) kèm test đơn vị trên đủ các biến thể dữ liệu.
+   - `drive2sim/engine/enrich.py` (`SceneEnricher`: chạy stage cấp cảnh độc lập dùng chung
+     `CacheStore` và `mask_digest` với `engine/run.py`), bổ sung `instances`, `road` vào
+     `ArtifactType` và `LabelSource` (`core/schema.py`); nối `resolve.py` (chấp nhận
+     `cuboids: required` khi có stage sinh `instances`), `prep.masks_segformer`, `prep.smpl` và
+     `train.drivestudio` (`view_extras` đọc `instances/` + `dynamic_masks/` từ cache).
+   - Phép chiếu `ftheta` cho `write_dynamic_masks` (`ingest/custom_boxes.py`,
+     `ingest/kitti360_boxes.py`, `ingest/custom.py`).
+   - Bảng kiểm 12 vai trò và chọn file/thư mục thủ công (`ingest/checklist.py`, `ingest/probe.py`,
+     `/api/sources/browse?include_files=true`, `/api/sources/inspect`, `/api/sources/ingest` và
+     `IngestDrawer.tsx`) kèm `role_overrides`, `auto_hint`, cập nhật động `method_readiness` và
+     xác nhận/từ chối nạp cảnh.
+2. **Pha 2 — G3 (`prep.autolabel`, backend LiDAR trước):**
+   - Tạo interface `AutoLabelBackend`, registry backend, stage `prep.autolabel` (hậu xử lý chung qua
+     `custom_boxes.py`, tự chấm AP/ID-switch khi cảnh có GT).
+   - Cắm backend LiDAR thích nghi đa cảm biến (MS3D++ / OpenPCDet trong môi trường worker riêng, tự
+     dịch `z_ground` và gộp sweep khi mật độ thưa). Kiểm chứng trên nhiều kiến trúc LiDAR khác nhau:
+     `nuscenes_scene-0061` (32 tia, `lidar_pose`), `kitti360` (64 tia, `ego_pose`), `phenikaa`.
+   - Tích hợp Studio: chọn nguồn nhãn (GT / auto-label), xem box/track và báo cáo đo.
+3. **Pha 3 — G4 (`prep.road` → `map.xodr`, backend LiDAR trước):**
+   - Chốt schema JSON cho `road/`, tạo stage `prep.road` và backend LiDAR (tách mặt đất, trích mép/
+     vạch khi `has_intensity = True`, suy chiều từ track G3).
+   - Nối `sim/carla_scene.py` đọc `road/` sinh `map.xodr` (fallback về tuyến 2 làn theo quỹ đạo nếu
+     chưa có `road/`). Kiểm chứng trên KITTI-360 `0003` và hiển thị BEV trên Studio.
+4. **Pha 4 — Mở đường thuần camera (`lidar_source = None` + G2 `init.depth`):**
+   - Nới `TrainDrivestudioStage.uses_lidar`, `DrivingDataset` và `eval` để chạy được cảnh không có
+     `lidar/` (bỏ qua depth metric thay vì lỗi thiếu file).
+   - Tách `init.depth` (depth stereo/đơn mắt/SfM) và sửa bước khởi tạo nền/actor của OmniRe, Street
+     GS để nhận điểm khởi tạo từ G2.
+5. **Pha 5 — G1 (`init.slam`) và backend chỉ camera cho G3, G4:**
+   - Bọc `MCGS-SLAM` / SfM thành stage `init.slam` cho log thiếu pose tốt.
+   - Thêm backend chỉ camera cho `prep.autolabel` và `prep.road` trên đúng contract đã khoá ở Pha 2–3.
+
+
+### G4 tối thiểu: lớp đường độc lập (05/12/2026)
+
+**Quyết định.** `road/` là artifact SceneEnricher, không là node Gaussian. Dùng canonical reader,
+đất LiDAR và quỹ đạo xe để dựng một đoạn OpenDRIVE; trường nguồn phân biệt suy luận và giả định.
+**Lý do.** Có đường dùng chung mọi approach mà không train lại; không âm thầm thêm làn đối diện
+hay vạch kẻ. **Đánh đổi.** Không có HD-map chuẩn, chỉ có kiểm tự nhất quán; chưa có ngã tư và
+topology; căn world CARLA phải do caller cung cấp. Phương án giữ tuyến hai làn giả định chỉ còn
+là fallback được đánh dấu. **Tiến độ 7.1.** Backend, schema, BEV, map writer và kiểm CPU thật
+đã có (ROAD_DATA.md); nhập CARLA và depth metric ngoài trời chưa nghiệm thu.

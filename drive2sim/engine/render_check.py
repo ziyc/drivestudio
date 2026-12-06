@@ -52,7 +52,8 @@ def _torch_cuda() -> tuple[bool, str]:
 
 # Stage train không sinh checkpoint DriveStudio (Instant NuRec chỉ suy luận ra scene.ply): run
 # chỉ có những stage này thì không render GPU được, dù máy đủ điều kiện.
-NO_CHECKPOINT_TRAIN_STAGES = ("train.nurec",)
+# Instant NuRec và các bước sau nó (tối ưu gsplat, NuRec của NVIDIA) không ra checkpoint.
+NO_CHECKPOINT_TRAIN_STAGES = ("train.nurec", "train.nurec_refine", "train.nurec_full")
 
 
 def gpu_render_supported(run_dir: Path) -> bool:

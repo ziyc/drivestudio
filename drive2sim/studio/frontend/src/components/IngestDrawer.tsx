@@ -3,10 +3,10 @@
 // hiện trong ngăn "Hoạt động" và thông báo nổi khi xong. Dữ liệu nằm trên máy người dùng (Studio
 // chạy trên máy khác) thì tải lên trước bằng UploadSource; nằm trên Google Drive thì lấy về bằng
 // DriveSource. Xong thì xem thư mục đã tải.
-import { ArrowUp, Check, Folder, FolderOpen, FolderSearch, X } from "lucide-react";
+import { ArrowUp, Check, FileText, Folder, FolderOpen, FolderSearch, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { api, asApiError, post, useApi, type ApiError } from "../api/client";
-import type { Job, List, Manifest, SourceReport } from "../api/types";
+import type { Job, List, Manifest, ProbeChecklistItem, SourceReport } from "../api/types";
 import { useI18n } from "../i18n";
 import { useLive } from "../live";
 import { Drawer, ErrorBox, InfoTip, Note, Segmented, useToast, yesNo } from "./ui";
@@ -42,6 +42,10 @@ export function IngestDrawer({ onClose }: { onClose: () => void }) {
   const [startFrame, setStartFrame] = useState(0);
   const [numFrames, setNumFrames] = useState("");
   const [customChoices, setCustomChoices] = useState<Record<string, string>>({});
+  const [roleOverrides, setRoleOverrides] = useState<Record<string, string>>({});
+  const [slamJob, setSlamJob] = useState<string | null>(null);
+  const [cameraHeight, setCameraHeight] = useState(1.65);
+  const [pickingRole, setPickingRole] = useState<ProbeChecklistItem | null>(null);
 
   const [picking, setPicking] = useState(false);
   const [browseFor, setBrowseFor] = useState<"path" | "calib" | null>(null);
@@ -49,17 +53,33 @@ export function IngestDrawer({ onClose }: { onClose: () => void }) {
   const [inspected, setInspected] = useState("");
   const [inspectedCalib, setInspectedCalib] = useState("");
 
-  const inspect = async (target: string = path, calibDir: string = calib) => {
+  const inspect = async (
+    target: string = path,
+    calibDir: string = calib,
+    overridesArg?: Record<string, string>,
+  ) => {
     setBusy(true);
     setError(null);
-    setReport(null);
+    const sameTarget = target.trim() === inspected.trim();
+    const nextOverrides = overridesArg !== undefined ? overridesArg : sameTarget ? roleOverrides : {};
+    if (!sameTarget && overridesArg === undefined) {
+      setRoleOverrides({});
+      setPickingRole(null);
+    }
     try {
       localStorage.setItem(PATH_KEY, target);
     } catch {
       // không lưu được đường dẫn: bỏ qua
     }
     try {
-      const result = await post<SourceReport>("/api/sources/inspect", { path: target, calib: calibDir.trim() || null });
+      const payload: Record<string, unknown> = {
+        path: target,
+        calib: calibDir.trim() || null,
+      };
+      if (Object.keys(nextOverrides).length > 0) {
+        payload.role_overrides = nextOverrides;
+      }
+      const result = await post<SourceReport>("/api/sources/inspect", payload);
       setReport(result);
       setInspected(target);
       setInspectedCalib(calibDir.trim());
@@ -77,6 +97,56 @@ export function IngestDrawer({ onClose }: { onClose: () => void }) {
     } finally {
       setBusy(false);
     }
+  };
+
+  const applyRoleOverride = async (role: string, chosenPath: string) => {
+    const next = { ...roleOverrides, [role]: chosenPath };
+    setRoleOverrides(next);
+    setPickingRole(null);
+    await inspect(inspected || path, calib, next);
+  };
+
+  const estimatePoses = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const job = await post<Job>("/api/sources/slam", {
+        path: inspected || path, role_overrides: roleOverrides, camera_height: cameraHeight,
+      });
+      setSlamJob(job.job_id);
+    } catch (err) {
+      setError(asApiError(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!slamJob) return;
+    let active = true;
+    const timer = window.setInterval(async () => {
+      try {
+        const job = await api<Job>(`/api/jobs/${slamJob}`);
+        if (!active) return;
+        if (job.status === "succeeded" && job.result) {
+          setSlamJob(null);
+          await applyRoleOverride("ego_pose", job.result);
+        } else if (job.status === "failed") {
+          setSlamJob(null);
+          setError(asApiError(new Error(job.error || "COLMAP failed")));
+        }
+      } catch (err) {
+        if (active) setError(asApiError(err));
+      }
+    }, 1500);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [slamJob]);
+
+  const clearRoleOverride = async (role: string) => {
+    const next = { ...roleOverrides };
+    delete next[role];
+    setRoleOverrides(next);
+    await inspect(inspected || path, calib, next);
   };
 
   // Hộp thoại chọn thư mục của hệ điều hành, mở trên máy chạy Studio (trình duyệt không cho biết
@@ -142,6 +212,7 @@ export function IngestDrawer({ onClose }: { onClose: () => void }) {
         extrinsics_direction: customChoices.extrinsics_direction || null,
         coordinate_convention: customChoices.coordinate_convention || null,
         camera_model: customChoices.camera_model || null,
+        role_overrides: Object.keys(roleOverrides).length ? roleOverrides : null,
       });
       toast({ kind: "ok", title: t("ingest.toast.queued"), detail: job.label });
       live.refreshJobs();
@@ -197,10 +268,10 @@ export function IngestDrawer({ onClose }: { onClose: () => void }) {
       foot={
         <>
           <button className="btn" onClick={onClose}>
-            {t("common.action.cancel")}
+            {report ? t("ingest.action.reject") : t("common.action.cancel")}
           </button>
           <button className="btn primary" onClick={ingest} disabled={ingestDisabled} title={ingestDisabledReason}>
-            {t("ingest.action.start")}
+            {report ? t("ingest.action.confirm") : t("ingest.action.start")}
           </button>
         </>
       }
@@ -305,10 +376,157 @@ export function IngestDrawer({ onClose }: { onClose: () => void }) {
                   </pre>
                 </details>
               )}
-              {report.probe.groups.length > 0 && (
-                <div className="stack" style={{ gap: 4 }}>
-                  <span className="small muted">{t("ingest.probe.groups")}</span>
+              {report.probe.checklist && report.probe.checklist.length > 0 && (
+                <div className="stack" style={{ gap: 6 }}>
+                  <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
+                    <strong className="small">{t("ingest.probe.checklist_title")}</strong>
+                    <span className="small muted">
+                      {t("ingest.probe.checklist_summary", {
+                        ok: report.probe.checklist.filter((c) => c.status === "ok").length,
+                        total: report.probe.checklist.length,
+                      })}
+                    </span>
+                  </div>
                   <div className="table-wrap panel">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th style={{ width: 28 }} />
+                          <th>{t("ingest.probe.col_item")}</th>
+                          <th>{t("ingest.probe.col_state")}</th>
+                          <th>{t("ingest.probe.col_info")}</th>
+                          <th className="nowrap">{t("ingest.probe.col_action")}</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {report.probe.checklist.map((item) => {
+                          const roleLabel = t(`ingest.probe.role_label.${item.role}`);
+                          const statusCls =
+                            item.status === "ok"
+                              ? "check-info"
+                              : item.status === "invalid"
+                                ? "check-error"
+                                : "muted";
+                          const statusText =
+                            item.status === "ok"
+                              ? t("ingest.probe.valid")
+                              : item.status === "invalid"
+                                ? t("ingest.probe.invalid")
+                                : t("ingest.probe.missing");
+                          return (
+                            <tr key={item.role}>
+                              <td style={{ textAlign: "center" }}>
+                                <input
+                                  type="checkbox"
+                                  checked={item.status === "ok"}
+                                  readOnly
+                                  aria-label={roleLabel}
+                                  style={{ pointerEvents: "none" }}
+                                />
+                              </td>
+                              <td>
+                                <div className="stack" style={{ gap: 2 }}>
+                                  <span className="small">
+                                    <strong>{roleLabel}</strong>
+                                  </span>
+                                  {item.required && (
+                                    <span className="small muted">{t("ingest.probe.required")}</span>
+                                  )}
+                                </div>
+                              </td>
+                              <td className="nowrap">
+                                <span className={`status ${statusCls}`}>{statusText}</span>
+                              </td>
+                              <td className="small">
+                                <div className="stack" style={{ gap: 2 }}>
+                                  {item.path && (
+                                    <span>
+                                      <code className="small">{item.path}</code>
+                                      {item.overridden && (
+                                        <span className="muted"> · {t("ingest.probe.overridden")}</span>
+                                      )}
+                                    </span>
+                                  )}
+                                  {item.detail && (
+                                    <span className={item.status === "invalid" ? "" : "muted"} style={item.status === "invalid" ? { color: "var(--err, #d33)" } : undefined}>
+                                      {item.detail}
+                                    </span>
+                                  )}
+                                  {item.auto_hint && item.status !== "ok" && (
+                                    <span className="muted">
+                                      <strong>{t("ingest.probe.auto_prefix")}</strong>{" "}
+                                      {item.auto_hint_key ? t(item.auto_hint_key) : item.auto_hint}
+                                    </span>
+                                  )}
+                                </div>
+                              </td>
+                              <td className="nowrap">
+                                {item.role === "ego_pose" && item.status !== "ok" && (
+                                  <div className="stack" style={{ gap: 4 }}>
+                                    <label className="small">{t("ingest.slam.height")}
+                                      <input type="number" min={0.2} max={6} step={0.01}
+                                        value={cameraHeight} disabled={busy || Boolean(slamJob)}
+                                        onChange={(event) => setCameraHeight(Number(event.target.value))} />
+                                    </label>
+                                    <span className="small muted">{t("ingest.slam.note")}</span>
+                                    <button type="button" className="btn ghost sm"
+                                      disabled={busy || Boolean(slamJob)} onClick={() => void estimatePoses()}>
+                                      {t(slamJob ? "ingest.slam.running" : "ingest.slam.start")}
+                                    </button>
+                                  </div>
+                                )}
+                                {item.can_override && (
+                                  <div className="row" style={{ gap: 4 }}>
+                                    <button
+                                      type="button"
+                                      className="btn ghost sm"
+                                      disabled={busy}
+                                      onClick={() =>
+                                        setPickingRole((cur) => (cur?.role === item.role ? null : item))
+                                      }
+                                    >
+                                      <FolderOpen size={14} />
+                                      {item.overridden ? t("ingest.probe.repick") : t("ingest.probe.pick_file")}
+                                    </button>
+                                    {item.overridden && (
+                                      <button
+                                        type="button"
+                                        className="btn ghost icon sm"
+                                        disabled={busy}
+                                        title={t("ingest.probe.clear_override")}
+                                        aria-label={t("ingest.probe.clear_override")}
+                                        onClick={() => void clearRoleOverride(item.role)}
+                                      >
+                                        <X size={14} />
+                                      </button>
+                                    )}
+                                  </div>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                  {pickingRole && (
+                    <ServerFolderBrowser
+                      title={t("ingest.probe.picking_for", {
+                        role: t(`ingest.probe.role_label.${pickingRole.role}`),
+                      })}
+                      initialPath={roleOverrides[pickingRole.role] || inspected || path}
+                      includeFiles={pickingRole.override_kind !== "dir"}
+                      allowFolder={pickingRole.override_kind !== "file"}
+                      onChoose={(chosen) => void applyRoleOverride(pickingRole.role, chosen)}
+                      onClose={() => setPickingRole(null)}
+                    />
+                  )}
+                </div>
+              )}
+              {report.probe.groups.length > 0 && (
+                <details>
+                  <summary className="small muted">{t("ingest.probe.groups")} ({report.probe.groups.length})</summary>
+                  <div className="table-wrap panel" style={{ marginTop: 6 }}>
                     <table>
                       <thead>
                         <tr>
@@ -336,7 +554,7 @@ export function IngestDrawer({ onClose }: { onClose: () => void }) {
                       </tbody>
                     </table>
                   </div>
-                </div>
+                </details>
               )}
               {report.probe.ambiguities.length > 0 && (
                 <div className="panel stack" style={{ gap: 10, padding: "10px 12px" }}>
@@ -557,19 +775,26 @@ interface BrowseResult {
   path: string;
   parent: string | null;
   dirs: { name: string; path: string }[];
+  files?: { name: string; path: string }[];
   truncated: boolean;
   shortcuts: { label: string; path: string }[];
 }
 
-/** Trình duyệt thư mục trên máy chủ Studio: tự động hiện khi server không có giao diện đồ hoạ. */
+/** Trình duyệt thư mục (và file khi chọn bổ sung) trên máy chủ Studio. */
 function ServerFolderBrowser({
   initialPath,
   onChoose,
   onClose,
+  title,
+  includeFiles = false,
+  allowFolder = true,
 }: {
   initialPath: string;
   onChoose: (path: string) => void;
   onClose: () => void;
+  title?: string;
+  includeFiles?: boolean;
+  allowFolder?: boolean;
 }) {
   const { t } = useI18n();
   const [current, setCurrent] = useState(initialPath.trim());
@@ -582,7 +807,10 @@ function ServerFolderBrowser({
     setLoading(true);
     setError(null);
     try {
-      const qs = target ? `?path=${encodeURIComponent(target)}` : "";
+      const params = new URLSearchParams();
+      if (target) params.set("path", target);
+      if (includeFiles) params.set("include_files", "true");
+      const qs = params.toString() ? `?${params.toString()}` : "";
       const res = await api<BrowseResult>(`/api/sources/browse${qs}`);
       setData(res);
       setCurrent(res.path);
@@ -601,7 +829,7 @@ function ServerFolderBrowser({
 
   useEffect(() => {
     void loadDir(initialPath.trim(), true);
-  }, []);
+  }, [includeFiles]);
 
   const dirs = useMemo(() => {
     const items = data?.dirs ?? [];
@@ -609,10 +837,18 @@ function ServerFolderBrowser({
     return q ? items.filter((d) => d.name.toLowerCase().includes(q)) : items;
   }, [data, query]);
 
+  const files = useMemo(() => {
+    const items = data?.files ?? [];
+    const q = query.trim().toLowerCase();
+    return q ? items.filter((f) => f.name.toLowerCase().includes(q)) : items;
+  }, [data, query]);
+
   return (
     <div className="folder-browser stack" style={{ gap: 10 }}>
       <div className="row" style={{ justifyContent: "space-between", gap: 8 }}>
-        <span className="small"><strong>{t("ingest.browse.title")}</strong></span>
+        <span className="small">
+          <strong>{title ?? (includeFiles ? t("ingest.browse.title_files") : t("ingest.browse.title"))}</strong>
+        </span>
         <button type="button" className="btn ghost icon sm" onClick={onClose} aria-label={t("common.action.close")} title={t("common.action.close")}>
           <X size={15} />
         </button>
@@ -655,7 +891,7 @@ function ServerFolderBrowser({
       <ErrorBox error={error} />
       <div className="folder-browser-list">
         {loading && !data && <p className="small muted" style={{ padding: 10 }}>{t("workspace.checking")}</p>}
-        {!loading && data && dirs.length === 0 && (
+        {!loading && data && dirs.length === 0 && files.length === 0 && (
           <p className="small muted" style={{ padding: 10 }}>{t("ingest.browse.empty")}</p>
         )}
         {dirs.map((dir) => (
@@ -670,16 +906,32 @@ function ServerFolderBrowser({
             <span className="ellipsis">{dir.name}</span>
           </button>
         ))}
+        {includeFiles &&
+          files.map((file) => (
+            <button
+              key={file.path}
+              type="button"
+              className="folder-browser-item"
+              onClick={() => onChoose(file.path)}
+              disabled={loading}
+              title={t("ingest.browse.select_file")}
+            >
+              <FileText size={15} />
+              <span className="ellipsis">{file.name}</span>
+            </button>
+          ))}
       </div>
       {data?.truncated && <p className="small muted">{t("ingest.browse.truncated")}</p>}
       <div className="row" style={{ justifyContent: "flex-end", gap: 8 }}>
         <button type="button" className="btn ghost sm" onClick={onClose}>
           {t("common.action.cancel")}
         </button>
-        <button type="button" className="btn primary sm" onClick={() => current && onChoose(current)} disabled={!current || loading}>
-          <Check size={15} />
-          {t("ingest.browse.select")}
-        </button>
+        {allowFolder && (
+          <button type="button" className="btn primary sm" onClick={() => current && onChoose(current)} disabled={!current || loading}>
+            <Check size={15} />
+            {t("ingest.browse.select")}
+          </button>
+        )}
       </div>
     </div>
   );

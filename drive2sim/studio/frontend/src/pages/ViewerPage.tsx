@@ -6,10 +6,15 @@
 //   DriveStudio (viser, POST /api/runs/{id}/gpu-viewer) và trang nhúng nó; viewer vẽ từ checkpoint
 //   bằng renderer gốc nên đủ mọi phần của model.
 // File kéo thả (.ply, .spz, .splat, .ksplat, .sog) chỉ đọc trong trình duyệt, không gửi lên server.
-import { ArrowLeft, Box, CheckCircle2, Crosshair, FileUp, Info, LoaderCircle, Maximize2, Minimize2, Pause, Play, Power, SlidersHorizontal, XCircle, Video as VideoIcon } from "lucide-react";
+// Gói xem trước có tab Actor (L3): liệt kê, chọn, ẩn, xoá actor; pose xe và người vẽ theo phiên bản
+// chỉnh sửa (viewer/actorEdit.ts) trước khi đưa vào SplatViewer.
+import { ArrowLeft, Box, CarFront, CheckCircle2, Crosshair, FileUp, Info, LoaderCircle, Maximize2, Minimize2, Pause, Play, Power, Search, SlidersHorizontal, StepBack, StepForward, X, XCircle, Video as VideoIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, asApiError, del, post, playableUrl, preferredVideo, seg, useApi, type ApiError } from "../api/client";
-import type { ActorPoses, List, NovelRenderItem, Splats, Video } from "../api/types";
+import type { ActorEdit, ActorList, ActorPoses, List, NovelRenderItem, Splats, Video } from "../api/types";
+import { ActorPanel, type ActorState, type EditMode, type GizmoMode } from "../components/ActorPanel";
+import { EditVersionBar } from "../components/EditVersionBar";
+import { applyActorEdit, emptyEdit, hasActorChanges, withKey, withoutActor, withoutKey, withState, type PoseTable } from "../viewer/actorEdit";
 import { useApproaches } from "../components/ConfigText";
 import { ErrorBox, InfoTip, Note, PageHead, Panel, Segmented } from "../components/ui";
 import { RoadScene } from "../components/Illustration";
@@ -57,13 +62,13 @@ const REEXPORT_POLL_MS = 3000;
 // Thanh bên: các tab xếp dọc thành icon; tab đang mở (hoặc thu gọn) nhớ theo trình duyệt (chỉ là
 // tiện lợi; lỗi bộ nhớ thì bỏ qua). Giá trị cũ "open" là tab điều khiển.
 const PANEL_KEY = "d2s.viewer.panel";
-type PanelTab = "controls" | "info";
+type PanelTab = "controls" | "actors" | "info";
 type PanelState = PanelTab | "closed";
 
 function readPanel(): PanelState {
   try {
     const value = window.localStorage.getItem(PANEL_KEY);
-    return value === "closed" || value === "info" ? value : "controls";
+    return value === "closed" || value === "info" || value === "actors" ? value : "controls";
   } catch {
     return "controls";
   }
@@ -145,6 +150,13 @@ export function ViewerPage({ runId }: { runId?: string }) {
   const [count, setCount] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [poses, setPoses] = useState<ActorPoses | null>(null);
+  // Pose người theo khung trong gói (human_poses.json), để áp phiên bản chỉnh actor.
+  const [humanTable, setHumanTable] = useState<PoseTable | null>(null);
+  // Chỉnh actor (L3): phiên bản đang chỉnh và actor đang chọn.
+  const [edit, setEdit] = useState<ActorEdit | null>(null);
+  const [selectedActor, setSelectedActor] = useState<string | null>(null);
+  const [editMode, setEditMode] = useState<EditMode>("whole");
+  const [gizmoMode, setGizmoMode] = useState<GizmoMode>("translate");
   const [frame, setFrame] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -153,6 +165,8 @@ export function ViewerPage({ runId }: { runId?: string }) {
   const [rate, setRate] = useState<{ fps: number; idle: boolean } | null>(null);
   // Màn chọn nguồn: run đang chọn và file đã kéo vào, chưa mở cho tới khi bấm nút.
   const [pickRun, setPickRun] = useState<string>("");
+  const [runSearch, setRunSearch] = useState("");
+  const [exactEnabled, setExactEnabled] = useState(true);
   const [pickFile, setPickFile] = useState<File | null>(null);
   const [panel, setPanel] = useState<PanelState>(readPanel);
   const [fullscreen, setFullscreen] = useState(false);
@@ -215,6 +229,7 @@ export function ViewerPage({ runId }: { runId?: string }) {
       setError(null);
       setCount(null);
       setPoses(null);
+      setHumanTable(null);
       setAffine(null);
       setProgress(0);
       let sources: SplatSource[] = [];
@@ -262,6 +277,7 @@ export function ViewerPage({ runId }: { runId?: string }) {
           ]);
           const added = await v.loadHumans(humans, { ...motion, bones: new Float32Array(bones) });
           if (!alive || added === null) return;
+          setHumanTable({ track_ids: motion.track_ids, T_object_world: motion.T_object_world });
           total += added;
         }
       }
@@ -335,13 +351,72 @@ export function ViewerPage({ runId }: { runId?: string }) {
     setCount(null);
     setPlaying(false);
   }, [runId]); // chỉ chạy khi đổi run, không chạy khi đổi nguồn xem
+  // Chỉnh actor: danh sách actor của gói, phiên bản rỗng khi mở gói, pose đã áp phiên bản.
+  const actorList = useApi<ActorList>(runId && source === "preview" && splats.data?.preview ? `/api/runs/${seg(runId)}/actors?_=${live.manualRefresh}` : null);
+  useEffect(() => {
+    setSelectedActor(null);
+    setEdit(actorList.data ? emptyEdit(actorList.data.fingerprint, actorList.data.items.map((item) => item.track_id)) : null);
+  }, [actorList.data]);
+  const editedPoses = useMemo(() => (poses && edit ? applyActorEdit(edit, poses) : null), [poses, edit]);
+  const editedHumans = useMemo(() => (humanTable && edit ? applyActorEdit(edit, humanTable) : null), [humanTable, edit]);
+  const actorErrors = useMemo(() => ({ ...(editedPoses?.errors ?? {}), ...(editedHumans?.errors ?? {}) }), [editedPoses, editedHumans]);
+  /** Pose xe theo khung để vẽ: đã áp phiên bản nếu có. */
+  const poseTable = editedPoses?.table.T_object_world ?? poses?.T_object_world ?? null;
+  const poseTableRef = useRef(poseTable);
+  poseTableRef.current = poseTable;
+  useEffect(() => {
+    viewer.current?.setHumanPoses(editedHumans?.table.T_object_world ?? null);
+    if (!playing) viewer.current?.setHumanFrame(frameRef.current);
+  }, [editedHumans]);
   // Đứng yên (kéo thanh khung): đặt đúng pose của khung số nguyên.
   useEffect(() => {
-    if (poses && !playing) {
-      viewer.current?.setPoses(poses.track_ids, poses.T_object_world[frame] ?? []);
+    if (poses && poseTable && !playing) {
+      viewer.current?.setPoses(poses.track_ids, poseTable[frame] ?? []);
       viewer.current?.setHumanFrame(frame);
     }
-  }, [frame, poses, playing]);
+  }, [frame, poses, poseTable, playing]);
+  // Track có mặt ở khung đang xem theo bản ghi (actor đang ẩn vẫn tính là có mặt).
+  const presentActors = useMemo(() => {
+    const out = new Set<string>();
+    for (const table of [poses, humanTable]) table?.track_ids.forEach((id, i) => table.T_object_world[frame]?.[i] && out.add(id));
+    return out;
+  }, [poses, humanTable, frame]);
+  useEffect(() => viewer.current?.selectActor(selectedActor), [selectedActor]);
+  const setActorState = (trackId: string, state: ActorState) => setEdit((current) => (current ? withState(current, trackId, state) : current));
+  const resetActor = (trackId: string) => setEdit((current) => (current ? withoutActor(current, trackId) : current));
+  // Click vào cảnh chọn actor chỉ khi tab Actor đang mở (lúc khác click không làm gì như trước).
+  const actorsOpen = panel === "actors" && source === "preview" && !!actorList.data && !!edit;
+  useEffect(() => {
+    const v = viewer.current;
+    if (!v) return;
+    v.onPickActor = actorsOpen ? (trackId) => setSelectedActor(trackId) : undefined;
+    if (!actorsOpen) setSelectedActor(null);
+  }, [actorsOpen, immersive]);
+  // Gizmo: kéo/xoay actor đang chọn ở khung đang xem; thả thì tạo/sửa điểm mốc ở khung đó.
+  const editModeRef = useRef(editMode);
+  editModeRef.current = editMode;
+  const selectedEntry = selectedActor ? edit?.actors?.[selectedActor] : undefined;
+  const selectedEditable = !!selectedActor && !!actorList.data?.items.find((a) => a.track_id === selectedActor)?.editable && (selectedEntry?.state ?? "visible") === "visible";
+  useEffect(() => {
+    const v = viewer.current;
+    if (!v) return;
+    v.onGizmoCommit = (trackId, pose) => setEdit((current) => (current ? withKey(current, trackId, frameRef.current, pose, editModeRef.current === "whole") : current));
+    v.attachGizmo(actorsOpen && !playing && selectedEditable ? selectedActor : null, gizmoMode);
+  }, [actorsOpen, playing, selectedActor, selectedEditable, gizmoMode, immersive]);
+  // Quỹ đạo cũ (mờ) và mới (sáng) của actor đang chọn.
+  useEffect(() => {
+    const v = viewer.current;
+    if (!v) return;
+    const column = (table: PoseTable | null | undefined, id: string) => {
+      const index = table?.track_ids.indexOf(id) ?? -1;
+      return table && index >= 0 ? table.T_object_world.map((row) => row[index]) : null;
+    };
+    if (!actorsOpen || !selectedActor) return v.setTrajectories(null, null);
+    const recorded = column(poses, selectedActor) ?? column(humanTable, selectedActor);
+    const edited = column(editedPoses?.table, selectedActor) ?? column(editedHumans?.table, selectedActor);
+    const keys = (selectedEntry?.keys ?? []).map((key) => key.frame);
+    v.setTrajectories(recorded, keys.length ? edited : null, keys);
+  }, [actorsOpen, selectedActor, poses, humanTable, editedPoses, editedHumans, selectedEntry]);
 
   const openFile = (picked: File | undefined) => {
     if (!picked) return;
@@ -421,11 +496,51 @@ export function ViewerPage({ runId }: { runId?: string }) {
   cameraRef.current = camera;
   const trajectoryStepRef = useRef(trajectoryStep);
   trajectoryStepRef.current = trajectoryStep;
+  const playbackFrames = activeTrajectory?.frames.length ?? Math.max(
+    cameras?.[cameraIndex]?.c2w.length ?? 0,
+    poses?.T_object_world.length ?? 0,
+    humanTable?.T_object_world.length ?? 0,
+  );
+  const seekPlayback = (step: number) => {
+    setPlaying(false);
+    const at = Math.max(0, Math.min(playbackFrames - 1, step));
+    if (activeTrajectory) { setTrajectoryStep(at); setFrame(activeTrajectory.frames[at]); }
+    else setFrame(at);
+  };
+  const focusActor = (trackId: string) => {
+    const center = viewer.current?.actorCenter(trackId);
+    if (center) { setPlaying(false); setPath("free"); viewer.current?.flyTo(center); }
+  };
+  // Chọn actor trong danh sách: bay camera tới actor và hiện hộp viền; actor vắng ở khung đang xem
+  // thì nhảy tới khung đầu nó có mặt trước, bay khi pose khung đó đã nạp (presentActors đổi).
+  const pendingFocus = useRef<string | null>(null);
+  const selectFromList = (trackId: string | null) => {
+    setSelectedActor(trackId);
+    pendingFocus.current = trackId;
+    if (!trackId || presentActors.has(trackId)) return;
+    const first = actorList.data?.items.find((actor) => actor.track_id === trackId)?.frames?.[0];
+    if (first == null) return;
+    setPlaying(false);
+    setPath("free");
+    setFrame(first);
+  };
+  useEffect(() => {
+    const id = pendingFocus.current;
+    if (!id || id !== selectedActor || !presentActors.has(id)) return;
+    // Chờ một nhịp để viewer đặt pose khung mới trước khi lấy tâm hộp.
+    const handle = window.setTimeout(() => {
+      pendingFocus.current = null;
+      viewer.current?.selectActor(id);
+      focusActor(id);
+    }, 60);
+    return () => window.clearTimeout(handle);
+  }, [presentActors, selectedActor]);
+  const showOverview = () => { setPlaying(false); setPath("free"); viewer.current?.frameAll(); };
   const frameRef = useRef(frame);
   frameRef.current = frame;
   useEffect(() => {
-    if (!playing || (!poses && !activeTrajectory)) return;
-    const last = activeTrajectory ? activeTrajectory.frames.length - 1 : poses!.T_object_world.length - 1;
+    if (!playing || playbackFrames < 2) return;
+    const last = playbackFrames - 1;
     const start = activeTrajectory ? trajectoryStepRef.current : frameRef.current;
     let time = start >= last ? 0 : start;
     let previous = performance.now();
@@ -443,7 +558,8 @@ export function ViewerPage({ runId }: { runId?: string }) {
       const sceneTime = activeTrajectory ? trajectorySceneFrame(activeTrajectory, time) : time;
       const sceneIndex = Math.floor(sceneTime);
       const sceneNext = Math.ceil(sceneTime);
-      if (poses) viewer.current?.setPoses(poses.track_ids, poses.T_object_world[sceneIndex] ?? [], poses.T_object_world[sceneNext] ?? [], sceneTime - sceneIndex);
+      const table = poseTableRef.current;
+      if (poses && table) viewer.current?.setPoses(poses.track_ids, table[sceneIndex] ?? [], table[sceneNext] ?? [], sceneTime - sceneIndex);
       viewer.current?.setHumanFrame(sceneIndex, sceneNext, sceneTime - sceneIndex);
       const cam = cameraRef.current;
       if (followRef.current && cam) {
@@ -457,11 +573,14 @@ export function ViewerPage({ runId }: { runId?: string }) {
     };
     handle = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(handle);
-  }, [playing, poses, activeTrajectory]);
+  }, [playing, poses, activeTrajectory, playbackFrames]);
 
   // Camera quyết định ma trận chỉnh màu: camera đang chọn, hoặc camera đầu (đường novel dựng từ đó).
   const colorCamera = activeTrajectory?.sourceCameraIndex ?? (path === "novel" ? 0 : cameraIndex);
-  const exact = useExactFrame(viewer, runId, source === "preview", frame, playing, colorCamera);
+  // Checkpoint gốc không chứa bản chỉnh actor: ảnh GPU không được phủ lên gizmo hoặc bản chỉnh.
+  const changedActors = hasActorChanges(edit);
+  const exactActive = source === "preview" && exactEnabled && !actorsOpen && !changedActors;
+  const exact = useExactFrame(viewer, runId, exactActive, frame, playing, colorCamera);
   useEffect(() => {
     const v = viewer.current;
     if (!v) return;
@@ -473,7 +592,7 @@ export function ViewerPage({ runId }: { runId?: string }) {
   // Tiến trình GPU (viewer của Render GPU, frame server của Kết hợp) giữ model trong VRAM: tắt khi
   // rời chế độ, rời trang hay đóng tab, để GPU nhỏ (4 GB) còn chỗ cho lần bật sau.
   useEffect(() => {
-    const kind = source === "gpu" ? "viewer" : source === "preview" ? "frames" : null;
+    const kind = source === "gpu" ? "viewer" : exactActive ? "frames" : null;
     if (!kind) return;
     const stop = () => void fetch(`/api/gpu-viewer?kind=${kind}`, { method: "DELETE", keepalive: true }).catch(() => undefined);
     window.addEventListener("pagehide", stop);
@@ -481,7 +600,7 @@ export function ViewerPage({ runId }: { runId?: string }) {
       window.removeEventListener("pagehide", stop);
       stop();
     };
-  }, [source]);
+  }, [source, exactActive]);
   const stalePreview = source === "preview" && !!splats.data?.preview && splats.data.preview.schema_version !== PREVIEW_SCHEMA;
   const startReexport = async () => {
     if (!runId) return;
@@ -514,7 +633,8 @@ export function ViewerPage({ runId }: { runId?: string }) {
     if (availDiff !== 0) return availDiff;
     return (b.created_utc ?? "").localeCompare(a.created_utc ?? "");
   });
-  const chosenRun = pickRun || doneRuns[0]?.run_id || "";
+  const matchingRuns = doneRuns.filter((run) => `${run.run_id} ${run.scene_id} ${run.approach.approach_id}`.toLowerCase().includes(runSearch.toLowerCase().trim()));
+  const chosenRun = matchingRuns.some((run) => run.run_id === pickRun) ? pickRun : matchingRuns[0]?.run_id || "";
 
   const openPicked = () => {
     if (!pickFile) return;
@@ -533,7 +653,7 @@ export function ViewerPage({ runId }: { runId?: string }) {
   // Màn 1: chọn nguồn. Chọn run hoặc kéo file vào trước, bấm nút mới mở màn xem.
   if (!immersive) {
     return (
-      <div className="page">
+      <div className="page page-viewer-launch">
         <PageHead title={t("viewer.page.title")} info={t("viewer.page.lede")} />
         <div className="viewer-launch">
           <Panel title={t("viewer.launch.run_title")}>
@@ -541,9 +661,14 @@ export function ViewerPage({ runId }: { runId?: string }) {
               <p className="small muted">{t("viewer.launch.run_text")}</p>
               <ErrorBox error={runs.error} />
               {runs.data && doneRuns.length === 0 && <p className="small muted">{t("viewer.launch.no_runs")}</p>}
-              {doneRuns.length > 0 && (
+              {doneRuns.length > 0 && <label className="viewer-search">
+                <Search size={16} aria-hidden="true" />
+                <input type="search" value={runSearch} onChange={(event) => setRunSearch(event.target.value)} placeholder={t("viewer.launch.search")} aria-label={t("viewer.launch.search")} />
+              </label>}
+              {doneRuns.length > 0 && matchingRuns.length === 0 && <p className="small muted">{t("viewer.launch.no_matches")}</p>}
+              {matchingRuns.length > 0 && (
                 <div className="launch-runs" role="radiogroup" aria-label={t("viewer.field.run")}>
-                  {doneRuns.map((run) => {
+                  {matchingRuns.map((run) => {
                     const a = run.assets;
                     const anyLocal = hasAnyAsset(run);
                     return (
@@ -557,14 +682,16 @@ export function ViewerPage({ runId }: { runId?: string }) {
                         onClick={() => setPickRun(run.run_id)}
                         onDoubleClick={() => go({ page: "viewer", runId: run.run_id })}
                       >
-                        <b className="id ellipsis">{run.run_id}</b>
+                        <b className="ellipsis">{run.scene_id}</b>
                         <span className="small muted ellipsis">
-                          {run.scene_id} · {approaches?.[run.approach.approach_id]?.name ?? run.approach.approach_id}
+                          {approaches?.[run.approach.approach_id]?.name ?? run.approach.approach_id}
                           {run.approach.preset ? ` / ${run.approach.preset}` : ""}
                         </span>
+                        <span className="small muted id ellipsis">{run.run_id}</span>
                         {a && (
                           <span className="row wrap" style={{ gap: 5, marginTop: 4 }}>
                             {a.preview && <span className="tag go">{t("viewer.asset.preview")}</span>}
+                            {a.sky && <span className="tag" title={t("viewer.asset.sky_hint")}>{t("viewer.asset.sky")}</span>}
                             {a.ply && <span className="tag">{t("viewer.asset.ply")}</span>}
                             {a.video && <span className="tag">{t("viewer.asset.video")}</span>}
                             {a.checkpoint && <span className="tag">{t("viewer.asset.checkpoint")}</span>}
@@ -634,8 +761,10 @@ export function ViewerPage({ runId }: { runId?: string }) {
   // Tab "Thông tin" chỉ có khi đang xem một run (file kéo thả không có cấu hình, kết quả đo).
   const panelTabs: { tab: PanelTab; icon: typeof Info }[] = [
     { tab: "controls", icon: SlidersHorizontal },
+    ...(source === "preview" && actorList.data && edit ? [{ tab: "actors" as PanelTab, icon: CarFront }] : []),
     ...(runId ? [{ tab: "info" as PanelTab, icon: Info }] : []),
   ];
+  const editing = source === "preview" && !!actorList.data && !!edit;
   const activePanel: PanelTab | null = panel === "closed" ? null : panelTabs.some((item) => item.tab === panel) ? panel : "controls";
   return (
     <div
@@ -658,7 +787,7 @@ export function ViewerPage({ runId }: { runId?: string }) {
       {source === "preview" && ["unavailable", "error"].includes(exact.state) && <div className="viewer-fallback" role="status" title={exact.error ?? undefined}>
         {t(exact.state === "error" ? "workspace.viewer.error" : "workspace.viewer.fallback")}
       </div>}
-      {source === "preview" && exact.image && <img className="exact-frame" src={exact.image} alt="" />}
+      {exactActive && exact.image && <img className="exact-frame" src={exact.image} alt="" />}
       {source === "video" && videoUrl && (
         <div className="viewer-overlay">
           <video key={videoUrl} src={videoUrl} controls autoPlay loop muted />
@@ -718,6 +847,9 @@ export function ViewerPage({ runId }: { runId?: string }) {
               {t(reexport.state === "running" ? "viewer.stale.running" : reexport.state === "error" ? "viewer.stale.retry" : "viewer.stale.button")}
             </button>
           )}
+          <button className="btn sm glass" onClick={showOverview} title={t("viewer.overview.hint")}>
+            <Maximize2 size={16} />{t("viewer.overview")}
+          </button>
           <button className="btn sm glass" onClick={recenter} title={t("viewer.hud.recenter_hint")}>
             <Crosshair size={16} />
             {t("viewer.hud.recenter")}
@@ -730,26 +862,28 @@ export function ViewerPage({ runId }: { runId?: string }) {
           <button
             key={tab}
             type="button"
-            className={`btn icon sm ghost${activePanel === tab ? " active" : ""}`}
+            className={`btn sm ghost${activePanel === tab ? " active" : ""}`}
             aria-pressed={activePanel === tab}
             aria-label={t(`viewer.panel.${tab}`)}
             title={t(activePanel === tab ? "viewer.panel.collapse" : `viewer.panel.${tab}`)}
             onClick={() => pickPanel(tab)}
           >
-            <Icon size={18} />
+            <Icon size={17} /><span>{t(`viewer.panel.${tab}`)}</span>
           </button>
         ))}
       </nav>
-      {activePanel && (
-        <aside className="vpanel glass" aria-label={t(`viewer.panel.${activePanel}`)}>
+      {/* Tab Actor giữ mount khi thu gọn hay sang tab khác: phiên bản đang mở và nháp không bị mất. */}
+      {(activePanel || editing) && (
+        <aside className="vpanel glass" hidden={!activePanel} aria-label={t(`viewer.panel.${activePanel ?? "actors"}`)}>
           <header>
-            <b>{t(`viewer.panel.${activePanel}`)}</b>
+            <b>{t(`viewer.panel.${activePanel ?? "actors"}`)}</b>
+            <button className="btn icon sm ghost" aria-label={t("viewer.panel.collapse")} title={t("viewer.panel.collapse")} onClick={() => activePanel && pickPanel(activePanel)}><X size={16} /></button>
           </header>
           {activePanel === "controls" && (
-          <div className="vpanel-body">
+          <div className="vpanel-body viewer-controls">
             <ErrorBox error={splats.error} />
             {runId && splats.data && (
-              <div className="field">
+              <section className="viewer-control-group field">
                 <span>
                   {t("viewer.field.source")}
                   <InfoTip>{t("viewer.mode.hint")}</InfoTip>
@@ -771,14 +905,14 @@ export function ViewerPage({ runId }: { runId?: string }) {
                       className={source === value ? "active" : undefined}
                       disabled={!available}
                       title={available ? t(`viewer.mode.${value}.sub`) : t(`viewer.mode.${value}.missing`)}
-                      onClick={() => setSource(value)}
+                      onClick={() => { setPlaying(false); setSource(value); }}
                     >
                       <b>{t(`viewer.mode.${value}`)}</b>
                       <span className="small muted">{available ? t(`viewer.mode.${value}.sub`) : t(`viewer.mode.${value}.missing`)}</span>
                     </button>
                   ))}
                 </div>
-              </div>
+              </section>
             )}
             {source === "video" && videoItems.length > 1 && (
               <label className="field">
@@ -795,7 +929,8 @@ export function ViewerPage({ runId }: { runId?: string }) {
             {splatMode && (
               <>
                 {cameras && cameras.length > 0 && (
-                  <div className="field">
+                  <section className="viewer-control-group field">
+                    <h3>{t("viewer.section.camera")}</h3>
                     <span>
                       {t("viewer.field.camera")}
                       <InfoTip>{t("viewer.field.camera_hint")}</InfoTip>
@@ -856,8 +991,11 @@ export function ViewerPage({ runId }: { runId?: string }) {
                         {renders.error && <ErrorBox error={renders.error} />}
                       </div>
                     )}
-                  </div>
+                  </section>
                 )}
+                <details className="viewer-control-group viewer-advanced">
+                  <summary>{t("viewer.section.display")}</summary>
+                  <div className="viewer-detail-content">
                 <div className="field">
                   <span>
                     {t("viewer.field.fov")}
@@ -910,9 +1048,62 @@ export function ViewerPage({ runId }: { runId?: string }) {
                   </span>
                   <Segmented<number> label={t("viewer.field.sh")} value={sh} onChange={setSh} options={[0, 1, 2, 3].map((n) => ({ value: n, label: String(n) }))} />
                 </div>
+                  </div>
+                </details>
+                {source === "preview" && <section className="viewer-control-group field">
+                  <h3>{t("viewer.section.quality")}</h3>
+                  <label className="viewer-toggle">
+                    <input type="checkbox" checked={exactEnabled} disabled={changedActors} onChange={(event) => setExactEnabled(event.target.checked)} />
+                    <span>{t("viewer.exact.toggle")}</span>
+                  </label>
+                  <p className="small muted">{t(changedActors ? "viewer.exact.edited" : "viewer.exact.toggle_hint")}</p>
+                </section>}
+                <details className="viewer-control-group viewer-advanced">
+                  <summary>{t("viewer.section.navigation")}</summary>
+                  <p className="small muted">{t("viewer.navigation.hint")}</p>
+                </details>
               </>
             )}
           </div>
+          )}
+          {editing && actorList.data && edit && runId && (
+            <div className="vpanel-body" hidden={activePanel !== "actors"}>
+              <ActorPanel
+                actors={actorList.data.items}
+                edit={edit}
+                schemaVersion={actorList.data.schema_version}
+                selected={selectedActor}
+                present={presentActors}
+                errors={actorErrors}
+                onSelect={selectFromList}
+                onFocus={focusActor}
+                onState={setActorState}
+                onReset={resetActor}
+                frame={frame}
+                mode={editMode}
+                gizmo={gizmoMode}
+                playing={playing}
+                onMode={setEditMode}
+                onGizmo={setGizmoMode}
+                onGoFrame={(value) => { setPlaying(false); setFrame(value); }}
+                onRemoveKey={(trackId, at) => setEdit((current) => (current ? withoutKey(current, trackId, at) : current))}
+              />
+              <EditVersionBar
+                runId={runId}
+                fingerprint={actorList.data.fingerprint}
+                trackIds={actorList.data.items.map((item) => item.track_id)}
+                edit={edit}
+                onLoad={(next) => setEdit(next)}
+                getCanvas={() => host.current?.querySelector("canvas") ?? null}
+                setPlaying={setPlaying}
+                cameraPath={path}
+              />
+            </div>
+          )}
+          {activePanel === "actors" && actorList.error && (
+            <div className="vpanel-body">
+              <ErrorBox error={actorList.error} />
+            </div>
           )}
           {activePanel === "info" && runId && (
             <div className="vpanel-body">
@@ -927,17 +1118,14 @@ export function ViewerPage({ runId }: { runId?: string }) {
           <Note kind="error">{error}</Note>
         </div>
       )}
-      {splatMode && (activeTrajectory || (poses && poses.T_object_world.length > 1)) && (
+      {splatMode && playbackFrames > 1 && (
         <div className="hud-bottom glass">
           <button className="btn icon sm" disabled={path === "rendered" && !activeTrajectory} onClick={() => setPlaying((p) => !p)} aria-label={t(playing ? "scene.frames.pause" : "scene.frames.play")}>
             {playing ? <Pause size={18} /> : <Play size={18} />}
           </button>
-          <input type="range" min={0} max={activeTrajectory ? activeTrajectory.frames.length - 1 : poses!.T_object_world.length - 1} value={activeTrajectory ? trajectoryStep : frame} onChange={(e) => {
-            setPlaying(false);
-            const step = Number(e.target.value);
-            if (activeTrajectory) { setTrajectoryStep(step); setFrame(activeTrajectory.frames[step]); }
-            else setFrame(step);
-          }} aria-label={t("viewer.hud.frame")} />
+          <button className="btn icon sm ghost" disabled={(activeTrajectory ? trajectoryStep : frame) === 0} onClick={() => seekPlayback((activeTrajectory ? trajectoryStep : frame) - 1)} aria-label={t("viewer.timeline.previous")} title={t("viewer.timeline.previous")}><StepBack size={17} /></button>
+          <input type="range" min={0} max={playbackFrames - 1} value={activeTrajectory ? trajectoryStep : frame} onChange={(e) => seekPlayback(Number(e.target.value))} aria-label={t("viewer.hud.frame")} />
+          <button className="btn icon sm ghost" disabled={(activeTrajectory ? trajectoryStep : frame) >= playbackFrames - 1} onClick={() => seekPlayback((activeTrajectory ? trajectoryStep : frame) + 1)} aria-label={t("viewer.timeline.next")} title={t("viewer.timeline.next")}><StepForward size={17} /></button>
           <span className="dense nowrap">{t("scene.frames.frame", { frame, last: cameras?.[cameraIndex]?.c2w.length ? cameras[cameraIndex].c2w.length - 1 : (poses?.T_object_world.length ?? 1) - 1 })}</span>
         </div>
       )}

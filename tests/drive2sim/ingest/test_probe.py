@@ -13,7 +13,7 @@ from drive2sim.engine.readiness import assess_scene_readiness
 from drive2sim.engine.workdir import Workdir
 from drive2sim.ingest.custom import CustomOptions, ingest_custom
 from drive2sim.ingest.drivestudio import IngestError
-from drive2sim.ingest.probe import build_folder_tree, probe_folder
+from drive2sim.ingest.probe import ProbeReport, build_folder_tree, probe_folder
 from drive2sim.ingest.readers.geometry import identity_se3
 
 
@@ -373,3 +373,322 @@ def test_probe_aligns_nearest_neighbor_unix_timestamps(tmp_path: Path) -> None:
     assert rep.num_frames == 4
     assert [p.stem for p in rep.lidar_files] == [str(base_ms + f * 100 + 10) for f in (0, 1, 3, 4)]
     assert any("mốc thời gian gần nhất" in n for n in rep.notes)
+
+
+def test_probe_12_item_checklist_and_role_overrides_unlock_methods(tmp_path: Path) -> None:
+    raw = tmp_path / "raw_cam_only"
+    (raw / "cam_front").mkdir(parents=True)
+    for f in range(3):
+        (raw / "cam_front" / f"{f:03d}.png").write_bytes(_png(64, 48))
+    (raw / "calib.json").write_text(
+        json.dumps(
+            {
+                "cam_front": {
+                    "model": "opencv_pinhole",
+                    "fx": 40.0,
+                    "fy": 40.0,
+                    "cx": 32.0,
+                    "cy": 24.0,
+                    "convention": "opencv",
+                    "camera_to_ego": identity_se3(),
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    (raw / "poses.txt").write_text(
+        "".join(f"1 0 0 {f}.0 0 1 0 0 0 0 1 0\n" for f in range(3)),
+        encoding="utf-8",
+    )
+
+    # 1. Ban đầu: đủ 12 mục checklist, thiếu lidar & instances kèm auto_hint rõ tính năng
+    base = probe_folder(raw)
+    assert base.status == "ready"
+    assert len(base.checklist) == 12
+    by_role = {item.role: item for item in base.checklist}
+    assert by_role["images"].status == "ok"
+    assert by_role["intrinsics"].status == "ok"
+    assert by_role["ego_pose"].status == "ok"
+    assert by_role["lidar"].status == "missing"
+    assert by_role["lidar"].auto_hint and "init.depth" in by_role["lidar"].auto_hint
+    assert by_role["instances"].status == "missing"
+    assert by_role["instances"].auto_hint and "prep.autolabel" in by_role["instances"].auto_hint
+    assert by_role["road"].status == "missing"
+    assert by_role["road"].auto_hint and "prep.road" in by_role["road"].auto_hint
+    base_methods = {m["approach_id"]: m["status"] for m in base.method_readiness}
+    assert base_methods["omnire"] == "blocked"
+    assert base_methods["pvg"] == "blocked"
+
+    # 2. Chọn file sai định dạng cho instances → báo invalid, không nối vào cảnh
+    bad_file = tmp_path / "not_boxes.txt"
+    bad_file.write_text("hello world\n", encoding="utf-8")
+    bad_rep = probe_folder(raw, role_overrides={"instances": str(bad_file)})
+    bad_by_role = {item.role: item for item in bad_rep.checklist}
+    assert bad_by_role["instances"].status == "invalid"
+    assert bad_by_role["instances"].overridden is True
+    assert bad_rep.has_cuboids is False
+
+    # 3. Chọn đúng thư mục LiDAR và file boxes.json nằm ngoài thư mục nguồn → ok & mở khoá method
+    ext_lidar = tmp_path / "external_lidar"
+    ext_lidar.mkdir()
+    for f in range(3):
+        buf = b"".join(struct.pack("<4f", 0.0, 0.0, 8.0 + f, 0.5) for _ in range(8))
+        (ext_lidar / f"{f:03d}.bin").write_bytes(buf)
+    ext_boxes = tmp_path / "external_boxes.json"
+    ext_boxes.write_text(
+        json.dumps(
+            [
+                {
+                    "frame": 0,
+                    "track_id": "car_1",
+                    "class_name": "Car",
+                    "center": [0.0, 0.0, 10.0],
+                    "size": [4.5, 2.0, 1.5],
+                    "yaw": 0.0,
+                }
+            ]
+        ),
+        encoding="utf-8",
+    )
+    overrides = {"lidar": str(ext_lidar), "instances": str(ext_boxes)}
+    fixed = probe_folder(raw, role_overrides=overrides)
+    fixed_by_role = {item.role: item for item in fixed.checklist}
+    assert fixed_by_role["lidar"].status == "ok"
+    assert fixed_by_role["lidar"].overridden is True
+    assert fixed_by_role["instances"].status == "ok"
+    assert fixed_by_role["instances"].overridden is True
+    assert fixed.has_lidar is True
+    assert fixed.has_cuboids is True
+    fixed_methods = {m["approach_id"]: m["status"] for m in fixed.method_readiness}
+    assert fixed_methods["pvg"] in ("ready", "ready_with_warnings")
+    assert fixed_methods["omnire"] in ("ready", "ready_with_warnings")
+
+    # 4. Ingest với role_overrides thực sự ghi LiDAR và box 3D vào cảnh chuẩn
+    workdir = Workdir(tmp_path / "work")
+    scene_dir = ingest_custom(
+        raw, workdir, "overridden01", options=CustomOptions(role_overrides=overrides)
+    )
+    manifest = files.load(scene_dir / "manifest.yaml", Manifest)
+    val = files.load(scene_dir / "reports" / "validation.json", ValidationReport)
+    assert manifest.available.lidar is True
+    assert manifest.available.cuboids == "gt"
+    assert val.summary.errors == 0
+
+
+def _single_camera_raw(raw: Path, frames: int = 3) -> None:
+    """Nguồn tự do 1 camera: ảnh ``cam_front/``, ``calib.json`` và ``poses.txt`` (KITTI)."""
+    (raw / "cam_front").mkdir(parents=True)
+    for f in range(frames):
+        (raw / "cam_front" / f"{f:03d}.png").write_bytes(_png(64, 48))
+    (raw / "calib.json").write_text(
+        json.dumps(
+            {
+                "cam_front": {
+                    "model": "opencv_pinhole",
+                    "fx": 40.0,
+                    "fy": 40.0,
+                    "cx": 32.0,
+                    "cy": 24.0,
+                    "convention": "opencv",
+                    "camera_to_ego": identity_se3(),
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    (raw / "poses.txt").write_text(
+        "".join(f"1 0 0 {f}.0 0 1 0 0 0 0 1 0\n" for f in range(frames)), encoding="utf-8"
+    )
+
+
+def _boxes_json(path: Path) -> Path:
+    path.write_text(
+        json.dumps(
+            [
+                {
+                    "frame": 0,
+                    "track_id": "car_1",
+                    "class_name": "Car",
+                    "center": [0.0, 0.0, 10.0],
+                    "size": [4.5, 2.0, 1.5],
+                    "yaw": 0.0,
+                }
+            ]
+        ),
+        encoding="utf-8",
+    )
+    return path
+
+
+def test_canonical_source_applies_supported_overrides_and_rejects_others(tmp_path: Path) -> None:
+    import shutil
+
+    # Dựng một cảnh có box 3D, rồi dùng chính thư mục cảnh đó (bỏ instances/) làm nguồn chuẩn.
+    raw = tmp_path / "raw"
+    _single_camera_raw(raw)
+    boxes = _boxes_json(tmp_path / "boxes.json")
+    work = Workdir(tmp_path / "work")
+    labelled = ingest_custom(
+        raw, work, "labelled", options=CustomOptions(role_overrides={"instances": str(boxes)})
+    )
+    canonical = tmp_path / "canonical_src"
+    shutil.copytree(labelled, canonical, ignore=shutil.ignore_patterns("instances", "reports"))
+    (canonical / "sky_masks").mkdir()
+    (canonical / "sky_masks" / "000_0.png").write_bytes(_png(64, 48))
+    downloads = tmp_path / "Downloads"
+    downloads.mkdir()
+    (downloads / "smpl.pkl").write_bytes(b"smpl")
+    (downloads / "unrelated.bin").write_bytes(b"0" * 1024)
+    road = tmp_path / "map.xodr"
+    road.write_text("<OpenDRIVE/>", encoding="utf-8")
+
+    base = probe_folder(canonical)
+    assert base.kind == "canonical"
+
+    def omnire_box_blocked(report: ProbeReport) -> bool:
+        omnire = next(m for m in report.method_readiness if m["approach_id"] == "omnire")
+        return any("box" in reason for reason in omnire["reasons"])
+
+    assert omnire_box_blocked(base)
+
+    overrides = {
+        "instances": str(labelled / "instances"),
+        "road": str(road),
+        "smpl": str(downloads / "smpl.pkl"),
+        "intrinsics": str(raw / "calib.json"),
+    }
+    rep = probe_folder(canonical, role_overrides=overrides)  # trước đây: ValidationError
+    by_role = {item.role: item for item in rep.checklist}
+    assert by_role["instances"].status == "ok"
+    assert by_role["sky_masks"].status == "ok"
+    # Bố cục chuẩn tự định nghĩa calib: lựa chọn intrinsics không áp dụng, báo rõ và ẩn nút chọn.
+    assert by_role["intrinsics"].status == "invalid"
+    assert by_role["intrinsics"].can_override is False
+    assert by_role["lidar"].can_override is False
+    assert not omnire_box_blocked(rep)
+
+    json_rep = probe_folder(canonical, role_overrides={"instances": str(boxes)})
+    assert {i.role: i for i in json_rep.checklist}["instances"].status == "invalid"
+    assert json_rep.has_cuboids is False
+
+    scene = ingest_custom(
+        canonical,
+        Workdir(tmp_path / "work2"),
+        "canon",
+        options=CustomOptions(role_overrides=overrides),
+    )
+    assert (scene / "instances" / "instances_info.json").is_file()
+    assert (scene / "sky_masks" / "000_0.png").is_file()
+    assert (scene / "road" / "map.xodr").is_file()
+    assert sorted(p.name for p in (scene / "humanpose").iterdir()) == ["smpl.pkl"]
+    assert files.load(scene / "manifest.yaml", Manifest).available.cuboids == "gt"
+
+
+def test_unstructured_masks_are_renamed_to_canonical_frames(tmp_path: Path) -> None:
+    raw = tmp_path / "raw"
+    _single_camera_raw(raw)
+    (raw / "sky_masks" / "cam_front").mkdir(parents=True)
+    for f in range(3):
+        (raw / "sky_masks" / "cam_front" / f"{f:03d}.png").write_bytes(_png(64, 48))
+    (raw / "dynamic_masks" / "human" / "cam_front").mkdir(parents=True)
+    (raw / "dynamic_masks" / "human" / "cam_front" / "001.png").write_bytes(_png(64, 48))
+
+    rep = probe_folder(raw)
+    by_role = {item.role: item for item in rep.checklist}
+    assert by_role["sky_masks"].status == "ok" and "khớp 3" in by_role["sky_masks"].detail
+    assert by_role["dynamic_masks"].status == "ok"
+
+    scene = ingest_custom(raw, Workdir(tmp_path / "work"), "masks")
+    assert sorted(p.name for p in (scene / "sky_masks").iterdir()) == [
+        "000_0.png",
+        "001_0.png",
+        "002_0.png",
+    ]
+    assert (scene / "dynamic_masks" / "human" / "001_0.png").is_file()
+
+    # Tên mask không khớp ảnh nào: báo invalid và không chép vào cảnh.
+    bad = tmp_path / "bad_masks"
+    bad.mkdir()
+    (bad / "random.png").write_bytes(_png(64, 48))
+    raw2 = tmp_path / "raw2"
+    _single_camera_raw(raw2)
+    rep2 = probe_folder(raw2, role_overrides={"sky_masks": str(bad)})
+    assert {i.role: i for i in rep2.checklist}["sky_masks"].status == "invalid"
+    assert rep2.sky_masks_dir is None
+    scene2 = ingest_custom(
+        raw2,
+        Workdir(tmp_path / "work2"),
+        "nomasks",
+        options=CustomOptions(role_overrides={"sky_masks": str(bad)}),
+    )
+    assert not (scene2 / "sky_masks").exists()
+
+
+def test_box_projection_wins_over_existing_dynamic_masks(tmp_path: Path) -> None:
+    # Như DriveStudio: có box 3D thì mask vật động chiếu từ box, mask có sẵn bị bỏ qua (có báo).
+    raw = tmp_path / "raw"
+    _single_camera_raw(raw)
+    own = tmp_path / "own_dynamic"
+    (own / "all").mkdir(parents=True)
+    (own / "all" / "000_0.png").write_bytes(_png(64, 48))
+    overrides = {"instances": str(_boxes_json(tmp_path / "boxes.json")), "dynamic_masks": str(own)}
+    rep = probe_folder(raw, role_overrides=overrides)
+    item = {i.role: i for i in rep.checklist}["dynamic_masks"]
+    assert item.status == "ok" and "chiếu từ box" in item.detail and "bỏ qua" in item.detail
+    assert rep.dynamic_masks_dir is None
+    scene = ingest_custom(
+        raw, Workdir(tmp_path / "work"), "boxwins", options=CustomOptions(role_overrides=overrides)
+    )
+    projected = scene / "dynamic_masks" / "all" / "000_0.png"
+    assert (
+        projected.is_file() and projected.read_bytes() != (own / "all" / "000_0.png").read_bytes()
+    )
+
+
+def test_nuscenes_layout_canonical_is_rejected_with_guidance(tmp_path: Path) -> None:
+    # Bố cục nuScenes đã chuyển đổi: extrinsics theo từng khung, lidar_pose/, không có ego_pose/.
+    # Loader standard (kế thừa KITTI) cần extrinsics/<camera>.txt và ego_pose/ nên chặn ngay.
+    src = tmp_path / "nusc"
+    for name in ("images", "intrinsics", "extrinsics", "lidar_pose"):
+        (src / name).mkdir(parents=True)
+    (src / "intrinsics" / "0.txt").write_text("40 40 32 24 0 0 0 0 0\n", encoding="utf-8")
+    matrix = "".join(" ".join(str(v) for v in row) + "\n" for row in identity_se3())
+    for f in range(2):
+        (src / "images" / f"{f:03d}_0.png").write_bytes(_png(64, 48))
+        (src / "extrinsics" / f"{f:03d}_0.txt").write_text(matrix, encoding="utf-8")
+        (src / "lidar_pose" / f"{f:03d}.txt").write_text(matrix, encoding="utf-8")
+    rep = probe_folder(src)
+    assert rep.kind == "canonical" and rep.status == "insufficient"
+    assert any("ego_pose" in m for m in rep.missing)
+    assert any("extrinsics" in m for m in rep.missing)
+    assert any("nuscenes" in n for n in rep.notes)
+    by_role = {i.role: i for i in rep.checklist}
+    assert by_role["ego_pose"].status == "invalid" and by_role["ego_pose"].path == "lidar_pose"
+    assert by_role["extrinsics"].status == "invalid"
+    with pytest.raises(IngestError):
+        ingest_custom(src, Workdir(tmp_path / "work"), "nusc")
+
+
+def test_override_validation_rejects_unknown_roles_and_fake_road_maps(tmp_path: Path) -> None:
+    raw = tmp_path / "raw"
+    _single_camera_raw(raw)
+    with pytest.raises(ValueError, match="bogus"):
+        probe_folder(raw, role_overrides={"bogus": str(raw)})
+
+    fake = tmp_path / "fake.json"
+    fake.write_text('{"hello": 1}', encoding="utf-8")
+    geo = tmp_path / "lanes.geojson"
+    geo.write_text('{"type": "FeatureCollection", "features": []}', encoding="utf-8")
+    not_xodr = tmp_path / "x.xodr"
+    not_xodr.write_text("hello", encoding="utf-8")
+    statuses = {
+        name: {i.role: i for i in probe_folder(raw, role_overrides={"road": str(p)}).checklist}[
+            "road"
+        ].status
+        for name, p in (("fake", fake), ("geo", geo), ("not_xodr", not_xodr))
+    }
+    assert statuses == {"fake": "invalid", "geo": "ok", "not_xodr": "invalid"}
+
+    # Gợi ý có khoá i18n để Studio hiện đúng ngôn ngữ.
+    road = {i.role: i for i in probe_folder(raw).checklist}["road"]
+    assert road.auto_hint_key == "ingest.probe.hint.road"

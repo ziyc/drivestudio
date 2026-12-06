@@ -296,10 +296,45 @@ def run_tracks(renderer: "DriveStudioRenderer", stamps: list[int]) -> list[Track
 
 
 def write_run_usdz(
-    renderer: "DriveStudioRenderer", out: Path, scene_id: str, **kwargs: object
+    renderer: "DriveStudioRenderer",
+    out: Path,
+    scene_id: str,
+    *,
+    workdir_root: Optional[Path] = None,
+    run_dir: Optional[Path] = None,
+    road_cache_key: Optional[str] = None,
+    **kwargs: object,
 ) -> dict:
-    """Dựng và ghi ``scene.usdz`` của run; trả thống kê (in ra log của stage)."""
+    """Dựng scene.usdz của run, căn road được chọn bằng camera trước khi ghi.
+
+    Args:
+        renderer: Renderer L2 đã nạp run.
+        out: Đường dẫn scene.usdz sẽ ghi.
+        scene_id: Định danh cảnh mô phỏng.
+        workdir_root: Workdir chứa nguồn và cache đường.
+        run_dir: Run chứa split dùng căn đường.
+        road_cache_key: Khoá road cùng cảnh; None giữ tuyến giả định cũ.
+        **kwargs: Tham số camera, độ cao rig và actor của scene_parts.
+
+    Returns:
+        Thống kê cảnh đã ghi.
+
+    Raises:
+        ValueError: Nếu chọn đường nhưng thiếu run/workdir hoặc camera không căn được.
+    """
     parts = scene_parts(renderer, scene_id, **kwargs)
+    road = None
+    if road_cache_key:
+        from drive2sim.road.store import road_for_run
+
+        if workdir_root is None or run_dir is None:
+            raise ValueError("gắn road cần run_dir và workdir_root")
+        road = road_for_run(
+            workdir_root,
+            run_dir,
+            road_cache_key,
+            {name: camera_to_worlds(renderer, name) for name in renderer.camera_ids},
+        )
     stats = carla_scene.write_usdz(
         out,
         parts["scene_id"],
@@ -309,6 +344,7 @@ def write_run_usdz(
         parts["rig_height"],
         tracks=parts["tracks"],
         producer="drive2sim carla_drivestudio.py",
+        road_file=road,
     )
     stats.update(
         {

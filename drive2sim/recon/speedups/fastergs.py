@@ -64,6 +64,23 @@ class FusedSSIM(nn.Module):
         )
 
 
+def _has_canonical_stride(tensor: torch.Tensor) -> bool:
+    """Kiểm tra tensor có stride liền mạch chuẩn theo mọi chiều (kể cả chiều kích thước 1).
+
+    PyTorch coi chiều có kích thước 1 là liền mạch dù stride lệch (ví dụ ``shs[:, 1:, :]`` khi
+    chỉ có 1 điểm mang shape ``(1, 15, 3)`` và stride ``(48, 3, 1)`` thay vì ``(45, 3, 1)``),
+    khiến ``tensor.contiguous()`` không sao chép lại và ``torch._fused_adam_`` báo lỗi layout.
+    """
+    if not tensor.is_contiguous():
+        return False
+    expected = 1
+    for size, stride in zip(reversed(tensor.shape), reversed(tensor.stride())):
+        if stride != expected:
+            return False
+        expected *= size
+    return True
+
+
 class FasterGS:
     """Bật các kỹ thuật phần Python của Faster-GS theo khối ``trainer.fastergs``.
 
@@ -130,8 +147,34 @@ class FasterGS:
             # vài lớp trả ``self.parameters()`` (generator): đổi sang list để Adam vẫn nhận đủ
             group["params"] = list(group["params"])
             for param in group["params"]:
-                if not param.is_contiguous():
-                    param.data = param.data.contiguous()
+                if not _has_canonical_stride(param):
+                    param.data = param.data.clone(memory_format=torch.contiguous_format)
+                    changed += 1
+        return changed
+
+    def prepare_adam_grads(self, optimizer: torch.optim.Optimizer) -> int:
+        """Với fused Adam: đưa gradient lệch stride (thường gặp khi node chỉ có 1 điểm) về chuẩn.
+
+        Autograd của ``torch.cat`` hay ``normalize`` trên tensor có chiều đầu bằng 1 có thể trả
+        gradient mang ``is_contiguous() == True`` nhưng stride khác tham số (ví dụ ``(48, 3, 1)``
+        so với ``(45, 3, 1)``, hay ``(1, 1)`` so với ``(4, 1)``), làm ``torch._fused_adam_`` báo
+        lỗi layout. Hàm chỉ kiểm tra metadata trên CPU (không đồng bộ GPU) và chỉ sao chép những
+        gradient bị lệch.
+
+        Args:
+            optimizer: Optimizer Adam đang dùng cho bước hiện tại.
+
+        Returns:
+            Số gradient đã chuẩn hoá stride.
+        """
+        if not self.uses("fused_adam"):
+            return 0
+        changed = 0
+        for group in optimizer.param_groups:
+            for param in group["params"]:
+                grad = param.grad
+                if grad is not None and not _has_canonical_stride(grad):
+                    param.grad = grad.clone(memory_format=torch.contiguous_format)
                     changed += 1
         return changed
 
@@ -146,7 +189,10 @@ class FasterGS:
         """
         if self.uses("fewer_syncs"):
             flags = torch.stack(
-                [torch.stack((torch.isnan(v).any(), torch.isinf(v).any())) for v in loss_dict.values()]
+                [
+                    torch.stack((torch.isnan(v).any(), torch.isinf(v).any()))
+                    for v in loss_dict.values()
+                ]
             )
             if not bool(flags.any()):
                 return
@@ -174,11 +220,15 @@ class FasterGS:
 
         for name in trainer.gaussian_classes:
             model = trainer.models[name]
-            if type(model) is VanillaGaussians:  # đúng lớp nền; không áp cho lớp con (xe, người, PVG)
+            if (
+                type(model) is VanillaGaussians
+            ):  # đúng lớp nền; không áp cho lớp con (xe, người, PVG)
                 with torch.no_grad():
                     order = torch.argsort(morton_codes(model._means.detach()))
                 reorder_gaussians(model, order, trainer.optimizer)
-                logger.info(f"Faster-GS: Z-order {name} ({model.num_points} Gaussian) @ step {step}")
+                logger.info(
+                    f"Faster-GS: Z-order {name} ({model.num_points} Gaussian) @ step {step}"
+                )
 
 
 # Tham số theo từng Gaussian của VanillaGaussians: tên nhóm optimizer (sau tiền tố lớp) → thuộc tính.
@@ -209,7 +259,11 @@ def morton_codes(xyz: torch.Tensor) -> torch.Tensor:
     lo = xyz.min(dim=0).values
     span = (xyz.max(dim=0).values - lo).clamp(min=1e-12)
     grid = ((xyz - lo) / span * (2**21 - 1)).round().long().clamp(0, 2**21 - 1)
-    return _spread_bits(grid[:, 0]) | (_spread_bits(grid[:, 1]) << 1) | (_spread_bits(grid[:, 2]) << 2)
+    return (
+        _spread_bits(grid[:, 0])
+        | (_spread_bits(grid[:, 1]) << 1)
+        | (_spread_bits(grid[:, 2]) << 2)
+    )
 
 
 def reorder_gaussians(model: nn.Module, order: torch.Tensor, optimizer: Any) -> None:
@@ -228,7 +282,7 @@ def reorder_gaussians(model: nn.Module, order: torch.Tensor, optimizer: Any) -> 
                 state[key] = state[key][order]
             optimizer.state[new] = state
         groups[name]["params"] = [new]
-        setattr(model, _PARAM_ATTRS[name[len(model.class_prefix):]], new)
+        setattr(model, _PARAM_ATTRS[name[len(model.class_prefix) :]], new)
     for attr in _STAT_ATTRS:
         value = getattr(model, attr, None)
         if value is not None:

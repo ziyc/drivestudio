@@ -41,6 +41,33 @@ CACHE_KEY = "prep.smpl@0.1.0-0123abcd"
 REAL_RUN_CLI = client_module._run_cli  # lấy lúc nạp file, trước khi conftest chặn lệnh kaggle
 
 
+@pytest.mark.parametrize("uses_depth", [False, True])
+def test_notebook_installs_depth_worker_only_for_depth_plan(
+    tmp_path: Path, uses_depth: bool
+) -> None:
+    bundles = {
+        RUN_ID: {
+            "run.json": {"stages": [{"stage_id": "init.depth" if uses_depth else "init.lidar"}]}
+        }
+    }
+    notebook = json.loads(executor.build_notebook(bundles, "c0ffee", "https://x/r.git", "b"))
+    source = next(
+        "".join(cell["source"])
+        for cell in notebook["cells"]
+        if "bundles = json.loads" in "".join(cell.get("source", []))
+    )
+    repo = tmp_path / "repo"
+    (repo / "envs").mkdir(parents=True)
+    (repo / "envs/install_depth.sh").write_text('touch "installed"\n')
+
+    def run_shell(script: str) -> None:
+        subprocess.run(["bash", "-c", script.replace("/kaggle/tmp/repo", str(repo))], check=True)
+
+    source = source.replace("/kaggle/tmp/bundle", str(tmp_path / "bundle"))
+    exec(compile(source, "kaggle-depth-bootstrap", "exec"), {"_run_shell": run_shell})
+    assert (repo / "installed").exists() == uses_depth
+
+
 class FakeKaggle(KaggleClient):
     """Kaggle giả, giữ mọi thứ trong bộ nhớ và một thư mục tạm."""
 

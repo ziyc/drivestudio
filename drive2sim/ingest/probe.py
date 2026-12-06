@@ -22,6 +22,14 @@ from pathlib import Path
 from typing import Optional
 
 from drive2sim.engine.readiness import assess_probe_readiness
+from drive2sim.ingest.checklist import (
+    CHECKLIST_ROLES,
+    ChecklistItem,
+    OverrideValidation,
+    build_checklist,
+    detect_optional_dirs,
+    validate_role_override,
+)
 from drive2sim.ingest.images import IMAGE_SUFFIXES, read_image_size
 from drive2sim.ingest.readers.boxes import (
     is_canonical_instances_dir,
@@ -182,6 +190,7 @@ class ProbeReport:
     errors: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
     method_readiness: list[dict[str, object]] = field(default_factory=list)
+    checklist: list[ChecklistItem] = field(default_factory=list)
     matched_cameras: list[MatchedCamera] = field(default_factory=list, repr=False)
     lidar_files: list[Path] = field(default_factory=list, repr=False)
     poses: Optional[ParsedPoses] = field(default=None, repr=False)
@@ -189,6 +198,10 @@ class ProbeReport:
     boxes_source: Optional[Path] = field(default=None, repr=False)
     boxes_kind: Optional[str] = field(default=None, repr=False)
     spec_path: Optional[Path] = field(default=None, repr=False)
+    sky_masks_dir: Optional[Path] = field(default=None, repr=False)
+    dynamic_masks_dir: Optional[Path] = field(default=None, repr=False)
+    smpl_dir: Optional[Path] = field(default=None, repr=False)
+    road_source: Optional[Path] = field(default=None, repr=False)
 
     def to_dict(self) -> dict[str, object]:
         """Chuyển sang dict JSON gửi qua API và ``--json``."""
@@ -208,6 +221,7 @@ class ProbeReport:
             "errors": list(self.errors),
             "notes": list(self.notes),
             "method_readiness": list(self.method_readiness),
+            "checklist": [c.to_dict() for c in self.checklist],
         }
 
 
@@ -797,6 +811,34 @@ def _probe_nerfstudio(root: Path, transforms_path: Path, tree: list[str]) -> Pro
     )
 
 
+def canonical_layout_problems(root: Path, cam_indices: list[int]) -> tuple[list[str], list[str]]:
+    """Điều kiện bố cục chuẩn mà loader ``standard`` cần nhưng thư mục chưa thoả.
+
+    Args:
+        root: Thư mục nguồn ở bố cục chuẩn.
+        cam_indices: Chỉ số camera đọc từ ``intrinsics/``.
+
+    Returns:
+        ``(missing, notes)``: các mục còn thiếu (rỗng là đủ) và ghi chú hướng dẫn.
+    """
+    missing: list[str] = []
+    notes: list[str] = []
+    ext_dir = root / "extrinsics"
+    if not all((ext_dir / f"{idx}.txt").is_file() for idx in cam_indices):
+        missing.append(
+            "extrinsics/<chỉ số camera>.txt cố định (thư mục đang có extrinsics theo từng khung)"
+        )
+    pose_dir = root / "ego_pose"
+    if not (pose_dir.is_dir() and any(pose_dir.glob("*.txt"))):
+        missing.append("ego_pose/<khung>.txt")
+    if missing and (root / "lidar_pose").is_dir():
+        notes.append(
+            "thư mục ở bố cục nuScenes đã chuyển đổi (lidar_pose/, extrinsics theo từng khung): "
+            "nạp từ dữ liệu nuScenes gốc bằng nguồn nuscenes thay vì custom"
+        )
+    return missing, notes
+
+
 def _probe_canonical(root: Path, tree: list[str]) -> ProbeReport:
     intr_dir = root / "intrinsics"
     cam_indices = sorted(
@@ -849,11 +891,17 @@ def _probe_canonical(root: Path, tree: list[str]) -> ProbeReport:
     readiness = assess_probe_readiness(
         cam_models, num_frames, has_lidar, has_cuboids, camera_ids=cam_names
     )
+    # Cảnh nạp từ bố cục chuẩn train bằng loader ``standard`` (kế thừa loader KITTI): nó mở
+    # ``extrinsics/<chỉ số>.txt`` cố định và ``ego_pose/<khung>.txt``. Bố cục nuScenes/Waymo đã
+    # chuyển đổi (extrinsics theo từng khung, ``lidar_pose/``) nạp được nhưng hỏng lúc train.
+    missing, notes = canonical_layout_problems(root, cam_indices)
+    ok = bool(cam_names) and num_frames > 0 and not missing
     return ProbeReport(
         root=root,
         kind="canonical",
-        status="ready" if cam_names and num_frames > 0 else "insufficient",
-        confidence="high" if cam_names and num_frames > 0 else "low",
+        status="ready" if ok else "insufficient",
+        confidence="high" if ok else "low",
+        missing=missing,
         tree=tree,
         groups=groups,
         cameras=cam_names,
@@ -861,7 +909,8 @@ def _probe_canonical(root: Path, tree: list[str]) -> ProbeReport:
         num_frames=num_frames,
         has_lidar=has_lidar,
         has_cuboids=has_cuboids,
-        notes=["thư mục đã ở đúng bố cục chuẩn drive2sim/DriveStudio, có thể nạp trực tiếp"],
+        notes=notes
+        or ["thư mục đã ở đúng bố cục chuẩn drive2sim/DriveStudio, có thể nạp trực tiếp"],
         method_readiness=readiness,
     )
 
@@ -903,31 +952,303 @@ def _match_by_hint(
     return best_idx
 
 
-def probe_folder(root: Path) -> ProbeReport:
+def _mask_root(root: Path, rel_parts: tuple[str, ...], word: str, fallback: Path) -> Path:
+    """Thư mục mask gốc (``sky_masks/``, ``dynamic_masks/``) chứa ``rel_parts``.
+
+    Giữ được mọi thư mục con theo camera và nhóm (``human/``...), thay vì chỉ thư mục ảnh đầu
+    tiên gặp.
+    """
+    for index, part in enumerate(rel_parts):
+        low = part.lower()
+        if word in low and "mask" in low:
+            return root.joinpath(*rel_parts[: index + 1])
+    return fallback
+
+
+_CANONICAL_MASK_NAME = re.compile(r"^(\d+)_(\d+)$")
+DYNAMIC_MASK_GROUPS = ("all", "human", "vehicle")
+
+
+def map_masks_to_frames(
+    mask_dir: Path,
+    cameras: list[MatchedCamera],
+    num_frames: int,
+    grouped: bool = False,
+) -> dict[str, Path]:
+    """Ghép từng ảnh mask (PNG) với camera và khung của cảnh sẽ ghi, theo tên chuẩn.
+
+    Một file khớp khi tên đã ở dạng chuẩn ``<khung>_<chỉ số camera>.png``, hoặc khi nằm trong
+    thư mục mang tên camera (hay tên thư mục ảnh của camera) và trùng tên gốc với một ảnh của nó.
+    Cảnh chỉ có 1 camera thì không cần thư mục camera.
+
+    Args:
+        mask_dir: Thư mục mask người dùng có sẵn hoặc chọn.
+        cameras: Camera đã ghép, theo đúng thứ tự chỉ số camera khi ingest.
+        num_frames: Số khung sẽ ghi.
+        grouped: ``True`` với mask vật động: giữ nhóm ``all``/``human``/``vehicle`` nếu thư mục
+            con đầu tiên mang tên đó, không thì xếp vào ``all/``.
+
+    Returns:
+        Ánh xạ đường dẫn tương đối chuẩn (ví dụ ``all/003_1.png``) → file nguồn.
+    """
+    if not mask_dir.is_dir() or not cameras or num_frames < 1:
+        return {}
+    name_keys = []
+    for camera in cameras:
+        keys = {camera.camera_id.lower()}
+        if camera.image_files:
+            keys.add(camera.image_files[0].parent.name.lower())
+        name_keys.append(keys)
+    frame_of = [
+        {image.stem.lower(): idx for idx, image in enumerate(camera.image_files[:num_frames])}
+        for camera in cameras
+    ]
+    mapped: dict[str, Path] = {}
+    for mask in sorted(mask_dir.rglob("*")):
+        if not mask.is_file() or mask.suffix.lower() != ".png":
+            continue
+        dirs = [part.lower() for part in mask.relative_to(mask_dir).parts[:-1]]
+        group = ""
+        if grouped:
+            group = dirs[0] if dirs and dirs[0] in DYNAMIC_MASK_GROUPS else "all"
+        frame: Optional[int] = None
+        cam: Optional[int] = None
+        canonical = _CANONICAL_MASK_NAME.match(mask.stem)
+        if canonical:
+            frame, cam = int(canonical.group(1)), int(canonical.group(2))
+        else:
+            hits = [i for i, keys in enumerate(name_keys) if keys & set(dirs)]
+            if len(hits) == 1:
+                cam = hits[0]
+            elif not hits and len(cameras) == 1:
+                cam = 0
+            if cam is not None:
+                frame = frame_of[cam].get(mask.stem.lower())
+        if frame is None or cam is None or cam >= len(cameras) or frame >= num_frames:
+            continue
+        name = f"{frame:03d}_{cam}.png"
+        mapped.setdefault(f"{group}/{name}" if group else name, mask)
+    return mapped
+
+
+def _check_mask_mapping(
+    checklist: list[ChecklistItem],
+    role: str,
+    mask_dir: Optional[Path],
+    cameras: list[MatchedCamera],
+    num_frames: int,
+) -> Optional[Path]:
+    """Ghi số mask khớp camera/khung vào dòng ``role``; không khớp file nào thì báo ``invalid``.
+
+    Returns:
+        ``mask_dir`` nếu có ít nhất một mask khớp, ngược lại ``None`` (ingest bỏ qua thư mục).
+    """
+    if mask_dir is None:
+        return None
+    count = len(map_masks_to_frames(mask_dir, cameras, num_frames, role == "dynamic_masks"))
+    for item in checklist:
+        if item.role != role or item.status != "ok":
+            continue
+        if count == 0:
+            item.status = "invalid"
+            item.detail = (
+                "không khớp ảnh mask PNG nào với camera/khung (cần tên <khung>_<camera>.png, "
+                "hoặc thư mục theo camera và trùng tên ảnh)"
+            )
+        else:
+            item.detail = f"{item.detail}; khớp {count} ảnh với camera/khung"
+    return mask_dir if count else None
+
+
+# Vai trò mà mỗi kiểu nguồn có cấu trúc thực sự đưa được vào cảnh khi ingest. Nguồn bố cục chuẩn
+# chép thêm box 3D chuẩn và các lớp phụ trợ; COLMAP, nerfstudio, scene_spec dựng cảnh từ chính
+# định dạng của chúng nên không nhận gì thêm (báo rõ thay vì hiện ``ok`` rồi âm thầm bỏ qua).
+STRUCTURED_EXTRA_ROLES: dict[str, frozenset[str]] = {
+    "canonical": frozenset({"instances", "sky_masks", "dynamic_masks", "smpl", "road"}),
+}
+
+
+def _structured_override_error(kind: str, role: str, ov: OverrideValidation) -> Optional[str]:
+    """Lý do một lựa chọn thủ công không áp dụng được cho nguồn có cấu trúc ``kind``."""
+    if role not in STRUCTURED_EXTRA_ROLES.get(kind, frozenset()):
+        return f"nguồn {kind} không nạp thêm mục này khi ingest"
+    if role == "instances" and isinstance(ov.payload, tuple) and ov.payload[1] != "canonical":
+        return "nguồn bố cục chuẩn chỉ nhận box 3D dạng thư mục instances/ chuẩn"
+    return None
+
+
+def _attach_structured_checklist(
+    root: Path,
+    report: ProbeReport,
+    overrides: dict[str, OverrideValidation],
+) -> ProbeReport:
+    """Bổ sung bảng kiểm 12 mục và áp dụng ``role_overrides`` cho nguồn có cấu trúc tường minh.
+
+    Chỉ những vai trò trong ``STRUCTURED_EXTRA_ROLES[report.kind]`` được nhận (tự phát hiện hoặc
+    chọn thủ công); vai trò khác hiện ``missing``/``invalid`` kèm lý do vì ingest không chép.
+    """
+    kind = report.kind
+    extra_roles = STRUCTURED_EXTRA_ROLES.get(kind, frozenset())
+    overrides = dict(overrides)
+    for role, ov in list(overrides.items()):
+        error = _structured_override_error(kind, role, ov) if ov.valid else None
+        if error:
+            overrides[role] = OverrideValidation(
+                role, ov.path, ov.display_path, False, error, error=error
+            )
+
+    detected: dict[str, tuple[str, Optional[str], str]] = {}
+    if report.cameras and report.num_frames > 0:
+        source_path = report.groups[0].path if report.groups else "."
+        detected["images"] = (
+            "ok",
+            "images" if (root / "images").is_dir() else source_path,
+            f"{len(report.cameras)} camera, {report.num_frames} khung",
+        )
+        detected["intrinsics"] = (
+            "ok",
+            "intrinsics" if (root / "intrinsics").is_dir() else source_path,
+            ", ".join(report.camera_models) if report.camera_models else "đã khai báo",
+        )
+        detected["extrinsics"] = (
+            "ok",
+            "extrinsics" if (root / "extrinsics").is_dir() else source_path,
+            f"{len(report.cameras)} camera",
+        )
+        detected["ego_pose"] = (
+            "ok",
+            "ego_pose" if (root / "ego_pose").is_dir() else source_path,
+            f"{report.num_frames} khung",
+        )
+    if kind == "canonical":
+        # Bố cục chuẩn: hiện đúng thư mục có thật và lý do khi thiếu (không dùng đường dẫn ảnh).
+        for problem in report.missing:
+            if problem.startswith("extrinsics/"):
+                detected["extrinsics"] = ("invalid", "extrinsics", problem)
+            elif problem.startswith("ego_pose/"):
+                has_lidar_pose = (root / "lidar_pose").is_dir()
+                detected["ego_pose"] = (
+                    "invalid" if has_lidar_pose else "missing",
+                    "lidar_pose" if has_lidar_pose else None,
+                    "chỉ có lidar_pose/ (bố cục nuScenes), cần ego_pose/<khung>.txt"
+                    if has_lidar_pose
+                    else "cần ego_pose/<khung>.txt",
+                )
+    if (root / "timestamps.txt").is_file() and parse_timestamps_file(root / "timestamps.txt"):
+        detected["timestamps"] = ("ok", "timestamps.txt", "timestamps chuẩn")
+    if report.has_lidar:
+        detected["lidar"] = ("ok", "lidar", "LiDAR hợp lệ")
+    if (root / "ego_masks").is_dir():
+        ego_cnt = len(
+            [p for p in (root / "ego_masks").iterdir() if p.suffix.lower() in IMAGE_SUFFIXES]
+        )
+        if ego_cnt:
+            detected["ego_masks"] = ("ok", "ego_masks", f"{ego_cnt} mask thân xe")
+    if report.has_cuboids:
+        detected["instances"] = ("ok", "instances", "box 3D hợp lệ")
+
+    for opt_role, (opt_path, opt_detail) in detect_optional_dirs(root).items():
+        if opt_role in detected:
+            continue
+        if opt_role not in extra_roles:
+            detected[opt_role] = (
+                "missing",
+                _rel(root, opt_path),
+                f"có {opt_detail} nhưng nguồn {kind} không nạp mục này",
+            )
+            continue
+        detected[opt_role] = ("ok", _rel(root, opt_path), opt_detail)
+        if opt_role == "sky_masks":
+            report.sky_masks_dir = opt_path
+        elif opt_role == "dynamic_masks":
+            report.dynamic_masks_dir = opt_path
+        elif opt_role == "smpl":
+            report.smpl_dir = opt_path
+        elif opt_role == "road":
+            report.road_source = opt_path
+
+    readiness_changed = False
+    for role, ov in overrides.items():
+        if not ov.valid:
+            continue
+        if role == "instances" and isinstance(ov.payload, tuple):
+            report.boxes_source, report.boxes_kind = ov.payload
+            readiness_changed = readiness_changed or not report.has_cuboids
+            report.has_cuboids = True
+            report.groups.append(FileGroup("cuboids", ov.display_path, ov.count, True, ov.detail))
+        elif role == "sky_masks" and isinstance(ov.payload, Path):
+            report.sky_masks_dir = ov.payload
+        elif role == "dynamic_masks" and isinstance(ov.payload, Path):
+            report.dynamic_masks_dir = ov.payload
+        elif role == "smpl" and isinstance(ov.payload, Path):
+            report.smpl_dir = ov.payload
+        elif role == "road" and isinstance(ov.payload, Path):
+            report.road_source = ov.payload
+
+    if readiness_changed and report.camera_models and report.num_frames > 0:
+        report.method_readiness = assess_probe_readiness(
+            report.camera_models,
+            report.num_frames,
+            has_lidar=report.has_lidar,
+            has_cuboids=report.has_cuboids,
+            dataset="colmap" if kind == "colmap" else "custom",
+            camera_ids=report.cameras,
+        )
+
+    report.checklist = build_checklist(
+        detected,
+        num_cameras=len(report.cameras),
+        overrides=overrides,
+        # Bố cục chuẩn không chiếu mask vật động từ box lúc ingest: không hứa điều đó.
+        has_instances=report.has_cuboids and kind != "canonical",
+        overridable=extra_roles,
+    )
+    return report
+
+
+def probe_folder(root: Path, role_overrides: Optional[dict[str, str]] = None) -> ProbeReport:
     """Quét sâu thư mục ``root``, phân loại file theo nội dung và đánh giá khả năng chuyển đổi.
 
     Args:
         root: Thư mục dữ liệu gốc cần phân tích.
+        role_overrides: Đường dẫn file/thư mục người dùng chọn thủ công theo vai trò trong
+            ``CHECKLIST_ROLES`` (ví dụ ``{"instances": "/path/to/boxes.json"}``). Hệ thống đọc
+            và kiểm định từng mục; mục hợp lệ được nối vào danh sách và cập nhật độ sẵn sàng.
+
+    Raises:
+        ValueError: Nếu ``role_overrides`` có vai trò ngoài ``CHECKLIST_ROLES``.
 
     Returns:
-        ``ProbeReport`` gồm cây thư mục, các nhóm file, lỗi file hỏng, các điểm mơ hồ (nếu có)
-        và dự báo độ sẵn sàng cho từng method trong tool.
+        ``ProbeReport`` gồm cây thư mục, các nhóm file, bảng kiểm 12 vai trò, lỗi file hỏng, các
+        điểm mơ hồ (nếu có) và dự báo độ sẵn sàng cho từng method trong tool.
     """
     root = Path(root)
+    unknown = sorted(set(role_overrides or {}) - set(CHECKLIST_ROLES))
+    if unknown:
+        raise ValueError(f"vai trò không hỗ trợ: {', '.join(unknown)}")
     tree = build_folder_tree(root)
+    overrides: dict[str, OverrideValidation] = {
+        role: validate_role_override(root, role, raw_path.strip())
+        for role, raw_path in (role_overrides or {}).items()
+        if raw_path and raw_path.strip()
+    }
 
     # 1. Các bố cục có cấu trúc tường minh (chạy 1 bước ngay)
     spec_path = root / "scene_spec.json"
     if spec_path.is_file():
-        return _probe_scene_spec(root, spec_path, tree)
+        return _attach_structured_checklist(
+            root, _probe_scene_spec(root, spec_path, tree), overrides
+        )
 
     sparse_dir = find_colmap_sparse_dir(root)
     if sparse_dir is not None:
-        return _probe_colmap(root, sparse_dir, tree)
+        return _attach_structured_checklist(root, _probe_colmap(root, sparse_dir, tree), overrides)
 
     transforms_path = find_transforms_json(root)
     if transforms_path is not None:
-        return _probe_nerfstudio(root, transforms_path, tree)
+        return _attach_structured_checklist(
+            root, _probe_nerfstudio(root, transforms_path, tree), overrides
+        )
 
     if (
         (root / "images").is_dir()
@@ -936,7 +1257,7 @@ def probe_folder(root: Path) -> ProbeReport:
         and any(p.suffix.lower() in IMAGE_SUFFIXES for p in (root / "images").iterdir())
         and any(p.stem.isdigit() for p in (root / "intrinsics").iterdir() if p.is_file())
     ):
-        return _probe_canonical(root, tree)
+        return _attach_structured_checklist(root, _probe_canonical(root, tree), overrides)
 
     # 2. Quét sâu thư mục tự do (unstructured) theo nội dung từng file
     image_dirs: dict[Path, list[Path]] = {}
@@ -1141,18 +1462,68 @@ def probe_folder(root: Path) -> ProbeReport:
                 )
                 break
 
-    # Phân tách ảnh theo camera và mask thân xe (thư mục mask hoặc thư mục ảnh chung nhiều cam)
+    # Áp dụng override cho thư mục ảnh trước khi phân tách camera (nếu người dùng chọn thủ công)
+    if "images" in overrides and overrides["images"].valid:
+        ov_images = overrides["images"].payload
+        if isinstance(ov_images, dict):
+            image_dirs = dict(ov_images)
+
+    # Nhận diện thêm các thư mục phụ trợ có sẵn (sky_masks, dynamic_masks, smpl, road)
+    optional_dirs = detect_optional_dirs(root)
+    sky_masks_dir: Optional[Path] = (
+        optional_dirs["sky_masks"][0] if "sky_masks" in optional_dirs else None
+    )
+    dynamic_masks_dir: Optional[Path] = (
+        optional_dirs["dynamic_masks"][0] if "dynamic_masks" in optional_dirs else None
+    )
+    smpl_dir: Optional[Path] = optional_dirs["smpl"][0] if "smpl" in optional_dirs else None
+    road_source: Optional[Path] = optional_dirs["road"][0] if "road" in optional_dirs else None
+
+    # Phân tách ảnh theo camera và mask (tách riêng sky_mask, dynamic_mask khỏi ego_mask)
     camera_image_groups: list[tuple[str, Path, list[Path], tuple[int, int]]] = []
     ego_masks: dict[str, Path] = {}
+    ego_masks_path: Optional[str] = None
     for directory, img_list in sorted(image_dirs.items()):
         img_list.sort(key=lambda p: natural_sort_key(p.name))
+        try:
+            rel_parts = directory.relative_to(root).parts
+        except ValueError:
+            rel_parts = (directory.name,)
+        low_parts = {part.lower() for part in rel_parts}
+        if any("sky" in part and "mask" in part for part in low_parts):
+            if sky_masks_dir is None:
+                sky_masks_dir = _mask_root(root, rel_parts, "sky", directory)
+            groups.append(
+                FileGroup(
+                    "sky_masks",
+                    _rel(root, directory),
+                    len(img_list),
+                    True,
+                    f"{len(img_list)} ảnh mask bầu trời",
+                )
+            )
+            continue
+        if any("dynamic" in part and "mask" in part for part in low_parts):
+            if dynamic_masks_dir is None:
+                dynamic_masks_dir = _mask_root(root, rel_parts, "dynamic", directory)
+            groups.append(
+                FileGroup(
+                    "dynamic_masks",
+                    _rel(root, directory),
+                    len(img_list),
+                    True,
+                    f"{len(img_list)} ảnh mặt nạ vật động",
+                )
+            )
+            continue
         if "mask" in directory.name.lower():
             for mask_file in img_list:
                 ego_masks[mask_file.stem.lower()] = mask_file
+            ego_masks_path = _rel(root, directory)
             groups.append(
                 FileGroup(
                     "ego_mask",
-                    _rel(root, directory),
+                    ego_masks_path,
                     len(img_list),
                     True,
                     f"{len(img_list)} mask thân xe",
@@ -1196,6 +1567,7 @@ def probe_folder(root: Path) -> ProbeReport:
 
     # Kiểm tra các nhóm LiDAR
     chosen_lidar: list[Path] = []
+    chosen_lidar_path: Optional[str] = None
     for directory, pc_files in sorted(lidar_dirs.items()):
         pc_files.sort(key=lambda p: natural_sort_key(p.name))
         sample_info = [inspect_pointcloud(p) for p in _sample_paths(pc_files, 3)]
@@ -1215,8 +1587,131 @@ def probe_folder(root: Path) -> ProbeReport:
         )
         if valid and len(pc_files) > len(chosen_lidar):
             chosen_lidar = pc_files
+            chosen_lidar_path = _rel(root, directory)
         elif bad:
             errors.append(f"{_rel(root, directory)}: {bad[0]}")
+
+    # Nối các đường dẫn người dùng chọn thủ công (role_overrides) đã vượt qua kiểm định
+    for role, ov in overrides.items():
+        if not ov.valid:
+            continue
+        if role == "intrinsics" and isinstance(ov.payload, list):
+            calib_intrinsics = list(ov.payload)
+            groups.append(FileGroup("intrinsics", ov.display_path, ov.count, True, ov.detail))
+        elif role == "extrinsics" and isinstance(ov.payload, list):
+            calib_extrinsics = list(ov.payload)
+            groups.append(FileGroup("extrinsics", ov.display_path, ov.count, True, ov.detail))
+        elif role == "ego_pose" and isinstance(ov.payload, ParsedPoses):
+            pose_sources = [ov.payload]
+            groups.append(FileGroup("ego_pose", ov.display_path, ov.count, True, ov.detail))
+        elif role == "timestamps" and isinstance(ov.payload, list):
+            timestamps_us = list(ov.payload)
+            timestamps_path = ov.path
+            groups.append(FileGroup("timestamps", ov.display_path, ov.count, True, ov.detail))
+        elif role == "lidar" and isinstance(ov.payload, list):
+            chosen_lidar = list(ov.payload)
+            chosen_lidar_path = ov.display_path
+            groups.append(FileGroup("lidar", ov.display_path, ov.count, True, ov.detail))
+        elif role == "ego_masks" and isinstance(ov.payload, dict):
+            ego_masks.update(ov.payload)
+            ego_masks_path = ov.display_path
+            groups.append(FileGroup("ego_mask", ov.display_path, ov.count, True, ov.detail))
+        elif role == "instances" and isinstance(ov.payload, tuple):
+            boxes_source, boxes_kind = ov.payload
+            groups.append(FileGroup("cuboids", ov.display_path, ov.count, True, ov.detail))
+        elif role == "sky_masks" and isinstance(ov.payload, Path):
+            sky_masks_dir = ov.payload
+            groups.append(FileGroup("sky_masks", ov.display_path, ov.count, True, ov.detail))
+        elif role == "dynamic_masks" and isinstance(ov.payload, Path):
+            dynamic_masks_dir = ov.payload
+            groups.append(FileGroup("dynamic_masks", ov.display_path, ov.count, True, ov.detail))
+        elif role == "smpl" and isinstance(ov.payload, Path):
+            smpl_dir = ov.payload
+            groups.append(FileGroup("smpl", ov.display_path, ov.count, True, ov.detail))
+        elif role == "road" and isinstance(ov.payload, Path):
+            road_source = ov.payload
+            groups.append(FileGroup("road", ov.display_path, ov.count, True, ov.detail))
+
+    def _detected_map(final_frames: int) -> dict[str, tuple[str, Optional[str], str]]:
+        detected: dict[str, tuple[str, Optional[str], str]] = {}
+        if camera_image_groups:
+            cam_paths = ", ".join(_rel(root, g[1]) for g in camera_image_groups[:3])
+            if len(camera_image_groups) > 3:
+                cam_paths += ", ..."
+            detected["images"] = (
+                "ok",
+                cam_paths,
+                f"{len(camera_image_groups)} camera, {final_frames} khung",
+            )
+        if calib_intrinsics:
+            detected["intrinsics"] = (
+                "ok",
+                _rel(root, calib_intrinsics[0][0]),
+                f"{len(calib_intrinsics)} camera ("
+                + ", ".join(i.model for _, i in calib_intrinsics[:3])
+                + ")",
+            )
+        if calib_extrinsics:
+            detected["extrinsics"] = (
+                "ok",
+                _rel(root, calib_extrinsics[0][0]),
+                f"{len(calib_extrinsics)} ma trận SE(3)",
+            )
+        if pose_sources:
+            p0 = pose_sources[0]
+            detected["ego_pose"] = (
+                "ok",
+                _rel(root, p0.source),
+                f"{p0.format} ({len(p0.poses)} khung)",
+            )
+        if timestamps_us is not None:
+            ts_label = _rel(root, timestamps_path) if timestamps_path else "trong file pose"
+            detected["timestamps"] = ("ok", ts_label, f"{len(timestamps_us)} mốc thời gian")
+        if chosen_lidar:
+            detected["lidar"] = (
+                "ok",
+                chosen_lidar_path or _rel(root, chosen_lidar[0].parent),
+                f"{len(chosen_lidar)} khung LiDAR",
+            )
+        if ego_masks:
+            detected["ego_masks"] = (
+                "ok",
+                ego_masks_path,
+                f"{len(ego_masks)} mask thân xe",
+            )
+        if sky_masks_dir is not None:
+            detected["sky_masks"] = (
+                "ok",
+                _rel(root, sky_masks_dir),
+                optional_dirs["sky_masks"][1] if "sky_masks" in optional_dirs else "mask bầu trời",
+            )
+        if boxes_source is not None:
+            detected["instances"] = (
+                "ok",
+                _rel(root, boxes_source),
+                f"box 3D ({boxes_kind})",
+            )
+        if dynamic_masks_dir is not None:
+            detected["dynamic_masks"] = (
+                "ok",
+                _rel(root, dynamic_masks_dir),
+                optional_dirs["dynamic_masks"][1]
+                if "dynamic_masks" in optional_dirs
+                else "mặt nạ vật động",
+            )
+        if smpl_dir is not None:
+            detected["smpl"] = (
+                "ok",
+                _rel(root, smpl_dir),
+                optional_dirs["smpl"][1] if "smpl" in optional_dirs else "dữ liệu SMPL",
+            )
+        if road_source is not None:
+            detected["road"] = (
+                "ok",
+                _rel(root, road_source),
+                optional_dirs["road"][1] if "road" in optional_dirs else "bản đồ đường",
+            )
+        return detected
 
     for suffix, count in containers.items():
         groups.append(
@@ -1250,6 +1745,7 @@ def probe_folder(root: Path) -> ProbeReport:
                     for suf, cnt in containers.items()
                 )
             )
+        est_frames = min((len(c[2]) for c in camera_image_groups), default=0)
         return ProbeReport(
             root=root,
             kind="insufficient",
@@ -1258,12 +1754,22 @@ def probe_folder(root: Path) -> ProbeReport:
             tree=tree,
             groups=groups,
             cameras=[c[0] for c in camera_image_groups],
-            num_frames=min((len(c[2]) for c in camera_image_groups), default=0),
+            num_frames=est_frames,
             has_lidar=bool(chosen_lidar),
             has_cuboids=boxes_source is not None,
             missing=missing,
             errors=errors,
             notes=notes,
+            checklist=build_checklist(
+                _detected_map(est_frames),
+                num_cameras=len(camera_image_groups),
+                overrides=overrides,
+                has_instances=boxes_source is not None,
+            ),
+            sky_masks_dir=sky_masks_dir,
+            dynamic_masks_dir=dynamic_masks_dir,
+            smpl_dir=smpl_dir,
+            road_source=road_source,
         )
 
     # Ghép cặp từng camera ảnh ↔ intrinsics ↔ extrinsics
@@ -1299,6 +1805,7 @@ def probe_folder(root: Path) -> ProbeReport:
         matched.append(MatchedCamera(cam_name, img_list, res, intr, ext, mask))
 
     if missing or not matched:
+        est_frames = min((len(c[2]) for c in camera_image_groups), default=0)
         return ProbeReport(
             root=root,
             kind="insufficient",
@@ -1307,11 +1814,22 @@ def probe_folder(root: Path) -> ProbeReport:
             tree=tree,
             groups=groups,
             cameras=[c[0] for c in camera_image_groups],
+            num_frames=est_frames,
             has_lidar=bool(chosen_lidar),
             has_cuboids=boxes_source is not None,
             missing=missing,
             errors=errors,
             notes=notes,
+            checklist=build_checklist(
+                _detected_map(est_frames),
+                num_cameras=len(camera_image_groups),
+                overrides=overrides,
+                has_instances=boxes_source is not None,
+            ),
+            sky_masks_dir=sky_masks_dir,
+            dynamic_masks_dir=dynamic_masks_dir,
+            smpl_dir=smpl_dir,
+            road_source=road_source,
         )
 
     # Chọn nguồn pose có số khung khớp nhất với số khung ảnh và tự đồng bộ nếu rớt khung
@@ -1410,6 +1928,29 @@ def probe_folder(root: Path) -> ProbeReport:
     )
     status = "needs_confirmation" if ambiguities else "ready"
     confidence = "medium" if ambiguities else "high"
+    checklist = build_checklist(
+        _detected_map(num_frames),
+        num_cameras=len(matched),
+        overrides=overrides,
+        has_instances=boxes_source is not None,
+    )
+    sky_masks_dir = _check_mask_mapping(checklist, "sky_masks", sky_masks_dir, matched, num_frames)
+    if boxes_source is not None and dynamic_masks_dir is not None:
+        # Như tiền xử lý DriveStudio/OmniRe: có box 3D thì mask vật động luôn chiếu từ box (đồng bộ
+        # với box và track id); thư mục mask có sẵn bị bỏ qua, báo rõ thay vì im lặng.
+        for item in checklist:
+            if item.role == "dynamic_masks":
+                item.status = "ok"
+                item.detail = (
+                    f"tự chiếu từ box 3D khi nạp cảnh (như DriveStudio); bỏ qua {item.path}"
+                )
+                item.path = None
+                item.auto_hint = None
+                item.auto_hint_key = None
+        dynamic_masks_dir = None
+    dynamic_masks_dir = _check_mask_mapping(
+        checklist, "dynamic_masks", dynamic_masks_dir, matched, num_frames
+    )
     return ProbeReport(
         root=root,
         kind="unstructured",
@@ -1426,10 +1967,15 @@ def probe_folder(root: Path) -> ProbeReport:
         errors=errors,
         notes=notes,
         method_readiness=readiness,
+        checklist=checklist,
         matched_cameras=matched,
         lidar_files=chosen_lidar[:num_frames],
         poses=best_pose,
         timestamps_us=timestamps_us[:num_frames] if timestamps_us else None,
         boxes_source=boxes_source,
         boxes_kind=boxes_kind,
+        sky_masks_dir=sky_masks_dir,
+        dynamic_masks_dir=dynamic_masks_dir,
+        smpl_dir=smpl_dir,
+        road_source=road_source,
     )

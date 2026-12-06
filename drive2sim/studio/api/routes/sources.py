@@ -21,9 +21,10 @@ from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from drive2sim.core import identifiers
+from drive2sim.ingest.checklist import CHECKLIST_ROLES
 from drive2sim.ingest.detect import SourceReport, inspect_source
 from drive2sim.ingest.dispatch import converter_options, custom_options, plan_ingest, run_ingest
 from drive2sim.ingest.drivestudio import default_scene_id
@@ -62,18 +63,23 @@ def _browse_shortcuts(workdir_root: Path) -> list[dict[str, str]]:
 
 
 def _browse_directory(
-    raw_path: Optional[str], workdir_root: Path, show_hidden: bool = False
+    raw_path: Optional[str],
+    workdir_root: Path,
+    show_hidden: bool = False,
+    include_files: bool = False,
 ) -> dict:
-    """Đọc danh sách thư mục con trên máy chạy Studio (chỉ đọc, tối đa ``BROWSE_LIMIT`` mục).
+    """Đọc danh sách thư mục con (và file khi yêu cầu) trên máy chạy Studio.
 
     Args:
         raw_path: Đường dẫn cần duyệt; bỏ trống thì mở thư mục làm việc (hoặc ``~``).
         workdir_root: Thư mục làm việc hiện tại của Studio.
-        show_hidden: ``True`` để hiện cả thư mục bắt đầu bằng dấu chấm.
+        show_hidden: ``True`` để hiện cả mục bắt đầu bằng dấu chấm.
+        include_files: ``True`` để trả thêm danh sách file thường trong ``files`` (dùng khi người
+            dùng chọn bổ sung file calib, pose, box 3D, timestamps...).
 
     Returns:
-        Dict gồm ``path``, ``parent``, ``dirs`` (``[{"name", "path"}]``), ``truncated``,
-        ``shortcuts``.
+        Dict gồm ``path``, ``parent``, ``dirs`` (``[{"name", "path"}]``), ``files``,
+        ``truncated``, ``shortcuts``.
 
     Raises:
         FileNotFoundError: Nếu đường dẫn không tồn tại hoặc không phải thư mục.
@@ -86,43 +92,57 @@ def _browse_directory(
         raise FileNotFoundError(f"không tìm thấy thư mục: {target}")
     resolved = target.resolve()
     parent = str(resolved.parent) if resolved.parent != resolved else None
-    found: list[tuple[str, str]] = []
+    found_dirs: list[tuple[str, str]] = []
+    found_files: list[tuple[str, str]] = []
     with os.scandir(resolved) as entries:
         for entry in entries:
             if not show_hidden and entry.name.startswith("."):
                 continue
             try:
                 if entry.is_dir():
-                    found.append((entry.name, entry.path))
+                    found_dirs.append((entry.name, entry.path))
+                elif include_files and entry.is_file():
+                    found_files.append((entry.name, entry.path))
             except OSError:
                 continue
-    found.sort(key=lambda item: item[0].lower())
-    truncated = len(found) > BROWSE_LIMIT
-    dirs = [{"name": name, "path": full} for name, full in found[:BROWSE_LIMIT]]
+    found_dirs.sort(key=lambda item: item[0].lower())
+    found_files.sort(key=lambda item: item[0].lower())
+    truncated = len(found_dirs) > BROWSE_LIMIT or len(found_files) > BROWSE_LIMIT
+    dirs = [{"name": name, "path": full} for name, full in found_dirs[:BROWSE_LIMIT]]
+    files_list = [{"name": name, "path": full} for name, full in found_files[:BROWSE_LIMIT]]
     return {
         "path": str(resolved),
         "parent": parent,
         "dirs": dirs,
+        "files": files_list,
         "truncated": truncated,
         "shortcuts": _browse_shortcuts(workdir_root),
     }
 
 
 @router.get("/api/sources/browse")
-async def browse(request: Request, path: Optional[str] = None, show_hidden: bool = False) -> dict:
+async def browse(
+    request: Request,
+    path: Optional[str] = None,
+    show_hidden: bool = False,
+    include_files: bool = False,
+) -> dict:
     """Duyệt thư mục trên máy chạy Studio khi không mở được hộp thoại hệ điều hành.
 
     Args:
         request: Request đang xử lý.
         path: Đường dẫn thư mục cần xem; bỏ trống thì mở thư mục làm việc.
-        show_hidden: ``True`` để hiện thư mục ẩn bắt đầu bằng dấu chấm.
+        show_hidden: ``True`` để hiện thư mục/file ẩn bắt đầu bằng dấu chấm.
+        include_files: ``True`` để liệt kê thêm file thường trong thư mục.
 
     Returns:
-        ``{"path", "parent", "dirs": [{"name", "path"}], "truncated", "shortcuts"}``.
+        ``{"path", "parent", "dirs", "files", "truncated", "shortcuts"}``.
     """
     workdir_root = state_of(request).workdir.root
     try:
-        return await run_in_threadpool(_browse_directory, path, workdir_root, show_hidden)
+        return await run_in_threadpool(
+            _browse_directory, path, workdir_root, show_hidden, include_files
+        )
     except FileNotFoundError as error:
         raise HTTPException(404, str(error)) from None
     except PermissionError:
@@ -135,12 +155,27 @@ class InspectBody(BaseModel):
     Attributes:
         path: Thư mục dữ liệu gốc trên máy chạy Studio.
         calib: PHENIKAA: thư mục calib khi nó không nằm cạnh các chuỗi (như ``--calib``).
+        role_overrides: Ánh xạ ``vai_trò → đường_dẫn`` cho các file/thư mục người dùng chọn bổ
+            sung để hệ thống đọc lại và kiểm định.
     """
 
     model_config = ConfigDict(extra="forbid")
 
     path: str = Field(min_length=1)
     calib: Optional[str] = None
+    role_overrides: Optional[dict[str, str]] = None
+
+    @field_validator("role_overrides")
+    @classmethod
+    def _known_roles(cls, value: Optional[dict[str, str]]) -> Optional[dict[str, str]]:
+        """Từ chối vai trò lạ thay vì âm thầm bỏ qua (bảng kiểm chỉ có ``CHECKLIST_ROLES``)."""
+        unknown = sorted(set(value or {}) - set(CHECKLIST_ROLES))
+        if unknown:
+            raise ValueError(
+                f"vai trò không hỗ trợ: {', '.join(unknown)}; "
+                f"chỉ nhận: {', '.join(CHECKLIST_ROLES)}"
+            )
+        return value
 
 
 class IngestBody(InspectBody):
@@ -170,10 +205,18 @@ class IngestBody(InspectBody):
     camera_model: Optional[str] = None
 
 
-def _inspect(path: str, calib: Optional[str] = None) -> SourceReport:
+def _inspect(
+    path: str,
+    calib: Optional[str] = None,
+    role_overrides: Optional[dict[str, str]] = None,
+) -> SourceReport:
     """Nhận dạng thư mục; thư mục không có thì trả ``404``."""
     try:
-        return inspect_source(Path(path).expanduser(), Path(calib).expanduser() if calib else None)
+        return inspect_source(
+            Path(path).expanduser(),
+            Path(calib).expanduser() if calib else None,
+            role_overrides=role_overrides,
+        )
     except FileNotFoundError as error:
         raise HTTPException(404, str(error)) from None
 
@@ -184,9 +227,61 @@ def inspect(body: InspectBody) -> dict:
 
     Returns:
         Kết quả nhận dạng: ``dataset``, ``versions``, ``cameras``, ``ingest_supported``,
-        ``notes``, ``inventory``...
+        ``notes``, ``inventory``, ``probe`` (kèm ``checklist`` 12 vai trò)...
     """
-    return _inspect(body.path, body.calib).to_dict()
+    return _inspect(body.path, body.calib, body.role_overrides).to_dict()
+
+
+class SlamBody(InspectBody):
+    """Tham số ước lượng pose nguồn trước ingest.
+
+    Attributes:
+        camera: Camera tham chiếu; mặc định camera đầu tiên.
+        camera_height: Chiều cao camera đã đo, mét; bỏ trống giữ scale SfM.
+    """
+
+    camera: Optional[str] = None
+    camera_height: Optional[float] = Field(None, ge=0.2, le=6.0)
+
+
+@router.post("/api/sources/slam", status_code=202)
+def slam(body: SlamBody, request: Request) -> dict:
+    """Xếp việc COLMAP CPU, trả đường dẫn pose qua result của việc nền.
+
+    Returns:
+        Việc nền có target riêng theo đường dẫn nguồn.
+    """
+    import uuid
+
+    from drive2sim.slam import SlamParams
+    from drive2sim.slam.runner import run_slam
+
+    state = state_of(request)
+    raw = Path(body.path).expanduser().resolve()
+    if not raw.is_dir():
+        raise HTTPException(404, f"không tìm thấy thư mục: {raw}")
+    output = state.workdir.root / "uploads" / f"slam-{uuid.uuid4().hex}"
+
+    def work() -> str:
+        result = run_slam(
+            raw,
+            output,
+            body.camera,
+            params=SlamParams(
+                scale="camera_height" if body.camera_height else "none",
+                camera_height=body.camera_height,
+            ),
+            role_overrides=body.role_overrides,
+            progress=state.jobs.report,
+        )
+        return str(result["poses_file"])
+
+    try:
+        return state.jobs.submit(
+            "slam", f"COLMAP {raw.name}", work, target=str(raw), exclusive=True
+        )
+    except ValueError as error:
+        raise HTTPException(409, str(error)) from None
 
 
 @router.post("/api/sources/ingest", status_code=202)
@@ -205,9 +300,10 @@ def ingest(body: IngestBody, request: Request) -> dict:
         body.extrinsics_direction,
         body.coordinate_convention,
         body.camera_model,
+        role_overrides=body.role_overrides,
     )
     target = plan_ingest(
-        _inspect(body.path, body.calib),
+        _inspect(body.path, body.calib, body.role_overrides),
         body.source_type,
         body.version,
         body.sequence,

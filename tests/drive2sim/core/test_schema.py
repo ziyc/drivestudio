@@ -80,7 +80,12 @@ def test_shipped_approaches_declare_their_kind() -> None:
     """Mỗi approach của tool khai báo ``kind`` trong file: Studio nhóm theo đó."""
     from drive2sim.engine.approaches import list_approach_ids, load_approach
 
-    expected = {"nurec": "feed_forward", "mcgs": "slam"}
+    expected = {
+        "nurec": "feed_forward",
+        "nurec_hybrid": "hybrid",
+        "nurec_hybrid_full": "hybrid",
+        "mcgs": "slam",
+    }
     for approach_id in list_approach_ids():
         approach = load_approach(approach_id)
         assert approach.kind == expected.get(approach_id, "per_scene"), approach_id

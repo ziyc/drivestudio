@@ -1007,7 +1007,13 @@ def test_runs_include_assets_reports_local_viewer_and_drive_files(client: TestCl
         "video": False,
         "checkpoint": True,
         "drivable": True,
+        "sky": False,
     }
+    # Bầu trời của NuRec nằm ngoài PLY: có *.sky.npz trong train.nurec thì cờ sky bật.
+    (stages / "train.nurec" / "raw").mkdir(parents=True)
+    (stages / "train.nurec" / "raw" / "part00.sky.npz").write_bytes(b"npz")
+    with_sky = client.get("/api/runs", params={"include_assets": "1"}).json()["items"][0]
+    assert with_sky["assets"]["sky"] is True
 
 
 def test_l1_run_with_03_package_is_drivable(client: TestClient) -> None:
@@ -1042,3 +1048,137 @@ def test_l1_run_with_03_package_is_drivable(client: TestClient) -> None:
     write_package(package)
     assert drivable() is True
     assert client.get(f"/api/runs/{run_id}").json()["drivable"] is True
+
+
+def test_sources_browse_include_files_and_inspect_role_overrides(
+    client: TestClient, tmp_path: Path
+) -> None:
+    """API browse hỗ trợ include_files và inspect hỗ trợ role_overrides cập nhật checklist."""
+    import struct
+    import zlib
+
+    def _png(width: int = 32, height: int = 24) -> bytes:
+        def chunk(kind: bytes, data: bytes) -> bytes:
+            body = kind + data
+            return (
+                struct.pack(">I", len(data))
+                + body
+                + struct.pack(">I", zlib.crc32(body) & 0xFFFFFFFF)
+            )
+
+        row = bytes([0]) + b"\x10\x20\x30" * width
+        ihdr = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+        return (
+            b"\x89PNG\r\n\x1a\n"
+            + chunk(b"IHDR", ihdr)
+            + chunk(b"IDAT", zlib.compress(row * height))
+            + chunk(b"IEND", b"")
+        )
+
+    raw = tmp_path / "custom_raw"
+    (raw / "cam0").mkdir(parents=True)
+    for f in range(2):
+        (raw / "cam0" / f"{f:03d}.png").write_bytes(_png())
+    (raw / "calib.json").write_text(
+        json.dumps(
+            {
+                "cam0": {
+                    "model": "opencv_pinhole",
+                    "fx": 20.0,
+                    "fy": 20.0,
+                    "cx": 16.0,
+                    "cy": 12.0,
+                    "convention": "opencv",
+                    "camera_to_ego": [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]],
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    (raw / "poses.txt").write_text(
+        "1 0 0 0 0 1 0 0 0 0 1 0\n1 0 0 1 0 1 0 0 0 0 1 0\n",
+        encoding="utf-8",
+    )
+    ext_boxes = tmp_path / "gt_boxes.json"
+    ext_boxes.write_text(
+        json.dumps(
+            [
+                {
+                    "frame": 0,
+                    "track_id": "car_1",
+                    "class_name": "Car",
+                    "center": [0.0, 0.0, 10.0],
+                    "size": [4.5, 2.0, 1.5],
+                    "yaw": 0.0,
+                }
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    browse_dirs = client.get("/api/sources/browse", params={"path": str(tmp_path)}).json()
+    assert browse_dirs["files"] == []
+    browse_all = client.get(
+        "/api/sources/browse", params={"path": str(tmp_path), "include_files": "true"}
+    ).json()
+    assert any(item["name"] == "gt_boxes.json" for item in browse_all["files"])
+
+    res_base = client.post("/api/sources/inspect", json={"path": str(raw)})
+    assert res_base.status_code == 200
+    probe_base = res_base.json()["probe"]
+    assert len(probe_base["checklist"]) == 12
+    inst_base = next(c for c in probe_base["checklist"] if c["role"] == "instances")
+    assert inst_base["status"] == "missing"
+    assert "prep.autolabel" in (inst_base["auto_hint"] or "")
+
+    res_ov = client.post(
+        "/api/sources/inspect",
+        json={"path": str(raw), "role_overrides": {"instances": str(ext_boxes)}},
+    )
+    assert res_ov.status_code == 200
+    body_ov = res_ov.json()
+    assert body_ov["has_cuboids"] is True
+    inst_ov = next(c for c in body_ov["probe"]["checklist"] if c["role"] == "instances")
+    assert inst_ov["status"] == "ok"
+    assert inst_ov["overridden"] is True
+
+
+def test_sources_inspect_rejects_unknown_override_role(client: TestClient, tmp_path: Path) -> None:
+    """Vai trò ngoài bảng kiểm bị từ chối rõ ràng thay vì âm thầm bỏ qua."""
+    response = client.post(
+        "/api/sources/inspect",
+        json={"path": str(tmp_path), "role_overrides": {"bogus_role": str(tmp_path)}},
+    )
+    assert response.status_code == 400
+    assert "bogus_role" in response.json()["error"]["message"]
+
+
+def test_chunk_group_preview_create_and_list(client: TestClient) -> None:
+    """Chia split thành chunk: xem trước không ghi gì, tạo thì có split và run cho mỗi chunk."""
+    split_id = create_split(client)
+    body = {"scene_id": SCENE, "split_id": split_id, "length": 8, "overlap": 4}
+    preview = client.post("/api/chunk-groups/preview", json=body)
+    assert preview.status_code == 200, preview.text
+    chunks = preview.json()["chunks"]
+    assert [c["frame_range"] for c in chunks] == [[0, 7], [4, 9]]
+    assert [c["owned"] for c in chunks] == [[0, 5], [6, 9]]
+    assert len(client.get(f"/api/scenes/{SCENE}/splits").json()["items"]) == 1
+    bad = client.post("/api/chunk-groups/preview", json={**body, "overlap": 8})
+    assert bad.status_code == 422
+
+    created = client.post("/api/chunk-groups", json={"approach_id": "toy", **body})
+    assert created.status_code == 202, created.text
+    group = created.json()
+    assert all(c["run_id"] for c in group["chunks"])
+    client.app.state.studio.queue.wait_idle()
+    splits = {s["split_id"]: s for s in client.get(f"/api/scenes/{SCENE}/splits").json()["items"]}
+    assert splits[group["chunks"][1]["split_id"]]["frame_range"] == [4, 9]
+    listed = client.get("/api/chunk-groups", params={"scene_id": SCENE}).json()
+    assert listed["total"] == 1
+    assert [c["status"] for c in listed["items"][0]["chunks"]] == ["succeeded", "succeeded"]
+    one = client.get(f"/api/chunk-groups/{group['group_id']}")
+    assert one.status_code == 200
+    # Tạo lần hai cùng tham số: dùng lại split, nhóm mới không ghi đè nhóm cũ.
+    again = client.post("/api/chunk-groups", json={"approach_id": "toy", **body})
+    assert again.status_code == 202 and again.json()["group_id"] != group["group_id"]
+    client.app.state.studio.queue.wait_idle()

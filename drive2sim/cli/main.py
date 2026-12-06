@@ -2,9 +2,9 @@
 
 Lệnh có dạng ``d2s <nhóm> <hành động> [tuỳ chọn]`` (CONTRACTS mục 10.4). File này chứa:
 - ``build_parser``: dựng parser với mọi nhóm lệnh (``source``, ``scene``, ``split``,
-  ``approach``, ``run``, ``report``, ``export``, ``cache``, ``kaggle``, ``colab``, ``studio``,
-  ``schema``) và tuỳ chọn chung ``--workdir``, ``--json``, ``--verbose``, ``--quiet``,
-  ``--yes``.
+  ``approach``, ``run``, ``report``, ``export``, ``render``, ``edit``, ``cache``, ``kaggle``,
+  ``colab``, ``studio``, ``schema``) và tuỳ chọn chung ``--workdir``, ``--json``,
+  ``--verbose``, ``--quiet``, ``--yes``.
 - ``main``: phân tích dòng lệnh, nạp mọi stage, gọi lệnh, và đổi lỗi thành mã thoát:
   ``0`` thành công; ``1`` lỗi khi chạy; ``2`` sai cú pháp hoặc sai giá trị; ``3`` bị khoá vì
   không thoả điều kiện hoặc ràng buộc; ``130`` bị ngắt bằng Ctrl-C.
@@ -29,6 +29,7 @@ from drive2sim.cli import (
     benchmark,
     cache,
     colab,
+    edit,
     export,
     kaggle,
     libraries,
@@ -45,6 +46,7 @@ from drive2sim.cli import (
 from drive2sim.cli.output import CommandError, UsageError
 from drive2sim.colab.client import ColabError
 from drive2sim.engine.cache import CacheBusyError
+from drive2sim.engine.edits import EditConflictError
 from drive2sim.engine.environment import EnvironmentMissingError
 from drive2sim.engine.housekeeping import InUseError
 from drive2sim.engine.registry import load_builtin_stages
@@ -106,6 +108,7 @@ def build_parser() -> argparse.ArgumentParser:
         benchmark,
         export,
         render,
+        edit,
         pack,
         cache,
         kaggle,
@@ -169,7 +172,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     except (WorkdirError, FileNotFoundError) as error:
         _print_error(args, "not_found", str(error))
         return EXIT_ERROR
-    except (InUseError, RunActiveError) as error:
+    except (InUseError, RunActiveError, EditConflictError) as error:
         _print_error(args, "conflict", str(error))
         return EXIT_ERROR
     except CacheBusyError as error:

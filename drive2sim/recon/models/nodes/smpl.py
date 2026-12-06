@@ -562,9 +562,41 @@ class SMPLNodes(RigidNodes):
             "instances_size": self.instances_size,
             "instances_fv": self.instances_fv,
         })
+        # drive2sim: derived tensors that training reads but DriveStudio did not save, so a run
+        # resumed from checkpoint_resume.pth crashed in compute_reg_loss (run 1f43, step 15000).
+        # tests/drive2sim/recon/models/test_resume_state.py checks every node keeps all tensors.
+        state_dict["nn_ind"] = self.nn_ind
+        if getattr(self, "on_mesh_x", None) is not None:
+            state_dict["on_mesh_x"] = self.on_mesh_x
         return state_dict
 
+    def _restore_derived_state(self, nn_ind: Optional[torch.Tensor], on_mesh_x: Optional[torch.Tensor]) -> None:
+        """drive2sim: set nn_ind / on_mesh_x from the checkpoint, or rebuild them for checkpoints
+        written before they were saved.
+
+        nn_ind: kNN of the current means, the same thing postprocess_per_train_step recomputes
+        every knn_update_interval steps (SMPL Gaussians are never densified, so the shape holds).
+        on_mesh_x: the on-mesh init positions, rebuilt from the loaded template exactly as
+        create_from_pcd builds them.
+        """
+        if nn_ind is not None:
+            self.nn_ind = nn_ind.to(self.device)
+        else:
+            logger.warning("SMPLNodes: checkpoint has no nn_ind (older format), recomputing kNN")
+            self.update_knn(self._means.data)
+        if on_mesh_x is not None:
+            self.on_mesh_x = on_mesh_x.to(self.device)
+        elif self.ctrl_cfg.constrain_xyz_offset:
+            logger.warning("SMPLNodes: checkpoint has no on_mesh_x (older format), rebuilding it")
+            x, _, _, _ = get_on_mesh_init_geo_values(
+                self.template,
+                opacity_init_logit=torch.logit(torch.tensor(self.ctrl_cfg.opacity_init_value)),
+            )
+            self.on_mesh_x = x.to(dtype=torch.float32, device=self.device)
+
     def load_state_dict(self, state_dict: Dict, **kwargs) -> str:
+        nn_ind = state_dict.pop("nn_ind", None)
+        on_mesh_x = state_dict.pop("on_mesh_x", None)
         self.point_ids = state_dict.pop("points_ids")
         self.instances_size = state_dict.pop("instances_size")
         self.instances_fv = state_dict.pop("instances_fv")
@@ -588,6 +620,7 @@ class SMPLNodes(RigidNodes):
         if self.use_voxel_deformer:
             self.template.voxel_deformer.enable_voxel_correction()
         msg = VanillaGaussians.load_state_dict(self, state_dict, **kwargs)
+        self._restore_derived_state(nn_ind, on_mesh_x)
         return msg
 
     def get_instance_activated_gs_dict(self, ins_id: int) -> Dict[str, torch.Tensor]:

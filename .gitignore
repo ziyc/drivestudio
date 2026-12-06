@@ -234,3 +234,11 @@ models/
 /docs/slides/**/.~lock.*#
 /docs/slides/**/build/
 /docs/slides/**/build.*
+
+# Deck riêng giới thiệu tool Drive2Sim; không push
+/docs/slides/final/build-tool.cjs
+/docs/slides/final/drive2sim-tool.pptx
+/docs/slides/final/drive2sim-tool.pdf
+
+# Slide phỏng vấn cá nhân; không commit, không push
+/docs/slides/interview/

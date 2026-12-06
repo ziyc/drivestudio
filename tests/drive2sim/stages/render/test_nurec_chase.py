@@ -115,3 +115,67 @@ def test_road_from_depth_recovers_flat_road() -> None:
     depth = np.where(below > 0, 1.6 / np.maximum(below, 1e-6), np.inf).astype(np.float32)
     road, assumed = tool.road_from_depth(source, K, {0: depth, 3: depth})
     assert not assumed and np.allclose(road, 0.0, atol=1e-3)
+
+
+def test_sky_needs_chase_preset_and_adds_two_steps_before_render(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``sky: true``: xuất pose chase, lấy mẫu trời ở môi trường NuRec, rồi render có ghép trời."""
+    from drive2sim.external import nurec
+
+    with pytest.raises(ValueError, match="preset: chase"):
+        NurecVideoParams(sky=True)
+    monkeypatch.setattr(nurec, "nurec_python", lambda: Path("/nurec/python"))
+    params = NurecVideoParams(preset="chase", sky=True, frames=(0, 4))
+    args = (params, tmp_path / "s.ply", tmp_path / "v.npz", tmp_path / "chase", "front", "rid")
+    with pytest.raises(ValueError, match="sky.npz"):
+        build_chase_commands(*args)
+    export, sample, render = build_chase_commands(*args, tmp_path / "part00.sky.npz")
+    views = str(tmp_path / "chase" / "chase_views.npz")
+    sky = str(tmp_path / "chase" / "chase_sky.npz")
+    assert export[export.index("--export-views") + 1] == views
+    assert export[export.index("--frames") + 1 :][:2] == ["0", "4"]  # cùng tham số với render
+    assert sample[0] == "/nurec/python" and sample[2].endswith("ncore_sky_views.py")
+    assert sample[3:5] == [views, str(tmp_path / "part00.sky.npz")]
+    assert render[render.index("--sky-views") + 1] == sky
+    assert "--export-views" not in render
+
+
+def test_chase_views_and_sky_views_round_trip(tmp_path: Path) -> None:
+    """Pose chase ghi đúng định dạng ``ncore_sky_views.py`` đọc; ảnh trời khác cỡ được phóng."""
+    np = pytest.importorskip("numpy")
+    pytest.importorskip("cv2")
+    from drive2sim.external.nurec.tools import ncore_render_chase as tool
+    from drive2sim.external.nurec.tools.ncore_sky_views import composite_sky, pixel_rays
+
+    K = np.array([[50.0, 0, 32], [0, 50.0, 18], [0, 0, 1]])
+    poses = [(i, np.eye(4)) for i in range(3)]
+    views = tool.chase_views(poses, K, 64, 36, "front")
+    assert list(views["frame"]) == [0, 1, 2] and str(views["camera"][0]) == "front"
+    assert (int(views["height"][0]), int(views["width"][0])) == (36, 64)
+    rays = pixel_rays(views["viewmat"][0], views["K"][0], views["radial"][0], "pinhole", 64, 36)
+    assert rays.shape == (36, 64, 3)
+    half = np.empty(3, dtype=object)
+    for i in range(3):
+        half[i] = np.full((18, 32, 3), 0.5, np.float16)
+    affine = np.repeat(np.concatenate([np.eye(3), np.zeros((3, 1))], 1)[None], 3, 0)
+    np.savez(tmp_path / "sky.npz", sky=half, affine=affine)
+    skies, affines = tool.load_sky_views(tmp_path / "sky.npz", 3, 64, 36)
+    assert skies[0].shape == (36, 64, 3) and np.allclose(skies[0], 0.5)
+    # pixel trống (alpha 0) lấy màu trời, pixel đặc giữ màu render
+    rgb = np.zeros((36, 64, 3), np.float32)
+    alpha = np.zeros((36, 64), np.float32)
+    rgb[:, :10], alpha[:, :10] = 0.2, 1.0
+    out = composite_sky(rgb, alpha, skies[0], affines[0])
+    assert np.allclose(out[:, :10], 0.2) and np.allclose(out[:, 20:], 0.5)
+    with pytest.raises(ValueError, match="--frames"):
+        tool.load_sky_views(tmp_path / "sky.npz", 4, 64, 36)
+
+
+def test_bad_render_id_is_rejected_before_rendering(tmp_path: Path) -> None:
+    """Sai định dạng ``render_id`` thì dừng ngay, không vẽ cả video rồi mới lỗi."""
+    from drive2sim.external.nurec.tools import ncore_render_chase as tool
+
+    args = ["s.ply", "v.npz", "--out", str(tmp_path), "--camera", "front"]
+    with pytest.raises(SystemExit):
+        tool.main([*args, "--render-id", "chase-1"])

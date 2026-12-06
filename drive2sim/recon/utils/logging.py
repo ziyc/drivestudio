@@ -137,8 +137,11 @@ class MetricLogger(object):
                 break
         total_time = time.time() - start_time
         total_time_str = str(datetime.timedelta(seconds=int(total_time)))
+        # drive2sim: resuming a run whose checkpoint is already at the last step leaves no
+        # iterations; DriveStudio divided by zero here (run 20261205-162515-omnire-829c).
         logger.info(
-            f"{header} Total time: {total_time_str} ({total_time / n_iterations:.6f} s / it)"
+            f"{header} Total time: {total_time_str} "
+            f"({total_time / max(n_iterations, 1):.6f} s / it)"
         )
 
 

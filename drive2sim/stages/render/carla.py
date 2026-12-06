@@ -94,6 +94,7 @@ class CarlaParams(BaseModel):
         keep_frames: Giữ ảnh từng camera (``frames/``) sau khi ghép video.
         objects: Đưa xe, người vào CARLA làm actor có vật lý: run NuRec lấy box 3D của cảnh
             (``instances/``), run DriveStudio lấy pose xe, người của model.
+        road_cache_key: Khoá artifact prep.road của cảnh; None dùng tuyến giả định cũ.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -108,6 +109,7 @@ class CarlaParams(BaseModel):
     video_height: int = Field(default=540, ge=120, le=1080)
     keep_frames: bool = False
     objects: bool = True
+    road_cache_key: Optional[str] = None
 
 
 DEFAULT_RIG_HEIGHT = 1.65
@@ -282,6 +284,8 @@ def package_server_args(
         args += ["--rig-height", str(params.rig_height)]
     if not params.objects:
         args.append("--no-objects")
+    if params.road_cache_key:
+        args += ["--road-cache-key", params.road_cache_key]
     return args
 
 
@@ -307,7 +311,10 @@ def server_source(
     """
     package = carla_package(run_dir)
     if package is not None:
-        return package_server_args(package, run_dir, params, cameras), "package"
+        args = package_server_args(package, run_dir, params, cameras)
+        if params.road_cache_key:
+            args += ["--workdir", str(workdir)]
+        return args, "package"
     try:
         require_run_renderer(run_dir)
     except RuntimeError as error:
@@ -338,6 +345,8 @@ def run_server_args(
         args += ["--rig-height", str(params.rig_height)]
     if not params.objects:
         args.append("--no-objects")
+    if params.road_cache_key:
+        args += ["--road-cache-key", params.road_cache_key]
     return args
 
 

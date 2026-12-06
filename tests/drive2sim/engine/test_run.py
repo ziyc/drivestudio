@@ -16,6 +16,7 @@ import copy
 import json
 import os
 import platform
+import shutil
 import sys
 import time
 from pathlib import Path
@@ -374,6 +375,29 @@ def test_reset_stage_reruns_only_that_stage(workdir: Workdir) -> None:
     # chạy lại từ đầu thì đo lại, không cộng dồn với lần trước (mỗi lần xuất lại không làm tăng
     # thời gian dựng cảnh)
     assert record.stages[1].duration_s < first * 1.9 + 0.05
+
+
+def test_lost_cache_is_not_recomputed_when_no_later_stage_runs(workdir: Workdir) -> None:
+    """Cache prep bị dọn: chạy lại run đã xong không tính lại prep (như chỉ xuất lại một stage)."""
+    registry = make_registry()
+    run_dir = new_run(workdir, registry)
+    execute_run(run_dir, workdir, registry)
+    shutil.rmtree(workdir.cache_dir)
+    record = execute_run(run_dir, workdir, registry)
+    assert record.status == "succeeded"
+    assert CALLS == {"init.toy": 1, "train.toy": 1}
+
+
+def test_lost_cache_is_recomputed_when_a_later_stage_needs_it(workdir: Workdir) -> None:
+    """Cache prep bị dọn và stage sau phải chạy lại: prep được tính lại để có đầu vào."""
+    registry = make_registry()
+    run_dir = new_run(workdir, registry)
+    execute_run(run_dir, workdir, registry)
+    shutil.rmtree(workdir.cache_dir)
+    reset_stage(run_dir, "train.toy", registry)
+    record = execute_run(run_dir, workdir, registry)
+    assert record.status == "succeeded"
+    assert CALLS == {"init.toy": 2, "train.toy": 2}
 
 
 def test_pid_from_another_machine_is_not_active(workdir: Workdir) -> None:

@@ -37,7 +37,7 @@ import zipfile
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional
+from typing import Optional, Union
 
 from drive2sim.core.camera import MEI_FIT_MAX_ANGLE, fisheye_radius
 from drive2sim.core.safe_pickle import load_numpy_pickle
@@ -314,47 +314,110 @@ def _corners(pose: Matrix, size: Sequence[float]) -> list[list[float]]:
     return corners
 
 
+def _eval_poly(coeffs: Sequence[float], x: float) -> float:
+    """Tính giá trị đa thức ``sum(c_k * x^k)`` theo quy tắc Horner."""
+    result = 0.0
+    for c in reversed(coeffs):
+        result = result * x + float(c)
+    return result
+
+
+def _ftheta_radius(theta: float, params: dict[str, object], max_radius: float) -> Optional[float]:
+    """Đổi góc tia ``theta`` (rad) sang bán kính pixel theo mô hình F-theta của NVIDIA NCore."""
+    max_angle = float(params.get("max_angle") or (math.pi / 2))
+    if theta > max_angle:
+        return None
+    forward = params.get("angle_to_pixeldist_poly")
+    if isinstance(forward, Sequence) and len(forward) > 0:
+        return max(0.0, _eval_poly(forward, theta))
+    backward = params.get("pixeldist_to_angle_poly")
+    if isinstance(backward, Sequence) and len(backward) > 0:
+        # Đa thức ngược đồng biến từ r=0 đến r=max_radius: tìm r bằng chia đôi.
+        low, high = 0.0, max_radius
+        for _ in range(28):
+            mid = 0.5 * (low + high)
+            if _eval_poly(backward, mid) < theta:
+                low = mid
+            else:
+                high = mid
+        return 0.5 * (low + high)
+    return None
+
+
 def project_rect(
     points: Sequence[Sequence[float]],
     model: str,
-    intrinsics: Sequence[float],
+    intrinsics: Union[Sequence[float], dict[str, object]],
     width: int,
     height: int,
 ) -> Optional[tuple[int, int, int, int]]:
     """Hình chữ nhật bao các điểm (hệ camera, trục OpenCV) chiếu lên ảnh.
 
     Như script KITTI của DriveStudio: chỉ nhận box khi **mọi** góc nằm trong ảnh. Với camera mắt
-    cá, góc lệch trục quá ``MEI_FIT_MAX_ANGLE`` coi như không thấy (đa thức chỉ khớp tới đó).
+    cá, góc lệch trục quá ``MEI_FIT_MAX_ANGLE`` (hoặc ``max_angle`` của F-theta) coi như không
+    thấy.
 
     Args:
         points: Các góc box trong hệ camera.
-        model: ``opencv_pinhole`` hoặc ``opencv_fisheye``.
-        intrinsics: Nội dung ``intrinsics/<chỉ số>.txt`` (``fx fy cx cy ...``).
+        model: ``opencv_pinhole``, ``opencv_fisheye`` hoặc ``ftheta``.
+        intrinsics: Nội dung ``intrinsics/<chỉ số>.txt`` (``fx fy cx cy ...``) hoặc dict JSON của
+            ``ftheta``.
         width: Chiều rộng ảnh (pixel).
         height: Chiều cao ảnh (pixel).
 
     Returns:
         ``(u0, v0, u1, v1)`` (pixel, ``u1``, ``v1`` không tính), hoặc ``None``.
     """
-    fx, fy, cx, cy = intrinsics[:4]
     us, vs = [], []
-    for x, y, z in points:
-        if model == "opencv_fisheye":
+    if model == "ftheta":
+        if not isinstance(intrinsics, dict):
+            return None
+        pp = intrinsics.get("principal_point")
+        if not isinstance(pp, Sequence) or len(pp) < 2:
+            return None
+        cx, cy = float(pp[0]), float(pp[1])
+        cde = intrinsics.get("linear_cde")
+        c_lin, d_lin, e_lin = (
+            (float(cde[0]), float(cde[1]), float(cde[2]))
+            if isinstance(cde, Sequence) and len(cde) >= 3
+            else (1.0, 0.0, 0.0)
+        )
+        max_radius = math.hypot(width, height)
+        for x, y, z in points:
             rho = math.hypot(x, y)
             theta = math.atan2(rho, z)
-            if theta > MEI_FIT_MAX_ANGLE:
+            radius = _ftheta_radius(theta, intrinsics, max_radius)
+            if radius is None:
                 return None
-            scale = fisheye_radius(theta, intrinsics[4:8]) / rho if rho > 0 else 0.0
-            a, b = x * scale, y * scale
-        else:
-            if z <= 0:
+            rx = (x / rho) * radius if rho > 1e-9 else 0.0
+            ry = (y / rho) * radius if rho > 1e-9 else 0.0
+            u = c_lin * rx + d_lin * ry + cx
+            v = e_lin * rx + ry + cy
+            if not (0 <= u < width and 0 <= v < height):
                 return None
-            a, b = x / z, y / z
-        u, v = fx * a + cx, fy * b + cy
-        if not (0 <= u < width and 0 <= v < height):
+            us.append(int(u))
+            vs.append(int(v))
+    else:
+        if isinstance(intrinsics, dict) or len(intrinsics) < 4:
             return None
-        us.append(int(u))
-        vs.append(int(v))
+        fx, fy, cx, cy = intrinsics[:4]
+        for x, y, z in points:
+            if model == "opencv_fisheye":
+                rho = math.hypot(x, y)
+                theta = math.atan2(rho, z)
+                if theta > MEI_FIT_MAX_ANGLE:
+                    return None
+                scale = fisheye_radius(theta, intrinsics[4:8]) / rho if rho > 0 else 0.0
+                a, b = x * scale, y * scale
+            else:
+                if z <= 0:
+                    return None
+                a, b = x / z, y / z
+            u, v = fx * a + cx, fy * b + cy
+            if not (0 <= u < width and 0 <= v < height):
+                return None
+            us.append(int(u))
+            vs.append(int(v))
     if max(us) == min(us) or max(vs) == min(vs):
         return None
     return min(us), min(vs), max(us), max(vs)
@@ -372,7 +435,7 @@ def dynamic_mask_rects(
     ego_pose: Matrix,
     cam_to_ego: Matrix,
     model: str,
-    intrinsics: Sequence[float],
+    intrinsics: Union[Sequence[float], dict[str, object]],
     width: int,
     height: int,
 ) -> dict[str, list[tuple[int, int, int, int]]]:

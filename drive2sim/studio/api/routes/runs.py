@@ -54,11 +54,11 @@ from drive2sim.engine.run import (
     LOG_FILE,
     RUN_FILE,
     create_run,
+    export_stage_for,
     insert_stage,
     list_runs,
     load_env,
     load_summary,
-    ply_export_stage,
     request_cancel,
     require_enabled_approach,
     reset_stage,
@@ -209,6 +209,7 @@ def _require_local(request: Request, approach_id: str, stage_ids: list[str]) -> 
         load_approach(approach_id).codebase,
         needs_smpl=produces_artifact(stage_ids, "smpl"),
         workdir_root=state_of(request).workdir.root,
+        needs_nurec_full="train.nurec_full" in stage_ids,
     )
 
 
@@ -250,12 +251,13 @@ def start_run(body: CreateRunBody, request: Request) -> dict:
 def _drivable(record: RunRecord, run_dir: Path, has_nurec_ply: bool, has_checkpoint: bool) -> bool:
     """Run có chạy được trong CARLA không (trang Lái thử, nút "Chạy trong CARLA").
 
-    Run NuRec cần PLY của model; run dòng DriveStudio cần ``Renderer`` L2 (checkpoint), hoặc gói
-    xem trước 0.3 trở lên (``carla_package``), nên run PVG có gói cũng lái thử được.
+    Run Instant NuRec (cả Hybrid: có stage ``train.nurec``) cần PLY của model; run dòng
+    DriveStudio cần ``Renderer`` L2 (checkpoint), hoặc gói xem trước 0.3 trở lên
+    (``carla_package``), nên run PVG có gói cũng lái thử được.
     """
     if record.status != "succeeded":
         return False
-    if record.approach.approach_id == "nurec":
+    if any(stage.stage_id == "train.nurec" for stage in record.stages):  # nurec, nurec_hybrid
         return has_nurec_ply
     if record.level in ("L2", "L3", "L4") and has_checkpoint:
         return True
@@ -267,7 +269,7 @@ def _run_assets(workdir: Workdir, record: RunRecord) -> dict[str, bool]:
 
     Dùng cho màn chọn run của trang Xem 3D và Mô phỏng (``GET /api/runs?include_assets=1``) để gắn
     nhãn ``Preview``, ``PLY``, ``Video``, ``Checkpoint`` và lọc run lái thử được mà không nạp JSON
-    lớn hay gọi GPU.
+    lớn hay gọi GPU. ``sky``: run Instant NuRec có file bầu trời ``*.sky.npz``.
     """
     run_dir = workdir.run_dir(record.scene_id, record.approach.approach_id, record.run_id)
     stages_dir = run_dir / D2S_DIR / "stages"
@@ -286,12 +288,19 @@ def _run_assets(workdir: Workdir, record: RunRecord) -> dict[str, bool]:
         for stage in ("train.nurec_refine", "train.nurec")
     )
     drivable = _drivable(record, run_dir, has_nurec_ply, has_checkpoint)
+    # Bầu trời của Instant NuRec nằm ngoài PLY (*.sky.npz); có thì chase ghép trời được.
+    has_sky = any(
+        next((stages_dir / stage).rglob("*.sky.npz"), None) is not None
+        for stage in ("train.nurec", "train.nurec_refine")
+        if (stages_dir / stage).is_dir()
+    )
     return {
         "preview": has_preview,
         "ply": has_ply,
         "video": has_video,
         "checkpoint": has_checkpoint,
         "drivable": drivable,
+        "sky": has_sky,
     }
 
 
@@ -428,8 +437,10 @@ def export_run(run_id: str, body: ExportBody, request: Request) -> dict:
     require_enabled_approach(current.approach.approach_id)
     stage_id = EXPORT_STAGES[body.kind]
     stage_ids = [s.stage_id for s in current.stages]
-    if body.kind == "ply":  # run Instant NuRec: export.nurec_ply, không phải export.ply_world
-        stage_id = ply_export_stage(stage_ids)
+    try:  # run Instant NuRec: export.nurec_ply; run NuRec (USDZ): video riêng, không PLY
+        stage_id = export_stage_for(stage_id, stage_ids)
+    except ValueError as error:
+        raise HTTPException(400, f"run {run_id}: {error}") from None
     if body.kind == "preview" and NUREC_TRAIN in stage_ids:
         raise HTTPException(
             400,

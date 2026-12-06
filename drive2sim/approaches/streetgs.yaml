@@ -21,11 +21,21 @@ groups:                           # nhóm mục cấu hình trên Studio, theo t
   core:
     label: "Cách dựng"
     help: "Các khâu chính của approach: cách vẽ Gaussian thành ảnh, và có tự chỉnh pose camera trong lúc train không."
+  data:
+    label: "Chuẩn bị dữ liệu"
+    help: "Hình học khởi tạo từ camera."
   speedup:
     label: "Thuật toán phụ trợ"
     help: "Thuật toán gắn thêm vào quá trình train, ví dụ để giữ ít Gaussian hơn hay train nhanh hơn. Mỗi thuật toán bật hoặc tắt riêng; tổ hợp nào chưa có file config thì bị khoá."
 
 options:
+  init:
+    choices: [none, init.depth]
+    default: auto
+    group: data
+    label: "Hình học khởi tạo"
+    help: "Dùng LiDAR gốc khi có, hoặc depth metric cho cảnh chỉ camera."
+    labels: ["LiDAR gốc", "Depth metric"]
   renderer:
     choices: [3dgs, 3dgut, 3dgeer]
     default: 3dgs
@@ -103,6 +113,7 @@ preset_help:
   fastergs: "Bật tăng tốc Faster-GS (phần Python) trên cấu hình mặc định: 3DGS, tắt CamPose."
   geer_fastgs: "Renderer 3DGEER kèm quy tắc FastGS."
 stages:
+  - {stage: "${options.init}"}
   - {stage: prep.masks_segformer, params: {dynamic: true}}
   - stage: train.drivestudio
     params:

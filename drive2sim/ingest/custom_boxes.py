@@ -24,7 +24,7 @@ import json
 import math
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Optional
+from typing import Optional, Union
 
 from drive2sim.ingest import kitti360_boxes, phenikaa_tracking
 from drive2sim.ingest.images import read_image_size, write_mask_png
@@ -48,6 +48,7 @@ PROJECTION_MODELS = {
     "opencv_pinhole": "opencv_pinhole",
     "ideal_pinhole": "opencv_pinhole",
     "opencv_fisheye": "opencv_fisheye",
+    "ftheta": "ftheta",
 }
 
 
@@ -160,7 +161,7 @@ def write_dynamic_masks(
     scene_dir: Path,
     info: dict,
     models: Sequence[str],
-    intrinsics: Sequence[Optional[Sequence[float]]],
+    intrinsics: Sequence[Optional[Union[Sequence[float], dict[str, object]]]],
     image_paths: Sequence[Path],
     world_from_ego: Sequence[Matrix4],
     camera_to_ego: Sequence[Sequence[Matrix4]],
@@ -171,7 +172,7 @@ def write_dynamic_masks(
         scene_dir: Thư mục cảnh (hoặc thư mục tạm đang ghi).
         info: ``instances_info`` đã chuẩn hoá lớp.
         models: Mô hình camera theo chỉ số camera.
-        intrinsics: Danh sách số ``intrinsics/<chỉ số>.txt`` (``None`` với F-theta).
+        intrinsics: Danh sách số ``intrinsics/<chỉ số>.txt`` hoặc dict JSON với F-theta.
         image_paths: Một ảnh của mỗi camera, để lấy kích thước.
         world_from_ego: Pose xe → world của từng khung.
         camera_to_ego: ``camera_to_ego[khung][camera]``: camera → xe ở từng khung.
@@ -199,13 +200,17 @@ def write_dynamic_masks(
     for t, ego in enumerate(world_from_ego):
         for index, model in enumerate(models):
             width, height = sizes[index]
+            cam_intr = intrinsics[index]
+            passed_intr: Union[Sequence[float], dict[str, object]] = (
+                cam_intr if isinstance(cam_intr, dict) else list(cam_intr or ())
+            )
             rects = kitti360_boxes.dynamic_mask_rects(
                 info,
                 t,
                 [list(row) for row in ego],
                 [list(row) for row in camera_to_ego[t][index]],
                 PROJECTION_MODELS[model],
-                list(intrinsics[index] or ()),
+                passed_intr,
                 width,
                 height,
             )

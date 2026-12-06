@@ -31,12 +31,26 @@ def _png(width: int = 64, height: int = 48) -> bytes:
 
 
 def _wait_job(client: TestClient, job_id: str) -> dict:
-    for _ in range(80):
+    """Chờ ingest kết thúc, kể cả lần đầu nạp thư viện trong môi trường GPU.
+
+    Args:
+        client: Client của API đang kiểm tra.
+        job_id: Định danh job ingest đã được API nhận.
+
+    Returns:
+        Trạng thái cuối của job, gồm cả lỗi để nơi gọi kiểm tra.
+
+    Raises:
+        AssertionError: Nếu job chưa kết thúc trong 30 giây.
+    """
+    deadline = time.monotonic() + 30
+    # Nạp thư viện lần đầu đã đo mất hơn 5 giây; giới hạn cũ 4 giây báo lỗi giả.
+    while time.monotonic() < deadline:
         data = client.get(f"/api/jobs/{job_id}").json()
         if data["status"] in ("succeeded", "failed", "cancelled"):
             return data
         time.sleep(0.05)
-    raise AssertionError(f"job {job_id} did not finish in time")
+    raise AssertionError(f"job {job_id} did not finish in time: {data}")
 
 
 def test_studio_auto_intake_inspect_ingest_and_scene_readiness(tmp_path: Path) -> None:

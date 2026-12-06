@@ -1,0 +1,144 @@
+"""Kiểm tra nhánh Hybrid "Instant NuRec + NuRec": lệnh NuRec, đọc metrics, gom clip, tìm run."""
+
+import os
+from pathlib import Path
+
+import pytest
+
+from drive2sim.external.nurec import full
+from drive2sim.stages.eval.nurec_full import make_summary, read_metrics
+from drive2sim.stages.train.nurec_full import find_run_dir, link_clip
+
+
+def _after(command: list[str], marker: str) -> list[str]:
+    return command[command.index(marker) + 1 :]
+
+
+def test_train_command_seeds_background_from_instant_nurec(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(full.NUREC_FULL_DIR_ENV, str(tmp_path / "nurec"))
+    manifest, ply = tmp_path / "data" / "clip.json", tmp_path / "init" / "scene_nurec.ply"
+    command = full.train_command(
+        manifest, tmp_path / "out", ["cam_a", "cam_b"], ["lidar_velodyne"], ply, 2, ["cam_a"]
+    )
+    assert command[:2] == ["env", f"NUREC_SRC={tmp_path / 'nurec'}"]
+    mounts = command[2].removeprefix("NUREC_MOUNTS=").split(":")
+    assert {str(manifest.parent), str(tmp_path / "out"), str(ply.parent)} <= set(mounts)
+    args = _after(command, "--")
+    assert f"--config-name={full.TRAIN_CONFIG}" in args
+    assert "dataset.camera_ids=[cam_a,cam_b]" in args  # không dấu cách, như tài liệu NVIDIA
+    assert f"+model.layers.background.initialization.path={ply}" in args
+    assert "trainer.max_epochs=2" in args and "dataset.val_camera_ids=[cam_a]" in args
+
+
+def test_render_and_aux_commands_use_documented_flags(tmp_path: Path) -> None:
+    render = full.render_command(tmp_path / "a" / "last.usdz", tmp_path / "r", ["c1"], 2, 0.5)
+    assert _after(render, "--")[0] == "render"
+    assert "--replicate-training-views" in render and "--export-video" in render
+    assert render[render.index("--camera-id") + 1] == "c1"
+    aux = full.aux_command(tmp_path / "d" / "clip.json", tmp_path / "d", ["c1", "c2"])
+    assert "ncore-aux-data" in aux and "--camera-id=c2" in aux
+
+
+def test_read_metrics_flattens_nested_yaml() -> None:
+    text = "test:\n  psnr: 24.5\n  ssim: 0.8\nrender_time_ms: 12\nname: run\n"
+    assert read_metrics(text) == {"test/psnr": 24.5, "test/ssim": 0.8, "render_time_ms": 12.0}
+    assert read_metrics("test/psnr: 21.0\n") == {"test/psnr": 21.0}
+
+
+def test_summary_only_when_all_three_metrics_exist() -> None:
+    assert make_summary({"test/psnr": 24.0}, "every8", {}) is None  # không bịa SSIM, LPIPS
+    summary = make_summary(
+        {"test/psnr": 24.0, "test/ssim": 0.8, "test/lpips": 0.3}, "every8", {"train_time_s": 9.0}
+    )
+    assert summary is not None and summary.protocol.version == "nurec-val"
+    assert summary.overall.psnr == 24.0 and summary.train_time_s == 9.0
+
+
+def test_link_clip_and_find_run_dir(tmp_path: Path) -> None:
+    clip = tmp_path / "clip"
+    clip.mkdir()
+    for name in ("seq.json", "seq.zarr.itar", "other.txt"):
+        (clip / name).write_text("x")
+    manifest = link_clip(clip, tmp_path / "data", "seq.json")
+    assert manifest.is_symlink() and (tmp_path / "data" / "seq.zarr.itar").is_symlink()
+    assert not (tmp_path / "data" / "other.txt").exists()
+    outputs = tmp_path / "outputs"
+    assert find_run_dir(outputs) is None
+    for name, mtime in (("old", 1), ("new", 2)):
+        usdz = outputs / name / "artifacts" / "last.usdz"
+        usdz.parent.mkdir(parents=True)
+        usdz.write_text("x")
+        os.utime(outputs / name, (mtime, mtime))
+    assert find_run_dir(outputs) == outputs / "new"
+
+
+def test_holdout_matches_every_nth_split() -> None:
+    # Clip 100 khung, split every_nth_frame:8 lấy khung 3, 11, 19, ...
+    assert full.holdout(range(3, 100, 8), 100) == (3, 8)
+    with pytest.raises(full.HoldoutError, match="cách đều"):
+        full.holdout([3, 11, 20], 100)
+    with pytest.raises(full.HoldoutError, match="cách đều"):
+        full.holdout(range(3, 60, 8), 100)  # thiếu khung test ở cuối clip
+    with pytest.raises(full.HoldoutError, match="ít nhất 2"):
+        full.holdout([5], 100)
+
+
+def test_train_command_keeps_test_frames_out_of_training(tmp_path: Path) -> None:
+    extra = [*full.holdout_overrides(3, 8), *full.metric_overrides()]
+    command = full.train_command(
+        tmp_path / "c.json", tmp_path / "o", ["c1"], [], tmp_path / "p.ply", 1, extra=extra
+    )
+    sampler = "++dataset.samplers.batch_sampler"
+    for key in (
+        f"{sampler}.camera_frame_sampler.name=holdout",
+        f"{sampler}.camera_sensor_sampler.name=uniform",  # coverage đòi cả hai nửa là coverage
+        f"{sampler}.camera_frame_sampler.exclude_frames_start=3",
+        f"{sampler}.camera_frame_sampler.exclude_every_n_frames=8",
+        "++dataset.val_camera_frame_start=3",
+        "++dataset.val_camera_frame_step=8",
+        "++system.test.metrics.lpips.enabled=true",
+    ):
+        assert key in command, key
+    assert "++system.test.metrics.ssim.enabled=true" in full.val_command(tmp_path, tmp_path / "v")
+
+
+def test_export_stage_for_nurec_full_runs() -> None:
+    from drive2sim.engine.run import export_stage_for
+
+    full_run = ["prep.ncore", "train.nurec", "train.nurec_full", "eval.nurec_full"]
+    assert export_stage_for("render.nurec_video", full_run) == "render.nurec_full_video"
+    for stage_id in ("export.ply_world", "export.preview", "render.carla"):
+        with pytest.raises(ValueError, match="USDZ"):
+            export_stage_for(stage_id, full_run)
+    instant = ["prep.ncore", "train.nurec", "train.nurec_refine", "export.nurec_ply"]
+    assert export_stage_for("export.ply_world", instant) == "export.nurec_ply"
+    assert export_stage_for("render.nurec_video", instant) == "render.nurec_video"
+    assert export_stage_for("export.ply_world", ["train.drivestudio"]) == "export.ply_world"
+
+
+def test_refine_carries_sky_file_forward(tmp_path: Path) -> None:
+    from drive2sim.stages.train.nurec_refine import copy_sky
+
+    raw = tmp_path / "train.nurec" / "nurec" / "run1"
+    raw.mkdir(parents=True)
+    (raw / "seq.part00.sky.npz").write_bytes(b"sky")
+    out = tmp_path / "train.nurec_refine"
+    out.mkdir()
+    assert copy_sky(tmp_path / "train.nurec", out) == [out / "seq.part00.sky.npz"]
+    assert (out / "seq.part00.sky.npz").read_bytes() == b"sky"
+
+
+@pytest.mark.parametrize(
+    "stages",
+    [["train.nurec", "train.nurec_refine"], ["train.nurec", "train.nurec_full"]],
+)
+def test_nurec_runs_have_no_gpu_frame_server(tmp_path: Path, stages: list[str]) -> None:
+    from drive2sim.engine.render_check import gpu_render_supported
+
+    for stage in stages:
+        (tmp_path / "d2s" / "stages" / stage).mkdir(parents=True)
+    assert not gpu_render_supported(tmp_path)
+    (tmp_path / "d2s" / "stages" / "train.drivestudio").mkdir()
+    assert gpu_render_supported(tmp_path)

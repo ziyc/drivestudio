@@ -94,6 +94,13 @@ def _check_declaration(stage_id: str, cls: type) -> None:
         raise ValueError(
             f"stage {stage_id}: optional_inputs {sorted(unknown_optional)} are not in inputs"
         )
+    substitute = cls.lidar_substitute
+    if substitute is not None and substitute not in {
+        cls.inputs[name] for name in cls.optional_inputs
+    }:
+        raise ValueError(
+            f"stage {stage_id}: lidar_substitute {substitute!r} must be an optional input type"
+        )
     # Mỗi stage đúng một đầu ra: thư mục kết quả của stage là một artifact, ``artifact.json``
     # có một ``artifact_type`` (CONTRACTS mục 5.1, 5.3).
     if len(cls.outputs) != 1:

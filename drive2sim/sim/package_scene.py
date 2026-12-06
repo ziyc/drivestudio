@@ -15,6 +15,11 @@ của ``PeriodicVibrationGaussians`` (``pvg_background``). Chưa làm: vật bi�
 (``box_only_actors``), nền DeformableGS, chuyển động không cứng của BezierGS (đã bị gói bỏ),
 camera F-theta.
 
+``PackageScene(..., edit=...)`` áp một phiên bản chỉnh actor (L3, ``edit.json``,
+``sim/actors.py``): bỏ xe, người ``hidden``/``deleted`` và đặt xe, người theo pose mới
+``D(f) · R_f``. Vật động của BezierGS trong gói là xe cứng (``actors/bezier_<k>``) nên nhận chỉnh
+sửa như xe.
+
 Chạy trong Python của CARLA (``~/venvs/carla``: torch, gsplat của môi trường chính). Các hàm toán
 (đặt xe, uốn người, tra cubemap, tia camera) chỉ cần torch, test được trên CPU.
 """
@@ -30,7 +35,9 @@ from typing import Optional
 
 import numpy as np
 
+from drive2sim.core.schema import ActorEdit, Preview
 from drive2sim.recon.tools.spz import read_spz
+from drive2sim.sim import actors as actor_edits
 from drive2sim.sim import carla_scene
 from drive2sim.sim.package_validation import validate_package
 
@@ -177,7 +184,9 @@ def place_skinned(
         splats: Gaussian của người ở dáng gốc (hệ của người).
         skin: uint16 ``[N, 4]``, mỗi số ``trọng số 8 bit | (xương << 8)`` (CONTRACTS mục 7).
         bones: float32 ``[24, 12]`` của khung: 3 cột phần xoay rồi phần dời.
-        offset: Ma trận dời 4x4 (``human_poses.json``), cộng sau khi uốn như ``instances_trans``.
+        offset: Ma trận 4x4 của khung (``human_poses.json``: chỉ dời, cộng sau khi uốn như
+            ``instances_trans``). Phiên bản chỉnh actor (``edit``) có thể thêm phần xoay: khi đó
+            người được xoay quanh gốc của người rồi dời.
     """
     import torch
 
@@ -189,8 +198,14 @@ def place_skinned(
     mats = torch.cat([b[:, :3].transpose(1, 2), b[:, 3:].transpose(1, 2)], dim=2)  # [24, 3, 4]
     blended = (weights[..., None, None] * mats[index]).sum(1)  # [N, 3, 4] như einsum W·A
     means = (blended[:, :, :3] @ splats.means[..., None])[..., 0] + blended[:, :, 3]
+    quats = quat_multiply(matrix_to_quat(blended[:, :, :3]), splats.quats)
+    offset = np.asarray(offset, dtype=np.float64).reshape(4, 4)
+    if not np.array_equal(offset[:3, :3], np.eye(3)):
+        rotation = torch.as_tensor(offset[:3, :3], dtype=torch.float32, device=device)
+        means = means @ rotation.T
+        quats = quat_multiply(matrix_to_quat(rotation)[None], quats)
     means = means + torch.as_tensor(offset, dtype=torch.float32, device=device)[:3, 3]
-    return means, quat_multiply(matrix_to_quat(blended[:, :, :3]), splats.quats)
+    return means, quats
 
 
 def cube_lookup(atlas: "object", dirs: "object") -> "object":
@@ -342,20 +357,39 @@ class PackageScene:
     Cùng giao diện với ``sensorsim.Scene`` và ``carla_drivestudio.RendererScene``.
     """
 
-    def __init__(self, usdz: Path, package: Path, device: str = "cuda") -> None:
+    def __init__(
+        self,
+        usdz: Path,
+        package: Path,
+        device: str = "cuda",
+        edit: Optional[ActorEdit] = None,
+        *,
+        preview_only: bool = False,
+        render_settings: Optional[dict[str, object]] = None,
+    ) -> None:
         """Kiểm hợp đồng gói rồi nạp dữ liệu cảnh trên thiết bị render.
 
         Args:
             usdz: File cảnh có camera và quỹ đạo rig của cùng run.
             package: Gói đã xuất; metadata phải hợp lệ trước khi nạp Gaussian.
             device: Thiết bị Torch, mặc định CUDA; test toán dùng CPU.
+            edit: Phiên bản chỉnh actor (``edit.json``) áp lên xe và người; ``None`` là đúng
+                bản ghi của gói.
+            preview_only: Chỉ vẽ phần đã xuất cho video L3, không chứng nhận gói mô phỏng.
+            render_settings: Thông số render gốc đã đọc từ config của run cho gói cũ; chỉ dùng
+                khi ``preview_only`` là True, không đoán renderer hoặc mặt cắt.
 
         Raises:
-            ValueError: Nếu gói thiếu năng lực, sai cấu trúc hoặc timeline khác USDZ.
+            ValueError: Nếu gói thiếu năng lực, sai cấu trúc, timeline khác USDZ, hoặc phiên
+                bản có mốc ở khung actor vắng mặt.
         """
         import torch
 
-        validated = validate_package(package)
+        validated = validate_package(package, preview_only=preview_only)
+        if render_settings:
+            if not preview_only:
+                raise ValueError("chỉ video xem trước được bổ sung thông số render của run")
+            validated = Preview.model_validate({**validated.model_dump(), **render_settings})
         began = time.monotonic()
         with zipfile.ZipFile(usdz) as z:
             cameras = json.loads(z.read(carla_scene.CAMERAS_FILE))
@@ -417,6 +451,8 @@ class PackageScene:
                 splats = load_splats(package / "humans" / f"{name}.spz", device)
                 self.humans[name] = (splats, skin.reshape(-1, SKIN_BONES))
             self.human_index = {name: k for k, name in enumerate(hp["track_ids"])}
+        if edit is not None:
+            self._apply_edit(edit, package)
 
         self.sky = None
         if self.preview.get("sky_raw"):
@@ -479,6 +515,37 @@ class PackageScene:
         self._rays: dict[tuple, object] = {}
         # số lần, tổng, lớn nhất (m), tổng vector lệch trong hệ xe
         self._object_offsets = [0, 0.0, 0.0, np.zeros(3)]
+
+    def _apply_edit(self, edit: ActorEdit, package: Path) -> None:
+        """Áp phiên bản chỉnh actor lên pose xe, người đã nạp; bỏ actor ``hidden``/``deleted``.
+
+        Gói đã xuất lại (vân tay khác) thì chỉ áp cho track còn trong gói và log rõ track mất,
+        không âm thầm bỏ qua.
+        """
+        current = actor_edits.package_fingerprint(package)
+        if edit.package.fingerprint != current:
+            missing = sorted(
+                t for t in edit.actors if t not in self.actors and t not in self.humans
+            )
+            log.warning(
+                "phiên bản chỉnh actor dựa vào gói khác (%s, gói hiện tại %s); "
+                "track không còn: %s",
+                edit.package.fingerprint,
+                current,
+                ", ".join(missing) or "không có",
+            )
+        groups = ((self.actors, self.actor_poses), (self.humans, self.human_poses))
+        for parts, table in groups:
+            for name, entry in edit.actors.items():
+                if name not in parts:
+                    continue
+                if entry.state != "visible":
+                    del parts[name]
+                    table.pop(name, None)
+                    continue
+                recorded = [None if p is None else p.reshape(-1).tolist() for p in table[name]]
+                table[name] = [_pose(p) for p in actor_edits.edit_track(entry, recorded)]
+        log.info("áp phiên bản chỉnh actor: %d actor", len(edit.actors))
 
     def intrinsics(
         self, camera: dict, width: int, height: int

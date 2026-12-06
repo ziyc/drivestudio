@@ -584,6 +584,23 @@ pre.log {
 .vpanel header { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 14px; border-bottom: 1px solid var(--line); }
 .vpanel header b { flex: 1; }
 .vpanel-body { padding: 14px; display: flex; flex-direction: column; gap: 16px; overflow-y: auto; }
+/* Tab Actor của Xem 3D (L3): danh sách actor, actor đang chọn, điểm mốc. */
+.actor-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; max-height: 320px; overflow-y: auto; }
+.actor-row { display: flex; align-items: center; gap: 2px; border-radius: 8px; }
+.actor-row.active { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
+.actor-row.hidden .actor-pick, .actor-row.deleted .actor-pick { opacity: 0.55; }
+.actor-row.deleted .actor-pick b { text-decoration: line-through; }
+.actor-pick { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 5px 8px; background: none; border: 0; color: inherit; text-align: left; cursor: pointer; border-radius: 8px; }
+.actor-pick:hover { background: var(--hover, rgba(127, 127, 127, 0.12)); }
+.actor-pick .ellipsis { max-width: 100%; }
+.actor-detail { border-top: 1px solid var(--line); padding-top: 10px; }
+.actor-keys { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.actor-keys li { display: flex; align-items: center; gap: 6px; }
+.actor-keys li.current { font-weight: 600; }
+.vpanel[hidden], .vpanel-body[hidden] { display: none; }
+.edit-bar { padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.unsaved-dot { display: inline-block; width: 8px; height: 8px; margin-left: 6px; border-radius: 50%; background: var(--warn, #f59e0b); vertical-align: middle; }
+.edit-diff { margin: 4px 0 0; padding-left: 18px; }
 .run-info { display: flex; flex-direction: column; gap: 18px; }
 .run-info section { display: flex; flex-direction: column; gap: 10px; }
 .run-info h4 { margin: 0; font-size: 13px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--faint); }
@@ -935,3 +952,11 @@ pre.log.live-log { max-height: 330px; min-height: 120px; overflow: auto; margin:
 .folder-browser-item { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border: 0; border-bottom: 1px solid var(--line); background: transparent; color: inherit; text-align: left; cursor: pointer; font: inherit; font-size: 13px; }
 .folder-browser-item:last-child { border-bottom: 0; }
 .folder-browser-item:hover { background: var(--hover); }
+
+/* Chia chunk ở Chạy mới: mỗi chunk một hàng; vạch nhạt là cả đoạn, vạch đậm là đoạn giữ lại khi nối. */
+.chunk-planner { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.chunk-bars { display: grid; gap: 6px; margin-top: 8px; }
+.chunk-bar-row { display: grid; grid-template-columns: 28px minmax(120px, 1fr) auto auto; gap: 10px; align-items: center; }
+.chunk-bar-track { position: relative; height: 12px; border-radius: 6px; background: var(--sunken); }
+.chunk-bar { position: absolute; top: 0; bottom: 0; border-radius: 6px; background: var(--accent-soft); }
+.chunk-bar.owned { top: 3px; bottom: 3px; background: var(--accent); }

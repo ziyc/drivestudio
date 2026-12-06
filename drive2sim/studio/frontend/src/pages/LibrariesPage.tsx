@@ -2,7 +2,7 @@
 // dataset, công cụ), trạng thái từng mục và nút cài (GET /api/libraries, CONTRACTS mục 11.1), như
 // bảng thư viện của Fisheye Fusion Lab. Mỗi lúc một việc cài; tiến độ, log, nút dừng ở đầu trang.
 // "Cài tất cả" (POST /api/libraries/install-all) cài lần lượt mọi mục còn thiếu, trừ mục bulk=false.
-import { CheckCircle2, CircleDashed, Download, ExternalLink, PackageCheck, RefreshCw, Square, XCircle } from "lucide-react";
+import { CheckCircle2, CircleDashed, Clock3, Download, ExternalLink, HardDrive, PackageCheck, RefreshCw, Square, XCircle } from "lucide-react";
 import { useEffect, useState } from "react";
 import { ApiError, api, asApiError, post, seg } from "../api/client";
 import { clock } from "../components/JobProgress";
@@ -66,13 +66,17 @@ export function LibrariesPage() {
   const [install, setInstall] = useState<Install | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
   const [now, setNow] = useState(() => Date.now() / 1000);
-  const running = install?.state === "running" || install?.all?.state === "running";
+  const installState = install?.all?.state ?? install?.state;
+  const running = installState === "running";
+  const installName = install?.all
+    ? install.all.items.length === 1 ? install.all.items[0].name : t("libraries.all.name")
+    : install?.env ?? "";
 
   const [refreshing, setRefreshing] = useState(false);
 
-  const load = () => {
+  const load = (refresh = false) => {
     setRefreshing(true);
-    return api<Catalog>("/api/libraries")
+    return api<Catalog>(`/api/libraries${refresh ? "?refresh=true" : ""}`)
       .then((result) => {
         setError(null);
         setCatalog(result);
@@ -83,7 +87,7 @@ export function LibrariesPage() {
   };
 
   useEffect(() => {
-    void load();
+    void load(true);
   }, [live.manualRefresh]);
   useEffect(() => {
     if (!running) return;
@@ -92,7 +96,7 @@ export function LibrariesPage() {
       api<Install>("/api/environment/install")
         .then((result) => {
           setInstall(result);
-          if (result.state !== "running") void load();
+          if (result.state !== "running" && result.all?.state !== "running") void load(true);
         })
         .catch((err) => setError(asApiError(err)));
     }, 3000);
@@ -125,36 +129,38 @@ export function LibrariesPage() {
 
   if (!catalog) {
     return (
-      <div className="page">
+      <div className="page page-libraries">
         <PageHead title={t("libraries.page.title")} info={t("libraries.page.lede")} />
-        {error ? <ErrorBox error={error} onRetry={load} /> : <Loading />}
+        {error ? <ErrorBox error={error} onRetry={() => void load(true)} /> : <Loading />}
       </div>
     );
   }
   const names = Object.fromEntries(catalog.items.map((item) => [item.id, item]));
+  const ready = catalog.items.filter((item) => item.status === "ok").length;
+  const needsAttention = catalog.items.length - ready;
   return (
-    <div className="page">
+    <div className="page page-libraries">
       <PageHead
         title={t("libraries.page.title")}
         info={t("libraries.page.lede")}
         actions={
           <>
-            <button className="btn ghost" type="button" onClick={() => void load()} disabled={refreshing} title={t("libraries.action.rescan")}>
+            <button className="btn ghost" type="button" onClick={() => void load(true)} disabled={refreshing || running} title={t("libraries.action.rescan")}>
               <RefreshCw size={17} className={refreshing ? "spin" : undefined} />
-              {t("libraries.action.rescan")}
+              {t(refreshing ? "libraries.action.scanning" : "libraries.action.rescan")}
             </button>
-            <button className="btn primary" type="button" onClick={() => setPendingInstall("all")} disabled={running || !catalog.items.some((item) => item.bulk && item.status !== "ok")} title={t("libraries.all.help")}>
+            <button className="btn primary" type="button" onClick={() => setPendingInstall("all")} disabled={running || refreshing || !catalog.items.some((item) => item.bulk && item.status !== "ok")} title={t("libraries.all.help")}>
               <PackageCheck size={17} />
               {t("libraries.all.button")}
             </button>
           </>
         }
       />
-      {install && install.state !== "idle" && (
-        <div className="library-item stack" style={{ gap: 6, padding: "16px 0" }}>
+      {install && installState !== "idle" && (
+        <section className="library-install-status" aria-live="polite">
           <div className="row" style={{ gap: 8, alignItems: "center" }}>
             <b className="grow">
-              {t(`libraries.install.${install.state}`, { name: names[install.env ?? ""]?.name ?? install.env ?? "" })}
+              {t(`libraries.install.${installState}`, { name: names[installName]?.name ?? installName })}
               {install.step ? ` · ${t("env.install.step", { step: install.step, steps: install.steps ?? "?", label: install.label ?? "" })}` : ""}
             </b>
             {running && install.started_at && <span className="small muted">{clock(now - install.started_at)}</span>}
@@ -181,7 +187,7 @@ export function LibrariesPage() {
             </ul>
           )}
           {install.log && (
-            <details open={install.state === "failed"}>
+            <details open={installState === "failed"}>
               <summary className="small" style={{ cursor: "pointer" }}>
                 {t("env.install.log", { path: install.log_path ?? "" })}
               </summary>
@@ -190,62 +196,87 @@ export function LibrariesPage() {
               </pre>
             </details>
           )}
-        </div>
+        </section>
       )}
       <ErrorBox error={error} />
+      <div className="library-overview">
+        <p>{t("libraries.overview", { ready, total: catalog.items.length })}</p>
+        {needsAttention > 0 && <span>{t("libraries.attention", { count: needsAttention })}</span>}
+      </div>
       <div className="settings-layout">
-      <nav className="settings-nav" aria-label={t("libraries.page.title")}>
-        <button aria-pressed={groupFilter === null} onClick={() => setGroupFilter(null)}>{t("workspace.settings.all")}</button>
-        {catalog.groups.map((group) => <button key={group} aria-pressed={groupFilter === group} onClick={() => setGroupFilter(group)}>{group}</button>)}
-      </nav>
-      <div className="settings-content stack">
-      {catalog.groups.filter((group) => groupFilter === null || group === groupFilter).map((group) => (
-        <Panel key={group} title={group} flush>
-          <div className="library-list">
-            {catalog.items
-              .filter((item) => item.group === group)
-              .map((item) => {
-                const blocked = item.requires.filter((id) => names[id]?.status !== "ok");
-                return (
-                  <div key={item.id} className="library-item stack" style={{ gap: 6, padding: "16px 0" }}>
-                    <div className="row" style={{ gap: 8, alignItems: "center" }}>
-                      <StatusIcon status={item.status} />
-                      <b className="grow">{item.name}</b>
-                      <span className="small faint">
-                        {item.size} · ~{item.minutes} {t("libraries.minutes")}
-                      </span>
-                    </div>
-                    <span className="small muted">{item.desc}</span>
-                    {item.found && <span className="small faint ellipsis">{item.found}</span>}
-                    <div className="row wrap small" style={{ gap: 10, alignItems: "center" }}>
-                      {item.links.map(([label, url]) => (
-                        <a key={url} href={url} target="_blank" rel="noreferrer">
-                          <ExternalLink size={13} /> {label}
-                        </a>
-                      ))}
-                      <span className="grow" />
-                      {item.status !== "ok" && item.installable && (
-                        <button
-                          className="btn sm primary"
-                          type="button"
-                          onClick={() => setPendingInstall(item)}
-                          disabled={running || blocked.length > 0}
-                          title={blocked.length ? t("libraries.requires", { names: blocked.map((id) => names[id]?.name ?? id).join(", ") }) : undefined}
-                        >
-                          <Download size={14} />
-                          {t("libraries.install")}
-                        </button>
-                      )}
-                      {item.status !== "ok" && !item.installable && <span className="small faint">{t("libraries.manual")}</span>}
-                      {item.installable && !item.bulk && <span className="small faint" title={item.bulk_note}>{t("libraries.all.excluded")}</span>}
-                    </div>
-                  </div>
-                );
-              })}
-          </div>
-        </Panel>
-      ))}
-      </div></div>
+        <nav className="settings-nav" aria-label={t("libraries.page.title")}>
+          <button aria-pressed={groupFilter === null} onClick={() => setGroupFilter(null)}>
+            <span>{t("workspace.settings.all")}</span>
+            <span className="library-nav-count">{catalog.items.length}</span>
+          </button>
+          {catalog.groups.map((group) => (
+            <button key={group} aria-pressed={groupFilter === group} onClick={() => setGroupFilter(group)}>
+              <span>{group}</span>
+              <span className="library-nav-count">{catalog.items.filter((item) => item.group === group).length}</span>
+            </button>
+          ))}
+        </nav>
+        <div className="settings-content stack">
+          <p className="library-scope-note">{t("libraries.verification.hint")}</p>
+          {catalog.groups.filter((group) => groupFilter === null || group === groupFilter).map((group) => (
+            <Panel key={group} title={group} flush>
+              <div className="library-list">
+                {catalog.items.filter((item) => item.group === group).map((item) => {
+                  const blocked = item.requires.filter((id) => names[id]?.status !== "ok");
+                  const blockedMessage = t("libraries.requires", { names: blocked.map((id) => names[id]?.name ?? id).join(", ") });
+                  return (
+                    <article key={item.id} className="library-item" aria-labelledby={`library-${item.id}`}>
+                      <div className="library-item-content">
+                        <div className="library-item-heading">
+                          <h3 id={`library-${item.id}`}>{item.name}</h3>
+                          <span className={`library-status library-status-${item.status}`}>
+                            <StatusIcon status={item.status} />
+                            {t(`libraries.status.${item.status}`)}
+                          </span>
+                        </div>
+                        <p className="library-description">{item.desc}</p>
+                        {blocked.length > 0 && item.status !== "ok" && (
+                          <p className="library-dependency">{blockedMessage}</p>
+                        )}
+                        <div className="library-links">
+                          {item.links.map(([label, url]) => (
+                            <a key={url} href={url} target="_blank" rel="noreferrer">
+                              {label}<ExternalLink size={12} aria-hidden="true" />
+                            </a>
+                          ))}
+                        </div>
+                        {item.found && (
+                          <details className="library-check-details">
+                            <summary>{t("libraries.check.details")}</summary>
+                            <p>{item.found}</p>
+                          </details>
+                        )}
+                      </div>
+                      <aside className="library-item-actions" aria-label={t("libraries.item.setup", { name: item.name })}>
+                        <div className="library-estimates">
+                          <span><HardDrive size={14} aria-hidden="true" />{item.size}</span>
+                          {item.minutes > 0 && <span><Clock3 size={14} aria-hidden="true" />~{item.minutes} {t("libraries.minutes")}</span>}
+                        </div>
+                        {item.status !== "ok" && item.installable && (
+                          <button className="btn sm primary" type="button"
+                            onClick={() => setPendingInstall(item)}
+                            disabled={running || refreshing || blocked.length > 0}
+                            aria-label={t("libraries.item.install", { name: item.name })}
+                            title={blocked.length ? blockedMessage : undefined}>
+                            <Download size={14} aria-hidden="true" />{t("libraries.install")}
+                          </button>
+                        )}
+                        {item.status !== "ok" && !item.installable && <span className="library-install-note">{t("libraries.manual")}</span>}
+                        {item.installable && !item.bulk && <span className="library-install-note" title={item.bulk_note}>{item.bulk_note || t("libraries.all.excluded")}</span>}
+                      </aside>
+                    </article>
+                  );
+                })}
+              </div>
+            </Panel>
+          ))}
+        </div>
+      </div>
       {pendingInstall && <Confirm
         title={pendingInstall === "all" ? t("libraries.all.button") : pendingInstall.name}
         body={pendingInstall === "all"

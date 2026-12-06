@@ -92,3 +92,15 @@ def test_reg_loss_is_finite_when_class_has_no_gaussians() -> None:
 
     for name, value in loss_dict.items():
         assert torch.isfinite(value).all(), name
+
+
+def test_k_nearest_sklearn_handles_sparse_points() -> None:
+    """``k_nearest_sklearn`` không lỗi khi đám mây điểm có 0..3 điểm (camera-only depth)."""
+    from drive2sim.recon.models.gaussians.basics import k_nearest_sklearn
+
+    for n_pts in (0, 1, 2, 3, 5):
+        pts = torch.arange(n_pts * 3, dtype=torch.float32).reshape(n_pts, 3)
+        distances, indices = k_nearest_sklearn(pts, 3)
+        assert distances.shape == (n_pts, 3)
+        assert indices.shape == (n_pts, 3)
+        assert (distances >= 0).all()

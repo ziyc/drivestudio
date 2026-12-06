@@ -28,7 +28,7 @@ Trạng thái: bản nháp, ngày 12/11/2026.
 | Dữ liệu chuẩn | Một định dạng dữ liệu duy nhất mà mọi approach đọc. Mọi nguồn dữ liệu đều được chuyển về định dạng này trước (mục 6.2). |
 | Manifest | File đi kèm dữ liệu chuẩn, ghi cảnh có gì và thiếu gì (LiDAR, box, mô hình camera, mask...). |
 | Stage | Một bước xử lý có đầu vào và đầu ra rõ ràng, ví dụ sinh mask, khởi tạo điểm, train, đánh giá, export. |
-| Hướng tiếp cận | Cách giải bài toán dựng cảnh, trường `kind` của file phương pháp: **Per-scene Optimization-based Reconstruction** (`per_scene`), **Feed-forward Reconstruction** (`feed_forward`), **Hybrid: Feed-forward and Optimization** (`hybrid` — khởi tạo Gaussian từ model feed-forward như Instant NuRec rồi tối ưu offline để tinh chỉnh; chưa cài đặt), **Online Incremental Reconstruction (SLAM-based)** (`slam`). Mỗi hướng tiếp cận gồm nhiều phương pháp. |
+| Hướng tiếp cận | Cách giải bài toán dựng cảnh, trường `kind` của file phương pháp: **Per-scene Optimization-based Reconstruction** (`per_scene`), **Feed-forward Reconstruction** (`feed_forward`), **Hybrid: Feed-forward and Optimization** (`hybrid` — khởi tạo Gaussian bằng Instant NuRec rồi tối ưu offline để tinh chỉnh: Instant NuRec + Refinement (gsplat, `nurec_hybrid`) đã có, Instant NuRec + NuRec (tối ưu đầy đủ của NVIDIA, `nurec_hybrid_full`) đã có code, chưa chạy thật), **Online Incremental Reconstruction (SLAM-based)** (`slam`). Mỗi hướng tiếp cận gồm nhiều phương pháp. |
 | Phương pháp | Một thuật toán dựng cảnh cụ thể thuộc một hướng tiếp cận, ví dụ OmniRe, Street Gaussians, BezierGS, PVG, DeformableGS (tối ưu theo từng cảnh), Instant NuRec (feed-forward), MCGS-SLAM (SLAM): danh sách stage chạy lần lượt, kèm mức năng lực và điều kiện về dữ liệu. Renderer (3DGS, 3DGUT, 3DGEER), FastGS, Faster-GS, CamPose là khâu thay được bên trong phương pháp, không phải phương pháp riêng. **Trong code và định dạng file, phương pháp vẫn mang tên `approach`** vì lý do lịch sử (`approaches/<approach_id>.yaml`, `approach_id`, trường `approach` của `run.json`, `/api/approaches`, `d2s approach`); tài liệu này dùng chữ *approach* theo đúng nghĩa đó. Studio và phần chữ của CLI hiển thị "phương pháp" và "hướng tiếp cận". |
 | Cấu hình approach, mục cấu hình | Cấu hình approach gồm các *mục cấu hình*: mỗi mục là một khâu có nhiều lựa chọn thay thế được cho nhau, ví dụ khởi tạo (LiDAR hay depth), renderer (3DGS, 3DGUT, 3DGEER), hay một thuật toán phụ trợ bật/tắt (FastGS). Chọn trước khi chạy. |
 | Cấu hình sẵn (preset) | Bộ giá trị đặt sẵn cho các mục cấu hình, ví dụ `paper`, `no_lidar`. |
@@ -196,7 +196,18 @@ trường của Studio hoặc các dataset khác (ARCHITECTURE mục 4.2, CONTRA
 **E. Tính năng theo mức của approach** (cần GPU CUDA)
 - L2: đặt quỹ đạo camera mới và render video; đổi mô hình camera khi render. Bản đầu (ARCHITECTURE mục 2.20): hộp "Render quỹ đạo mới" trên trang run chọn camera nguồn, dời sang phải hoặc lên (mét), xoay ngang hoặc dọc (độ), mô hình camera, góc nhìn, kích thước ảnh, đoạn khung và FPS; video hiện ở tab Video. Trong Xem 3D (Gói xem trước hoặc Cảnh tĩnh), chọn một quỹ đạo đã render để camera chạy theo các pose đã lưu; xe và người theo chỉ số khung cảnh, phát theo FPS của lần render. Viewer vẫn dùng phép chiếu phối cảnh, nên không bảo đảm ảnh giống video fisheye. Quỹ đạo vẽ tay trên bản đồ là việc sau.
 - L2, chase camera và Fixer (02/12/2026, ARCHITECTURE mục 2.20): hộp render có thêm lựa chọn quỹ đạo "Reality View" (preset `chase`: camera bay sau xe kiểu Tesla Reality View, công thức từ dashsplat, 1024×576) và "Vá bằng Fixer" (cả ảnh hoặc chỉ chỗ trống, chọn kiểu số cho GPU không có bf16); mỗi lần render hiện tỉ lệ mặt đất trống/mỏng, và phát được video gốc hoặc bản Fixer.
-- L3: danh sách actor; ẩn, xoá, thêm actor; sửa quỹ đạo actor trên bản đồ 2D; render lại.
+- Bảng viewer nhóm nguồn, camera/quỹ đạo và hiển thị nâng cao; tìm actor, đưa camera tới actor,
+  bao quát cảnh, bước từng khung. Có thể tắt ảnh GPU; khi đang chỉnh actor hoặc phiên bản có
+  thay đổi actor, chỉ vẽ bản chỉnh trong trình duyệt, không phủ ảnh checkpoint gốc lên.
+- L3, MVP trên gói xem trước (05/12/2026): danh sách và chọn actor bằng click hoặc danh sách;
+  ẩn, xoá; dời/xoay cả quỹ đạo hoặc sửa các điểm mốc bằng gizmo 3D; vẽ quỹ đạo cũ/mới;
+  lưu phiên bản bất biến, rẽ nhánh, so sánh và khôi phục nháp. Quay `.webm` từ canvas kèm nguồn
+  chỉnh sửa; `d2s edit render` render camera ghi sẵn từ gói bằng GPU ra MP4 kèm vân tay phiên bản.
+  Đây là năng lực của gói có actor tách riêng, chưa nâng mức khai báo của approach hoặc
+  `Renderer` checkpoint lên L3. Thêm/nhân bản actor, sửa trên bản đồ 2D, lấp mặt chưa thấy,
+  áp edit vào `render.novel`, frame server Kết hợp và CARLA là phần sau MVP. Actor chỉ có hộp
+  chỉ đổi trạng thái; người SMPL dời/xoay toàn thân, không đổi dáng. Bóng và nền không đi theo
+  actor; chất lượng gói có thể thấp hơn renderer gốc.
 - L4: bật server gRPC; nối CARLA; xem đồng thời camera dựng lại và camera CARLA; chạy AD stack đơn giản theo vòng kín; xem quỹ đạo của agent và điểm số; phát lại một lượt chạy.
 
 Nút của mức mà approach không đạt được ẩn đi, kèm ghi chú.
@@ -310,3 +321,88 @@ Bước đánh giá PLY bổ sung phải giữ khả năng mở báo cáo chính
 - Chuyển camera trong editor rồi quay lại vẫn hiện bản nháp đang có. Bỏ nháp xoá file nháp
   trên server; tẩy dùng đúng overlay đang hiển thị. Nhiều tab sửa cùng camera được phát hiện
   bằng revision và tải lại khi có xung đột.
+
+
+### Tiền đề L3/L4 cho log tự thu: khung universal G0–G4 (05/12/2026; Pha 1 nền tảng & Ingest Checklist đã cài, G4 tối thiểu đã cài; G1–G3 xem trạng thái từng pha)
+
+- Tầng chuẩn bị dữ liệu cho cảnh tự thu (có LiDAR hoặc chỉ camera) được tổ chức thành năm nhóm
+  theo **loại dữ liệu đầu ra**, mỗi nhóm có một định dạng đầu ra duy nhất và nhiều backend theo
+  cảm biến:
+  - **G0 (Mask và người):** `sky_masks/`, `dynamic_masks/`, ego mask, SMPL — đã có.
+  - **G1 (Pose ego):** `ego_pose/` khi log thiếu pose tốt (odometry LiDAR/GNSS hoặc `init.slam`).
+  - **G2 (Hình học khởi tạo):** điểm khởi tạo nền và actor (`init.lidar` hoặc `init.depth`), đồng
+    thời hỗ trợ chạy cảnh thuần camera không bắt buộc có file LiDAR để đo depth lúc đánh giá.
+    Cache `init.depth` phụ thuộc nội dung split: tạo lại cùng tên với tập ảnh train/test khác
+    phải sinh lại hình học, tránh dùng điểm từ ảnh đang dành cho đánh giá.
+    Job Kaggle/Colab có `init.depth` tự cài worker depth riêng trước khi chạy pipeline.
+  - **G3 (Nhãn vật thể):** `instances/` (box 3D, track ID, class) và `dynamic_masks/` từ
+    `prep.autolabel` (backend LiDAR, camera hoặc fusion).
+  - **G4 (Lớp đường):** `road/` từ `prep.road` để sinh `map.xodr` sát hình học đường thật hơn thay
+    cho tuyến 2 làn giả định, và hiển thị BEV trên Studio.
+    Khi dựng `scene.usdz`, HD map gốc của dataset (`map_lanes.json`) được ưu tiên hơn artifact
+    `prep.road`; nếu thiếu cả hai thì dùng đường một làn bám quỹ đạo. Gói ghi nguồn đã chọn
+    trong `data_info.json` (`road_source`).
+- **Yêu cầu tổng quát hoá (universal, không viết cứng theo một dataset hay một kiến trúc cảm biến):**
+  - Mọi stage G1–G4 đọc cảm biến qua một tầng chuẩn hoá chung từ `manifest.yaml`, không rẽ nhánh
+    theo tên dataset (`nuscenes`, `waymo`, `kitti360`, `phenikaa`, `custom`).
+  - Với **LiDAR**, phải hỗ trợ nhiều kiến trúc và định dạng dữ liệu khác nhau: số cột nhị phân khác
+    nhau trong `lidar/` (4 cột `x,y,z,i`, 5–6 cột, 14 cột của Waymo, và các nguồn `.pcd`/`.ply`/
+    `.las`/`.laz` qua ingest), nguồn pose khác nhau (`lidar_pose/` hoặc `ego_pose/`), số tia và mật
+    độ khác nhau (16/32/64/128 tia xoay hoặc solid-state, tự gộp nhiều sweep khi thưa), thang cường
+    độ `intensity` khác nhau (`[0, 1]`, `[0, 255]` hoặc thiếu), và độ cao gắn cảm biến khác nhau
+    (ước lượng mặt đất cục bộ thay vì cố định một chiều cao rig).
+  - Với **camera**, phải hỗ trợ đồng nhất cả bốn mô hình ống kính (`opencv_pinhole`, `ideal_pinhole`,
+    `opencv_fisheye`, `ftheta`) và cả hai kiểu extrinsics (cố định theo camera hoặc theo từng khung).
+- Nhãn tự sinh (G3) và lớp đường tự sinh (G4) là **artifact có cache** trong `cache/`, không ghi đè
+  dữ liệu chuẩn trong `data/<scene_id>/`, để giữ song song và so sánh được với nhãn ground truth.
+  - `prep.autolabel` (G3) chạy ở mức **1 cảnh (`scene`)**, gọi độc lập được ở trang Cảnh/CLI hoặc
+    chạy tự động khi tạo run chọn nguồn nhãn `autolabel`; lựa chọn nguồn nhãn đặt tường minh là
+    `gt` | `autolabel` | `none` (không dùng chữ `auto` gây hiểu nhầm), và chọn backend theo tên cụ
+    thể trong registry.
+  - `prep.road` (G4) chạy ở mức **1 cảnh (`scene`)**, **đứng ngoài pipeline train** (chỉ gọi từ
+    trang Cảnh/CLI và bước dựng `map.xodr` cho CARLA).
+- **Màn hình xem trước & kiểm tra trước khi nạp cảnh (Ingest Checklist trong Studio):**
+  - Hiển thị đầy đủ **cây cấu trúc thư mục** và **bảng checklist toàn bộ các hạng mục dữ liệu mà
+    `drive2sim` hỗ trợ** (`images`, `intrinsics`, `extrinsics`, `ego_pose`, `timestamps`, `lidar`,
+    `ego_masks`, `sky_masks`, `instances`, `dynamic_masks`, `smpl`, `road`), kèm checkbox trạng
+    thái: có & hợp lệ / chưa tìm thấy / không đọc được.
+  - Với mục hệ thống chưa tự nhận ra nhưng người dùng có file (tên lạ, thư mục khác): có nút **chọn
+    file/thư mục** ngay dòng đó để hệ thống đọc lại, kiểm tra tính hợp lệ, nếu dùng được thì tick
+    xanh và nối vào danh sách nguồn nạp. Tick xanh nghĩa là ingest thực sự đưa mục đó vào cảnh:
+    nguồn đã có cấu trúc (bố cục chuẩn, COLMAP, nerfstudio) chỉ cho chọn những mục nạp được và báo
+    rõ lý do ở mục còn lại (chi tiết CONTRACTS mục *Checklist kiểm tra & gắn file thủ công*).
+  - Với mỗi mục còn thiếu: hiện **ghi chú ngay kế bên** cho biết có tạo tự động được về sau không,
+    bằng tính năng tên gì và ở bước nào (ví dụ `sky_masks` → `prep.masks_segformer` lúc chạy run;
+    `ego_masks` → công cụ *Mask thân xe* SAM2.1 ở trang Cảnh; `instances` / `dynamic_masks` →
+    `prep.autolabel` ở trang Cảnh hoặc khi tạo run; `smpl` → `prep.smpl` lúc chạy run; `road` →
+    `prep.road` ở trang Cảnh hoặc trước khi chạy CARLA). Tính năng chưa cài ghi "sắp có".
+  - Hiển thị bảng **các method/approach hỗ trợ** cập nhật theo đúng danh sách file đã hợp lệ (kể cả
+    file người dùng vừa gắn thêm), và ở cuối có nút **Xác nhận nạp cảnh** hoặc **Từ chối (Huỷ)**.
+- Khi cảnh có ground truth (như nuScenes `scene-0061`, KITTI-360 `0003`, PHENIKAA), stage phải
+  ghi báo cáo đo chất lượng kèm theo kết quả; nghiệm thu G3 bắt buộc chạy kiểm chứng trên ít nhất
+  hai kiến trúc LiDAR khác nhau (ví dụ 32 tia `lidar_pose` và 64 tia `ego_pose`).
+
+
+### G4 tối thiểu (05/12/2026)
+
+`prep.road` đã có backend `lidar_traj`, artifact có cache và sơ đồ BEV ở trang Cảnh. Làn suy từ
+quỹ đạo ego/xe khác, đất từ LiDAR; bề rộng mặc định và làn giả định ghi nguồn rõ ràng. Không
+nhận dạng vạch, ngã tư hay topology đầy đủ. API CARLA nhận RoadFile đã căn hệ world; tự căn
+sang world của run và kiểm nhập CARLA thật còn cần nghiệm thu. Chi tiết và số đo CPU ở ROAD_DATA.md.
+
+### Hoàn thiện điểm nối chuẩn bị cảnh và video L3 (05/12/2026)
+
+- Trang Cảnh cho chọn artifact nhãn và hình học depth khi dựng đường; API/CLI kiểm khoá cùng
+  cảnh và đúng loại, không tự lấy bản cache mới nhất để chạy stage.
+- Khi xuất CARLA với `render.carla.road_cache_key`, bản đồ phải được căn với world của run bằng
+  camera đã ghi; không khớp thì dừng và báo lỗi. Không chọn khoá vẫn giữ tuyến giả định cũ.
+- Video L3 phía server vẽ phần đã có trong gói, theo đúng pose và K từng khung. Gói cũ được
+  khôi phục thông số từ config và calibration gốc, ghi rõ thành phần thiếu và timeline giả.
+  Đây là video xem trước; khả năng dùng gói để mô phỏng vẫn kiểm riêng theo hợp đồng đầy đủ.
+- Backend `fcos3d` nhận ảnh pinhole đã khử méo, không cần LiDAR hoặc box GT. Phụ thuộc worker
+  MMDetection3D 1.4.0 và checkpoint nuScenes do người dùng cài; không tự gửi job hoặc tải weights.
+  Chất lượng camera-only cần đo trên dữ liệu thật trước khi ghi đã nghiệm thu G3.
+
+Trang Môi trường phải bao phủ MCGS, SAM2, SLAM, autolabel và file SMPL ngoài các môi trường
+train. Quét lại bỏ cache checker; cài xong phải kiểm lại trước khi báo thành công. Mục cần
+chuẩn bị riêng ghi hướng dẫn ngay tại trang. Trạng thái thư viện không thay thế nghiệm thu GPU.

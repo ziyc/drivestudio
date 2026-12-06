@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from drive2sim.core import files
-from drive2sim.core.schema import Trajectory
+from drive2sim.core.schema import BenchmarkFile, Trajectory
 from drive2sim.engine.housekeeping import cache_entries
 from drive2sim.engine.report import report_rows
 from drive2sim.engine.workdir import Workdir
@@ -24,7 +24,15 @@ def test_make_demo_builds_a_readable_workdir(
     work = Workdir(tmp_path / "demo")
     assert work.is_demo
     rows = {row.run_id: row for row in report_rows(work)}
-    assert len(rows) == len(make_demo.RUNS)
+    benchmark = files.load(work.benchmarks_dir / "demo.yaml", BenchmarkFile)
+    chunk_runs = {chunk.run_id for entry in benchmark.chunked for chunk in entry.chunks}
+    assert chunk_runs == {
+        "20261114-010000-omnire-c0c1",
+        "20261114-020000-omnire-c0c2",
+    }
+    assert set(rows) == {spec["run_id"] for spec in make_demo.RUNS} | chunk_runs
+    for run_id in chunk_runs:
+        assert rows[run_id].psnr is not None
     first = rows["20261112-081000-omnire-a1b2"]
     assert first.psnr == 27.64 and first.recon_time_s and first.ply_gaussians
     assert rows["20261112-093000-omnire-b7c1"].gpu == "Tesla T4 + Tesla P100-PCIE-16GB"

@@ -12,8 +12,11 @@ File này chứa, theo thứ tự:
   ``Transform``, ``ErrorInfo``.
 - Schema theo loại file: ``Manifest`` (CONTRACTS 2.2), ``Split`` (3.1), ``ValidationReport``
   (3.2), ``Approach`` (4.1), ``ArtifactRecord`` (5.3), ``RunRecord`` (6.2), ``Summary`` (6.3),
-  ``EnvRecord`` (6.4), ``RoadMap`` (2.3, bản đồ làn), ``Preview`` (7), ``JobSpec`` và
-  ``JobResult`` (9.1).
+  ``EnvRecord`` (6.4), ``RoadMap`` (2.3, bản đồ làn HD map), ``Preview`` (7), ``JobSpec`` và
+  ``JobResult`` (9.1), phiên bản chỉnh actor trên gói xem trước (L3): ``ActorKey``,
+  ``ActorEditEntry``, ``ActorEditPackage``, ``ActorEdit``, ``ActorEditSummary``,
+  ``ActorEditMeta``, ``ActorEditDraft``; lớp đường tự dựng (G4): ``RoadFile`` cùng ``RoadLane``,
+  ``RoadStation``, ``RoadProvenance``, ``RoadQuality``, ``RoadValidation``.
 - Hàm hỗ trợ: ``parse_strategy``, ``contains_value``, ``option_reference``.
 - ``MODELS_BY_KIND``: tra lớp schema theo loại file, dùng bởi ``files.load_any``.
 
@@ -80,6 +83,8 @@ SplitStrategyName = Literal["every_nth_frame", "custom"]
 OptionValue = Union[bool, int, float, str]
 ArtifactType = Literal[
     "scene_subset",
+    "instances",
+    "road",
     "masks",
     "smpl",
     "ncore_clip",
@@ -93,6 +98,7 @@ ArtifactType = Literal[
     "export_ply",
     "preview",
 ]
+LabelSource = Literal["gt", "autolabel", "none"]
 RunStatus = Literal["pending", "running", "succeeded", "failed", "cancelled"]
 JobKind = Literal["stage", "render"]
 JobStatus = Literal["succeeded", "failed"]
@@ -133,6 +139,8 @@ SCHEMA_VERSIONS: dict[str, str] = {
     "result": "d2s-result/0.1",
     "benchmark": "d2s-benchmark/0.3",
     "benchresult": "d2s-benchresult/0.5",
+    "actoredit": "d2s-actoredit/0.1",
+    "road": "d2s-road/0.1",
 }
 
 OPTION_REFERENCE_RE = re.compile(r"^\$\{options\.([a-z][a-z0-9_]*)\}$")
@@ -2314,6 +2322,364 @@ class NovelRender(StrictModel):
         return identifiers.check_render_id(value)
 
 
+# ---------------------------------------------------------------- chỉnh actor trên gói (L3)
+
+ActorState = Literal["visible", "hidden", "deleted"]
+# Vân tay của gói (``sim/actors.package_fingerprint``) và của ``edit.json``: SHA-256 dạng hex.
+FINGERPRINT_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
+
+
+def _check_fingerprint(value: str) -> str:
+    """Kiểm tra vân tay dạng ``sha256:<64 hex>``."""
+    if not FINGERPRINT_RE.match(value):
+        raise ValueError(f"expected sha256:<64 hex>, got {value!r}")
+    return value
+
+
+class ActorKey(StrictModel):
+    """Một điểm mốc quỹ đạo của actor: pose vật → world mới ở một khung.
+
+    Attributes:
+        frame: Chỉ số khung của gói (bắt đầu từ 0); actor phải có mặt ở khung này.
+        T: Ma trận 4×4 vật → world (16 số theo hàng, cùng hệ với ``actor_poses.json``).
+    """
+
+    frame: int = Field(ge=0)
+    T: list[float]
+
+    @field_validator("T")
+    @classmethod
+    def _validate_matrix(cls, value: list[float]) -> list[float]:
+        """Kiểm tra phép biến đổi cứng với 16 số hữu hạn và hàng cuối ``0 0 0 1``.
+
+        Raises:
+            ValueError: Nếu sai số phần tử, có số không hữu hạn hoặc hàng cuối sai.
+        """
+        if len(value) != 16:
+            raise ValueError(f"T needs 16 numbers (row-major 4x4), got {len(value)}")
+        if not all(math.isfinite(v) for v in value):
+            raise ValueError("T has non-finite numbers")
+        if any(abs(a - b) > 1e-6 for a, b in zip(value[12:], (0.0, 0.0, 0.0, 1.0))):
+            raise ValueError("T last row must be 0 0 0 1")
+        # inverse_rigid dùng Rᵀ thay nghịch đảo: scale, shear hoặc phản chiếu sẽ làm sai delta.
+        rotation = [[value[i * 4 + j] for j in range(3)] for i in range(3)]
+        for i in range(3):
+            for j in range(3):
+                dot = sum(rotation[k][i] * rotation[k][j] for k in range(3))
+                if abs(dot - float(i == j)) > 1e-4:
+                    raise ValueError("T rotation must be orthonormal (no scale or shear)")
+        determinant = sum(
+            rotation[0][i]
+            * (
+                rotation[1][(i + 1) % 3] * rotation[2][(i + 2) % 3]
+                - rotation[1][(i + 2) % 3] * rotation[2][(i + 1) % 3]
+            )
+            for i in range(3)
+        )
+        if determinant < 0:
+            raise ValueError("T rotation must preserve orientation (no reflection)")
+        return value
+
+
+class ActorEditEntry(StrictModel):
+    """Chỉnh sửa của một actor trong ``edit.json``.
+
+    Attributes:
+        state: ``visible`` (vẽ), ``hidden`` (không vẽ, vẫn trong danh sách) hoặc ``deleted``
+            (bỏ khỏi kịch bản và mọi đầu ra).
+        keys: Điểm mốc quỹ đạo, khung tăng dần và không trùng; rỗng là giữ quỹ đạo ghi trong gói.
+            Một mốc là dời/xoay cả quỹ đạo, nhiều mốc là sửa quỹ đạo (``sim/actors.py``).
+    """
+
+    state: ActorState = "visible"
+    keys: list[ActorKey] = []
+
+    @field_validator("keys")
+    @classmethod
+    def _validate_keys(cls, value: list[ActorKey]) -> list[ActorKey]:
+        """Kiểm tra khung của các mốc tăng dần, không trùng.
+
+        Raises:
+            ValueError: Nếu hai mốc cùng khung hoặc sai thứ tự.
+        """
+        frames = [key.frame for key in value]
+        if frames != sorted(set(frames)):
+            raise ValueError(f"key frames must be increasing and unique, got {frames}")
+        return value
+
+
+class ActorEditPackage(StrictModel):
+    """Gói mà phiên bản chỉnh sửa dựa vào.
+
+    Attributes:
+        fingerprint: SHA-256 của ``preview.json``, ``actor_poses.json``, ``human_poses.json``,
+            ``boxes.json`` (``sim/actors.package_fingerprint``); gói xuất lại thì khác.
+        track_ids: Mọi ``track_id`` của gói lúc tạo phiên bản (xe, người, actor chỉ có hộp).
+    """
+
+    fingerprint: Annotated[str, AfterValidator(_check_fingerprint)]
+    track_ids: list[str] = []
+
+
+class ActorEdit(VersionedFile):
+    """Schema của ``edit.json``: một phiên bản chỉnh actor trên gói xem trước (L3).
+
+    Ghi ở ``d2s/edits/<edit_id>/edit.json`` và không sửa sau khi lưu. Actor không có trong
+    ``actors`` giữ nguyên bản ghi của gói.
+
+    Attributes:
+        package: Gói mà phiên bản dựa vào.
+        actors: Chỉnh sửa theo ``track_id`` của gói.
+    """
+
+    FILE_KIND: ClassVar[str] = "actoredit"
+    package: ActorEditPackage
+    actors: dict[str, ActorEditEntry] = {}
+
+
+class ActorEditSummary(StrictModel):
+    """Số actor bị chỉnh trong một phiên bản, để danh sách phiên bản hiện nhanh.
+
+    Attributes:
+        hidden: Số actor ``hidden``.
+        deleted: Số actor ``deleted``.
+        moved: Số actor có điểm mốc quỹ đạo.
+    """
+
+    hidden: int = Field(default=0, ge=0)
+    deleted: int = Field(default=0, ge=0)
+    moved: int = Field(default=0, ge=0)
+
+
+class ActorEditMeta(StrictModel):
+    """Schema của ``meta.json`` cạnh ``edit.json`` (``d2s/edits/<edit_id>/meta.json``).
+
+    Attributes:
+        edit_id: Định danh phiên bản, dạng ``YYYYMMDD-HHMMSS-<4 hex>`` như ``render_id``.
+        name: Nhãn người dùng đặt; có thể rỗng.
+        parent: Phiên bản gốc khi "Lưu" tiếp, "Lưu thành bản mới" hay "Nhân bản"; ``None`` nếu
+            tạo từ gói. Phiên bản gốc có thể đã bị xoá.
+        created_utc: Thời điểm lưu theo UTC.
+        fingerprint: Vân tay của gói lúc lưu (``ActorEdit.package.fingerprint``).
+        edit_fingerprint: SHA-256 của chính file ``edit.json``; mọi đầu ra dùng phiên bản ghi
+            kèm số này.
+        summary: Số actor ẩn, xoá, dời.
+    """
+
+    edit_id: str
+    name: str = ""
+    parent: Optional[str] = None
+    created_utc: datetime
+    fingerprint: Annotated[str, AfterValidator(_check_fingerprint)]
+    edit_fingerprint: Annotated[str, AfterValidator(_check_fingerprint)]
+    summary: ActorEditSummary = Field(default_factory=ActorEditSummary)
+
+    @field_validator("edit_id", "parent")
+    @classmethod
+    def _validate_edit_id(cls, value: Optional[str]) -> Optional[str]:
+        """Kiểm tra ``edit_id`` và ``parent`` đúng dạng ``YYYYMMDD-HHMMSS-<4 hex>``.
+
+        Raises:
+            ValueError: Nếu sai định dạng.
+        """
+        return None if value is None else identifiers.check_render_id(value)
+
+
+class ActorEditDraft(StrictModel):
+    """Schema của ``d2s/edits/draft.json``: nháp tự lưu khi đang chỉnh (không phải phiên bản).
+
+    Attributes:
+        base: Phiên bản đang mở khi bắt đầu chỉnh; ``None`` nếu chỉnh từ gói gốc.
+        name: Nhãn định đặt khi lưu nháp thành phiên bản.
+        updated_utc: Lần tự lưu gần nhất theo UTC.
+        edit: Nội dung chỉnh sửa, cùng schema với ``edit.json``.
+    """
+
+    base: Optional[str] = None
+    name: str = ""
+    updated_utc: datetime
+    edit: ActorEdit
+
+    @field_validator("base")
+    @classmethod
+    def _validate_base(cls, value: Optional[str]) -> Optional[str]:
+        """Kiểm tra ``base`` đúng dạng ``edit_id``."""
+        return None if value is None else identifiers.check_render_id(value)
+
+
+# ---------------------------------------------------------------- lớp đường (G4, prep.road)
+
+Point2 = tuple[float, float]
+Point3D = tuple[float, float, float]
+LaneDirection = Literal["forward", "backward"]
+LaneKind = Literal["driving", "shoulder"]
+LaneSource = Literal["observed", "assumed", "surface"]
+
+
+class RoadLane(StrictModel):
+    """Một làn của đường trong ``road.json``.
+
+    Attributes:
+        id: Id làn theo OpenDRIVE: âm ở bên phải đường tim (chạy cùng chiều đường tham chiếu),
+            dương ở bên trái; ``0`` không dùng.
+        kind: ``driving`` (làn xe chạy) hoặc ``shoulder`` (lề, từ mặt đường LiDAR).
+        direction: Chiều xe chạy so với chiều đi của xe mình (``forward``) hay ngược lại.
+        offset: Độ lệch ngang của tâm làn so với đường tham chiếu (m, dương sang trái).
+        width: Bề rộng làn (m).
+        source: ``observed`` (có xe chạy trong làn, kể cả xe mình), ``assumed`` (thêm theo mặc
+            định, ví dụ làn ngược chiều khi không thấy xe ngược chiều), ``surface`` (lề lấy từ
+            mặt đường LiDAR).
+        support: Số điểm quỹ đạo (xe mình cộng track) rơi vào làn.
+        centerline: Đường tâm làn trong hệ ``world`` của cảnh, ``[x, y, z]`` mỗi điểm.
+        predecessor: Làn đi trước (``None``: bản tối thiểu chỉ có một đoạn đường).
+        successor: Làn đi sau (``None`` như trên).
+    """
+
+    id: int
+    kind: LaneKind = "driving"
+    direction: LaneDirection = "forward"
+    offset: float
+    width: float = Field(gt=0)
+    source: LaneSource = "observed"
+    support: int = Field(default=0, ge=0)
+    centerline: list[Point3D] = []
+    predecessor: Optional[int] = None
+    successor: Optional[int] = None
+
+
+class RoadStation(StrictModel):
+    """Mặt đường tại một trạm dọc đường tham chiếu.
+
+    Attributes:
+        s: Khoảng cách dọc đường tham chiếu (m).
+        x: Toạ độ x của điểm tham chiếu trong ``world``.
+        y: Toạ độ y của điểm tham chiếu trong ``world``.
+        z: Cao độ mặt đường (m, ``world``).
+        heading: Hướng tiếp tuyến (rad, từ trục x).
+        left: Mép trái của mặt đường LiDAR, khoảng cách ngang từ đường tham chiếu (m, >= 0);
+            ``None`` nếu không đủ điểm đất.
+        right: Mép phải tương tự (m, >= 0).
+        ground_points: Số điểm đất LiDAR quanh trạm.
+    """
+
+    s: float
+    x: float
+    y: float
+    z: float
+    heading: float
+    left: Optional[float] = None
+    right: Optional[float] = None
+    ground_points: int = 0
+
+
+class RoadProvenance(StrictModel):
+    """Nguồn gốc của ``road.json``.
+
+    Attributes:
+        backend: Tên backend (``lidar_traj``).
+        version: Phiên bản stage ``prep.road``.
+        params: Tham số đã dùng.
+        frames_used: Số khung LiDAR đã dùng để tách mặt đất.
+        pose_source: Nguồn pose LiDAR (``lidar_pose``, ``ego_pose``).
+        lidar_columns: Số cột ``float32`` của file LiDAR.
+        instances_source: ``artifact`` (instances truyền vào), ``scene`` (``instances/`` của
+            cảnh) hoặc ``none``.
+        tracks_used: Số track xe đang chạy dùng để tìm làn.
+    """
+
+    backend: str
+    geometry_source: Literal["lidar", "depth", "trajectory"] = "trajectory"
+    version: str
+    params: dict[str, Any] = {}
+    frames_used: int = 0
+    pose_source: str = "none"
+    lidar_columns: int = 0
+    instances_source: Literal["artifact", "scene", "none"] = "none"
+    tracks_used: int = 0
+
+
+class RoadQuality(StrictModel):
+    """Số đo chất lượng của đường dựng được (không có HD map chuẩn để so).
+
+    Attributes:
+        length_m: Chiều dài đường tham chiếu (m).
+        driving_lanes: Số làn xe chạy.
+        forward_lanes: Số làn cùng chiều xe mình.
+        backward_lanes: Số làn ngược chiều.
+        lane_width_m: Bề rộng làn dùng cho xodr (m).
+        lane_width_source: ``data`` (đo từ khoảng cách cụm làn) hoặc ``default``.
+        ego_in_surface: Tỉ lệ điểm quỹ đạo xe mình nằm trong mặt đường LiDAR (0–1).
+        surface_coverage: Tỉ lệ trạm có mép mặt đường LiDAR ở cả hai phía (0–1).
+        track_points: Số điểm track xe đang chạy nằm trong đoạn đường.
+        track_in_lane: Tỉ lệ điểm track xe chạy nằm trong một làn xe chạy bất kỳ (0–1).
+        track_in_same_direction_lane: Tỉ lệ nằm trong làn đúng chiều chạy (0–1).
+        surface_width_m: Bề rộng mặt đường LiDAR trung vị (m).
+        planview_max_error_m: Sai lệch lớn nhất giữa planView và đường tham chiếu (m).
+    """
+
+    length_m: float = 0.0
+    driving_lanes: int = 0
+    forward_lanes: int = 0
+    backward_lanes: int = 0
+    lane_width_m: float = 0.0
+    lane_width_source: Literal["data", "default"] = "default"
+    ego_in_surface: Optional[float] = None
+    surface_coverage: Optional[float] = None
+    track_points: int = 0
+    track_in_lane: Optional[float] = None
+    track_in_same_direction_lane: Optional[float] = None
+    surface_width_m: Optional[float] = None
+    planview_max_error_m: Optional[float] = None
+
+
+class RoadValidation(StrictModel):
+    """Kết quả kiểm ``map.xodr`` (đọc lại và kiểm cấu trúc).
+
+    Attributes:
+        valid: ``True`` khi không có lỗi.
+        parser: Bộ kiểm đã dùng (``xml``: ElementTree + kiểm cấu trúc của drive2sim).
+        errors: Lỗi tìm thấy (tiếng Anh, kỹ thuật).
+        geometries: Số phần tử ``geometry`` trong planView.
+        max_gap_m: Khoảng hở lớn nhất giữa điểm cuối geometry và điểm đầu geometry sau (m).
+    """
+
+    valid: bool
+    parser: str = "xml"
+    errors: list[str] = []
+    geometries: int = 0
+    max_gap_m: float = 0.0
+
+
+class RoadFile(VersionedFile):
+    """Schema của ``road.json``: lớp đường của một cảnh do ``prep.road`` dựng (G4).
+
+    Mọi toạ độ ở hệ ``world`` của cảnh (cùng hệ với ``ego_pose/``). ``map.xodr`` cùng thư mục là
+    OpenDRIVE dựng từ đúng dữ liệu này. Xem docs/drive2sim/ROAD_DATA.md.
+
+    Attributes:
+        scene_id: Cảnh của đường.
+        driving_side: Luật đi bên phải (``right``) hay trái.
+        reference_line: Các trạm dọc đường tham chiếu (quỹ đạo xe mình đã làm mượt) kèm mép mặt
+            đường và cao độ.
+        lane_offset: Độ lệch của đường tim (làn 0) so với đường tham chiếu (m, dương sang trái),
+            như ``laneOffset`` của OpenDRIVE.
+        lanes: Các làn, sắp theo id giảm dần (trái sang phải).
+        provenance: Nguồn gốc.
+        quality: Số đo chất lượng.
+        validation: Kết quả kiểm ``map.xodr``.
+    """
+
+    FILE_KIND: ClassVar[str] = "road"
+    scene_id: str
+    driving_side: Literal["right", "left"] = "right"
+    reference_line: list[RoadStation]
+    lane_offset: float = 0.0
+    lanes: list[RoadLane]
+    provenance: RoadProvenance
+    quality: RoadQuality = Field(default_factory=RoadQuality)
+    validation: Optional[RoadValidation] = None
+
+
 # Tra lớp schema theo loại file trong schema_version, dùng bởi files.load_any.
 MODELS_BY_KIND: dict[str, type] = {
     "manifest": Manifest,
@@ -2331,4 +2697,6 @@ MODELS_BY_KIND: dict[str, type] = {
     "result": JobResult,
     "benchmark": BenchmarkFile,
     "benchresult": BenchmarkResult,
+    "actoredit": ActorEdit,
+    "road": RoadFile,
 }

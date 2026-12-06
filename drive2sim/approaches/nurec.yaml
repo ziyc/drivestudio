@@ -64,10 +64,12 @@ options:
     custom: {min: 100000, max: 8000000, integer: true}
   refine_iters:
     choices: [0, 10000, 30000]
-    default: 30000
+    default: 0
     group: detail
     label: "Tối ưu tiếp"
     help: >-
+      Mặc định tắt: approach này là feed-forward thuần. Muốn tối ưu tiếp, dùng phương pháp
+      "Instant NuRec + Refinement" ở nhóm Hybrid (giữ mục này để run cũ chạy lại được).
       Sau khi NuRec dựng (một lượt, ảnh nhoè), tối ưu tiếp Gaussian trên các khung train của clip
       bằng gsplat (camera mắt cá bằng 3DGUT), giữ nguyên số Gaussian. Nhiều bước thì nét hơn
       nhưng lâu hơn (30 nghìn bước cỡ 7 phút trên 1 GPU với clip 780 khung, 4 camera).

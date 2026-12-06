@@ -30,17 +30,27 @@ vào thẳng ``site-packages``: gmplot (PandaSet devkit kéo theo) cài ``tests/
 mất ``tests`` của repo nên ``pytest tests/drive2sim`` không import được.
 """
 
-import importlib
-import importlib.util
+import json
+import os
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Optional, Union
 
 SEGFORMER = "nvidia/segformer-b5-finetuned-cityscapes-1024-1024"
 GROUPS = ("Môi trường", "Huấn luyện", "Dữ liệu", "Công cụ")
 CATALOG: list[dict] = [
+    {
+        "id": "env-depth", "group": "Môi trường", "name": "Depth metric (G2)",
+        "desc": "Depth Anything V2 metric outdoor small trong venv riêng cho init.depth. "
+        "Checkpoint tải khi chạy lần đầu; không sửa môi trường DriveStudio.",
+        "links": [["Model", "https://huggingface.co/depth-anything/Depth-Anything-V2-Metric-Outdoor-Small-hf"]],
+        "check": ("depth", None), "install": ("env", "depth", 1), "requires": ["uv"],
+        "size": "ước lượng 6 GB", "minutes": 15, "bulk": False,
+        "bulk_note": "Chỉ cần khi chuẩn bị hình học từ camera",
+    },
     {
         "id": "env-main", "group": "Môi trường", "name": "Môi trường chính (DriveStudio)",
         "desc": "PyTorch 2.4.1 + CUDA 12.1, requirements.txt, gsplat-geer, nvdiffrast, pytorch3d, "
@@ -57,8 +67,21 @@ CATALOG: list[dict] = [
             ["GitHub", "https://github.com/NVIDIA/instant-nurec"],
             ["Hugging Face", "https://huggingface.co/nvidia/instant-nurec"],
         ],
-        "check": ("env", "external:nurec"), "install": ("env", "nurec", 1),
+        "check": ("env", "external:nurec"), "install": ("env", "nurec", 1), "requires": ["uv"],
         "size": "~7 GB", "minutes": 15,
+    },
+    {
+        "id": "env-nurec-full", "group": "Môi trường", "name": "NuRec (NVIDIA)",
+        "desc": "NuRec train theo cảnh, khởi tạo từ PLY của Instant NuRec, cho phương pháp Hybrid "
+        "\"Instant NuRec + NuRec\". Mã nguồn nhánh release/26.10, Docker image nurec_dev:local "
+        "build tại máy (cần Docker có Buildx, NVIDIA Container Toolkit, driver R580+); train cần "
+        "GPU trên 24 GB.",
+        "links": [
+            ["GitHub", "https://github.com/NVIDIA/NuRec"],
+            ["Tài liệu", "https://docs.nvidia.com/nurec/"],
+        ],
+        "check": ("nurec_full", None), "install": ("env", "nurec_full", 1),
+        "requires": ["env-nurec"], "size": "chưa đo (Docker image)", "minutes": 30,
     },
     {
         "id": "env-fixer", "group": "Môi trường", "name": "Fixer (NVIDIA)",
@@ -223,7 +246,217 @@ CATALOG: list[dict] = [
         "size": "~100 MB", "minutes": 3,
     },
 ]  # fmt: skip
+CATALOG.extend(
+    [
+        {
+            "id": "env-mcgs",
+            "group": "Môi trường",
+            "name": "MCGS-SLAM",
+            "desc": "Môi trường riêng cho approach mcgs; kiểm Python và các extension đã build.",
+            "links": [["Hướng dẫn", "https://github.com/mcgs-slam/mcgs-slam"]],
+            "check": ("worker", "mcgs"),
+            "install": ("env", "mcgs", 1),
+            "size": "ước lượng 12 GB",
+            "minutes": 60,
+            "bulk": False,
+            "bulk_note": "Chỉ cần cho approach mcgs",
+        },
+        {
+            "id": "env-sam2",
+            "group": "Môi trường",
+            "name": "SAM2.1 (mask thân xe)",
+            "desc": "Venv riêng, processor và weights cho công cụ vẽ mask thân xe.",
+            "links": [["Model", "https://huggingface.co/facebook/sam2.1-hiera-large"]],
+            "check": ("worker", "sam2"),
+            "install": ("env", "sam2", 1),
+            "requires": ["env-main", "uv"],
+            "size": "ước lượng 2 GB",
+            "minutes": 10,
+            "bulk": False,
+            "bulk_note": "Chỉ cần khi vẽ mask bằng SAM2",
+        },
+        {
+            "id": "slam",
+            "group": "Môi trường",
+            "name": "COLMAP (ước lượng pose)",
+            "desc": "Cần Python có pycolmap. Cài pycolmap trong môi trường riêng rồi đặt "
+            "D2S_SLAM_PYTHON tới Python đó; checker không chứng nhận CUDA của COLMAP.",
+            "links": [["Hướng dẫn", "https://colmap.github.io/pycolmap/"]],
+            "check": ("worker", "slam"),
+            "install": None,
+            "size": "tuỳ bản cài",
+            "minutes": 10,
+        },
+        {
+            "id": "autolabel",
+            "group": "Môi trường",
+            "name": "CenterPoint (gán nhãn LiDAR)",
+            "desc": "Cài bằng envs/install_autolabel.sh (Python 3.9, CUDA toolkit 11.8). "
+            "Cần checkpoint CenterPoint riêng trong thư mục checkpoints của D2S_AUTOLABEL_DIR.",
+            "links": [
+                [
+                    "Model zoo",
+                    "https://github.com/open-mmlab/OpenPCDet/blob/master/docs/MODEL_ZOO.md",
+                ]
+            ],
+            "check": ("worker", "autolabel"),
+            "install": None,
+            "size": "tuỳ bản cài",
+            "minutes": 40,
+        },
+        {
+            "id": "autolabel-camera",
+            "group": "Môi trường",
+            "name": "FCOS3D (gán nhãn camera)",
+            "desc": "Chuẩn bị worker MMDetection3D 1.4.0 riêng qua D2S_AUTOLABEL_CAM_DIR; "
+            "cần config cùng _base_ và checkpoint FCOS3D. Chưa có bộ cài tự động đã nghiệm thu.",
+            "links": [["Hướng dẫn", "https://github.com/open-mmlab/mmdetection3d/tree/v1.4.0"]],
+            "check": ("worker", "autolabel-camera"),
+            "install": None,
+            "size": "tuỳ bản cài",
+            "minutes": 40,
+        },
+        {
+            "id": "smpl-model",
+            "group": "Huấn luyện",
+            "name": "File SMPL_NEUTRAL.pkl",
+            "desc": "Tải model theo điều kiện truy cập SMPL, đặt D2S_SMPL_MODEL hoặc dùng mục "
+            "cung cấp model ở trang tạo run. Cài 4D-Humans không thay thế file này.",
+            "links": [["SMPL", "https://smpl.is.tue.mpg.de/"]],
+            "check": ("smpl", None),
+            "install": None,
+            "size": "tuỳ file",
+            "minutes": 0,
+        },
+    ]
+)
+# uv cần có trước những worker dựng venv riêng khi cài hàng loạt.
+CATALOG.sort(key=lambda item: item["id"] != "uv")
 BY_ID = {item["id"]: item for item in CATALOG}
+_PROBE_CACHE: dict[tuple[str, tuple[str, ...]], tuple[float, dict]] = {}
+
+
+def clear_checks() -> None:
+    """Bỏ cache import và GPU để lần quét chủ động đọc trạng thái mới trên máy.
+
+    Studio gọi khi refresh và bộ cài gọi trước khi xác nhận kết quả.
+    """
+    from drive2sim.engine import environment
+    from drive2sim.external import nurec, xsim
+
+    _PROBE_CACHE.clear()
+    environment._cuda_cache.clear()
+    nurec.clear_cache()
+    xsim.clear_cache()
+
+
+def _import_status(python: str, modules: list[str]) -> dict:
+    """Thử import trong Python đích có timeout, không nạp thư viện vào Studio.
+
+    Args:
+        python: Python của môi trường cần kiểm tra.
+        modules: Các module bắt buộc phải import được.
+
+    Returns:
+        Trạng thái và tên module đã import hoặc lỗi cuối; cache tối đa 120 giây.
+    """
+    key = (python, tuple(modules))
+    cached = _PROBE_CACHE.get(key)
+    if cached and time.monotonic() - cached[0] < 120:
+        return dict(cached[1])
+    code = (
+        "import importlib,json,sys\nok=[]; errors=[]\n"
+        "for name in json.loads(sys.argv[1]):\n"
+        " try: importlib.import_module(name); ok.append(name)\n"
+        " except Exception as error: errors.append(name+': '+str(error))\n"
+        "print(json.dumps({'ok':ok,'errors':errors}))"
+    )
+    try:
+        result = subprocess.run(
+            [python, "-c", code, json.dumps(modules)],
+            capture_output=True,
+            text=True,
+            timeout=45,
+            check=False,
+        )
+        data = json.loads(result.stdout.strip().splitlines()[-1]) if result.returncode == 0 else {}
+        have = data.get("ok", [])
+        status = "ok" if len(have) == len(modules) else "partial" if have else "missing"
+        found = ", ".join(have) or ("; ".join(data.get("errors", [])) or result.stderr[-500:])
+    except (OSError, subprocess.TimeoutExpired, ValueError, IndexError) as error:
+        status, found = "missing", str(error)
+    value = {"status": status, "found": found or None}
+    _PROBE_CACHE[key] = (time.monotonic(), value)
+    return dict(value)
+
+
+def _worker_status(name: str) -> dict:
+    """Kiểm Python, module và file bắt buộc của worker theo đường dẫn runtime.
+
+    Args:
+        name: Tên worker trong danh mục.
+
+    Returns:
+        Trạng thái import và danh sách file còn thiếu; không tải model hoặc chạy suy luận.
+    """
+    required: list[Path] = []
+    if name == "mcgs":
+        from drive2sim.external.mcgs import mcgs_dir, mcgs_python
+
+        python = mcgs_python()
+        required = [mcgs_dir() / "demo.py"]
+        modules = [
+            "torch",
+            "droid_backends",
+            "lietorch",
+            "simple_knn._C",
+            "diff_gaussian_rasterization",
+            "torch_scatter",
+        ]
+    elif name == "sam2":
+        from drive2sim.paths import PACKAGE_DIR
+
+        # Cùng override với ego_mask_tool; engine không phụ thuộc package Studio.
+        models = PACKAGE_DIR.parent / "models"
+        python = Path(os.environ.get("D2S_SAM2_PYTHON", models / "sam2-venv/bin/python"))
+        root = Path(os.environ.get("D2S_SAM2_MODEL", models / "sam2.1-hiera-large"))
+        required = [
+            root / filename
+            for filename in ("config.json", "preprocessor_config.json", "model.safetensors")
+        ]
+        modules = ["torch", "transformers.models.sam2.modeling_sam2", "cv2"]
+    elif name == "slam":
+        from drive2sim.slam.colmap_backend import slam_python
+
+        python = Path(slam_python() or "/nonexistent/drive2sim-slam-python")
+        modules = ["pycolmap"]
+    else:
+        from drive2sim.autolabel import backends
+
+        if name == "autolabel":
+            python = backends.autolabel_python()
+            required = [
+                backends.autolabel_dir()
+                / "checkpoints"
+                / "cbgs_voxel0075_centerpoint_nds_6648.pth"
+            ]
+            modules = ["torch", "pcdet", "spconv"]
+        else:
+            python = backends.autolabel_cam_python()
+            root = backends.autolabel_cam_dir()
+            required = [
+                root / "checkpoints" / backends.FCOS3D_CKPT_NAME,
+                root / "configs" / backends.FCOS3D_CONFIG_NAME,
+            ]
+            modules = ["torch", "mmdet3d.apis"]
+    if not python.is_file():
+        return {"status": "missing", "found": f"Thiếu Python worker: {python}"}
+    value = _import_status(str(python), modules)
+    missing = [str(path) for path in required if not path.is_file() or path.stat().st_size == 0]
+    if missing:
+        value = {"status": "partial", "found": "Thiếu file: " + ", ".join(missing)}
+    return value
+
 
 Plan = Union[tuple[str, str, int], tuple[str, list[str]]]
 
@@ -243,33 +476,101 @@ def _hf_cached(repo: str) -> bool:
         from huggingface_hub import try_to_load_from_cache
     except ImportError:
         return False
-    found = try_to_load_from_cache(repo, "config.json")
-    return isinstance(found, str)
+    files = ("config.json", "preprocessor_config.json")
+    required = [try_to_load_from_cache(repo, name) for name in files]
+    weights = [
+        try_to_load_from_cache(repo, name) for name in ("model.safetensors", "pytorch_model.bin")
+    ]
+    return all(
+        isinstance(path, str) and Path(path).is_file() and Path(path).stat().st_size > 0
+        for path in required
+    ) and any(
+        isinstance(path, str) and Path(path).is_file() and Path(path).stat().st_size > 0
+        for path in weights
+    )
 
 
 def item_status(item: dict) -> dict:
-    """Trạng thái một mục: ``{"status": "ok" | "partial" | "missing", "found"}``."""
+    """Kiểm tra thư viện, Python worker và tài sản cần thiết của một mục.
+
+    Args:
+        item: Mục thuộc danh mục, có kiểu checker và đường cài tương ứng.
+
+    Returns:
+        Trạng thái ``ok``, ``partial`` hoặc ``missing`` kèm chi tiết ``found``.
+        Các phép import chạy ngoài tiến trình Studio và có timeout.
+    """
     kind, value = item["check"]
+    if kind == "worker":
+        return _worker_status(value)
+    if kind == "smpl":
+        from drive2sim.paths import find_smpl_model
+
+        path = find_smpl_model()
+        return {"status": "ok" if path else "missing", "found": str(path) if path else None}
     if kind == "env":
         from drive2sim.engine.environment import environment_check
 
         env = environment_check(value)
         status = {"ok": "ok", "warn": "partial"}.get(env["level"], "missing")
         missing = [c["id"] for c in env["checks"] if c["level"] != "ok"]
+        if status == "ok" and value == "drivestudio":
+            return _import_status(
+                sys.executable,
+                [
+                    "torch",
+                    "torchvision",
+                    "numpy",
+                    "gsplat.cuda._wrapper",
+                    "nvdiffrast.torch",
+                    "pytorch3d.ops",
+                    "smplx",
+                ],
+            )
         return {"status": status, "found": ", ".join(missing) and "thiếu: " + ", ".join(missing)}
     if kind == "import":
-        importlib.invalidate_caches()
-        have = [name for name in value if importlib.util.find_spec(name) is not None]
-        status = "ok" if len(have) == len(value) else "partial" if have else "missing"
-        return {"status": status, "found": ", ".join(have) or None}
+        return _import_status(sys.executable, value)
     if kind == "which":
         path = _which(value)
         return {"status": "ok" if path else "missing", "found": path}
+    if kind == "depth":
+        from drive2sim.external.depth import depth_python
+
+        try:
+            python = depth_python()
+            probe = subprocess.run(
+                [
+                    str(python),
+                    "-c",
+                    "import torch, transformers, PIL, numpy, pydantic; "
+                    "from transformers import AutoModelForDepthEstimation; "
+                    "assert tuple(map(int, transformers.__version__.split('.')[:2])) >= (4, 45)",
+                ],
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
+            )
+            return {
+                "status": "ok" if probe.returncode == 0 else "partial",
+                "found": str(python) if probe.returncode == 0 else probe.stderr[-500:],
+            }
+        except (RuntimeError, OSError, subprocess.TimeoutExpired) as exc:
+            return {"status": "missing", "found": str(exc)}
+    if kind == "nurec_full":
+        from drive2sim.external.nurec import full
+
+        problems = full.environment_problems()
+        if not problems:
+            return {"status": "ok", "found": str(full.nurec_full_dir())}
+        started = (full.nurec_full_dir() / "deps").is_dir()
+        return {"status": "partial" if started else "missing", "found": "; ".join(problems)}
     if kind == "fixer":
         from drive2sim.external.fixer import fixer_home, fixer_python
 
         try:
-            return {"status": "ok", "found": str(fixer_python())}
+            python = fixer_python()
+            return _import_status(str(python), ["torch", "diffusers", "transformers", "cv2"])
         except RuntimeError:
             started = (fixer_home() / "venv").is_dir()
             return {"status": "partial" if started else "missing", "found": None}
@@ -314,8 +615,10 @@ def install_plan(item_id: str, python: str = sys.executable) -> Plan:
         return ("command", [*pip_command(python, "install"), "-c", str(constraints), *plan[1]])
     if kind == "hf":
         code = (
-            "from transformers import SegformerForSemanticSegmentation as M; "
-            f"M.from_pretrained({plan[1]!r}); print('đã tải {plan[1]}')"
+            "from transformers import SegformerForSemanticSegmentation as M, "
+            "SegformerImageProcessor as P; "
+            f"M.from_pretrained({plan[1]!r}); P.from_pretrained({plan[1]!r}); "
+            f"print('đã tải {plan[1]}')"
         )
         return ("command", [python, "-c", code])
     if kind == "uv-tool":
@@ -412,13 +715,19 @@ def remove_stray_packages(site_packages: Optional[Path] = None) -> list[str]:
     return removed
 
 
-def catalog() -> dict:
+def catalog(refresh: bool = False, workdir_root: Optional[Path] = None) -> dict:
     """Danh mục kèm trạng thái cho Studio.
+
+    Args:
+        refresh: Bỏ cache và import lại thư viện khi người dùng yêu cầu quét mới.
+        workdir_root: Workspace đang mở, để tìm file SMPL giống luồng tạo run.
 
     Returns:
         ``{"groups": [...], "items": [{"id", "group", "name", "desc", "links", "size", "minutes",
         "requires", "dataset", "installable", "status", "found"}]}``.
     """
+    if refresh:
+        clear_checks()
     items = []
     for item in CATALOG:
         public = {k: v for k, v in item.items() if k not in ("check", "install")}
@@ -426,6 +735,11 @@ def catalog() -> dict:
         public.setdefault("bulk", item["install"] is not None)
         public["installable"] = item["install"] is not None
         public.update(item_status(item))
+        if item["id"] == "smpl-model":
+            from drive2sim.paths import find_smpl_model
+
+            path = find_smpl_model(workdir_root)
+            public.update(status="ok" if path else "missing", found=str(path) if path else None)
         items.append(public)
     return {"groups": list(GROUPS), "items": items}
 

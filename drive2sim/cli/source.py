@@ -11,7 +11,7 @@ import argparse
 import shlex
 from pathlib import Path
 
-from drive2sim.cli.output import emit, format_table
+from drive2sim.cli.output import CommandError, emit, format_table
 from drive2sim.ingest.detect import SourceReport, inspect_source
 
 
@@ -37,6 +37,18 @@ def register(
         help="PHENIKAA: thư mục calib khi nó không nằm cạnh các chuỗi (như --calib của ingest)",
     )
     inspect_parser.set_defaults(handler=inspect)
+    slam_parser = actions.add_parser("slam", parents=[common], help="ước lượng pose trước ingest")
+    slam_parser.add_argument("path", type=Path)
+    slam_parser.add_argument("--output", type=Path)
+    slam_parser.add_argument("--camera")
+    slam_parser.add_argument("--camera-height", type=float)
+    slam_parser.add_argument("--max-frames", type=int)
+    slam_parser.add_argument("--gt", type=Path)
+    slam_parser.set_defaults(handler=slam)
+    evaluate_parser = actions.add_parser("evaluate-poses", parents=[common], help="chấm ATE/RPE")
+    evaluate_parser.add_argument("estimated", type=Path)
+    evaluate_parser.add_argument("ground_truth", type=Path)
+    evaluate_parser.set_defaults(handler=evaluate_poses)
 
 
 def _yes_no(value: object) -> str:
@@ -185,4 +197,52 @@ def inspect(args: argparse.Namespace) -> int:
     elif report.ingest_supported:
         lines.append("khắc phục các lỗi trên rồi chạy lại d2s source inspect trước khi ingest")
     emit(args, report.to_dict(), "\n".join(lines))
+    return 0
+
+
+def slam(args: argparse.Namespace) -> int:
+    """Ước lượng pose nguồn bằng COLMAP rồi in đường dẫn gắn vào ego_pose.
+
+    Args:
+        args: Tham số nguồn, camera, output, chiều cao và GT tùy chọn.
+
+    Returns:
+        Mã 0 khi hoàn tất.
+    """
+    from drive2sim.slam import SlamParams
+    from drive2sim.slam.evaluate import evaluate_files
+    from drive2sim.slam.runner import run_slam
+
+    try:
+        result = run_slam(
+            args.path,
+            args.output,
+            args.camera,
+            params=SlamParams(
+                scale="camera_height" if args.camera_height else "none",
+                camera_height=args.camera_height,
+                max_frames=args.max_frames,
+            ),
+        )
+    except RuntimeError as error:
+        raise CommandError(str(error)) from None
+    if args.gt:
+        result["evaluation"] = evaluate_files(Path(result["poses_file"]), args.gt)
+    emit(args, result, str(result))
+    return 0
+
+
+def evaluate_poses(args: argparse.Namespace) -> int:
+    """Chấm quỹ đạo bằng căn chỉnh Sim(3) và SE(3).
+
+    Args:
+        args: Đường dẫn hai quỹ đạo theo cùng thứ tự hoặc frame keys.
+
+    Returns:
+        Mã 0 khi đọc và chấm thành công.
+    """
+    from drive2sim.slam.evaluate import evaluate_files
+
+    result = evaluate_files(args.estimated, args.ground_truth)
+    emit(args, result, str(result))
     return 0

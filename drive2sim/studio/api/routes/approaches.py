@@ -139,11 +139,13 @@ def environment(approach_id: str, request: Request, stages: Optional[str] = None
     approach = load_approach(approach_id)
     require_enabled(approach)  # bị tắt: không mời cài môi trường riêng của nó
     chosen = [s for s in (stages or "").split(",") if s]
+    possible = chosen or _possible_stages(approach)
     return environment_check(
         approach.codebase,
-        needs_smpl=produces_artifact(chosen or _possible_stages(approach), "smpl"),
+        needs_smpl=produces_artifact(possible, "smpl"),
         workdir_root=state_of(request).workdir.root,
         smpl_optional=not chosen,
+        needs_nurec_full="train.nurec_full" in possible,
     )
 
 

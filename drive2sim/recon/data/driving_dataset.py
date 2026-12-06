@@ -1,5 +1,6 @@
 from typing import Dict, Union, Literal
 import logging
+import json
 import os
 import cv2
 import numpy as np
@@ -91,6 +92,10 @@ class DrivingDataset(SceneDataset):
             self.project_lidar_pts_on_images(
                 delete_out_of_view_points=True
             )
+        self.depth_geometry = None
+        depth_path = self.data_cfg.get("depth_geometry", None)
+        if depth_path:
+            self._load_depth_geometry(depth_path)
         self.aabb = self.get_aabb()
 
         # ---- define train and test indices ---- #
@@ -191,6 +196,62 @@ class DrivingDataset(SceneDataset):
                 "The timestamps of the pixel source and the lidar source are not synchronized"
         return pixel_source, lidar_source
     
+    def _load_depth_geometry(self, artifact_path: str) -> None:
+        """Nạp điểm G2 và đổi từ world chuẩn sang world thật của loader hiện tại.
+
+        Dùng camera chung đầu tiên để suy phép đổi world, vì nuScenes dùng gốc camera
+        còn KITTI dùng gốc ego. Không tạo ``SceneLidarSource`` và không nạp depth model vào
+        loader. Artifact chỉ chứa ảnh train nên điểm khởi tạo không nhìn ảnh đánh giá.
+
+        Args:
+            artifact_path: Thư mục artifact chứa điểm và metadata G2.
+
+        Raises:
+            ValueError: Nếu artifact không có camera chung hoặc sai quy ước hệ toạ độ.
+        """
+        with open(os.path.join(artifact_path, "depth_index.json"), encoding="utf-8") as stream:
+            metadata = json.load(stream)
+        if metadata.get("coordinate_system") != "canonical_world":
+            raise ValueError("depth geometry must use canonical_world coordinates")
+        alignment = None
+        for cam_id, camera in self.pixel_source.camera_data.items():
+            for offset in range(self.end_timestep - self.start_timestep):
+                key = f"{self.start_timestep + offset:03d}_{cam_id}"
+                if key in metadata["camera_poses"]:
+                    canonical_pose = torch.tensor(metadata["camera_poses"][key],
+                                                  dtype=torch.float32, device=self.device)
+                    alignment = camera.cam_to_worlds[offset] @ torch.linalg.inv(canonical_pose)
+                    break
+            if alignment is not None:
+                break
+        if alignment is None:
+            raise ValueError("depth geometry has no camera shared with this split")
+        with np.load(os.path.join(artifact_path, "points_init.npz")) as arrays:
+            points = torch.from_numpy(arrays["points"].copy()).float().to(self.device)
+            colors = torch.from_numpy(arrays["colors"].copy()).float().to(self.device)
+            frames = torch.from_numpy(arrays["frame_indices"].copy()).long().to(self.device)
+        selected = (frames >= self.start_timestep) & (frames < self.end_timestep)
+        points = transform_points(points[selected], alignment)
+        self.depth_geometry = (points, colors[selected], frames[selected] - self.start_timestep)
+
+    def _initialization_frame(self, frame_idx: int) -> tuple:
+        """Đọc điểm và màu khởi tạo từ G2 hoặc LiDAR thật của một khung.
+
+        Args:
+            frame_idx: Chỉ số khung tương đối với đầu split.
+
+        Returns:
+            Hai tensor điểm world N×3 và màu RGB N×3.
+        """
+        geometry = getattr(self, "depth_geometry", None)
+        if geometry is not None:
+            points, colors, frames = geometry
+            mask = frames == frame_idx
+            return points[mask], colors[mask]
+        lidar = self.lidar_source.get_lidar_rays(frame_idx)
+        points = lidar["lidar_origins"] + lidar["lidar_viewdirs"] * lidar["lidar_ranges"]
+        return points, self.lidar_source.colors[lidar["lidar_mask"]]
+
     def get_lidar_samples(
         self, 
         num_samples: float = None,
@@ -199,6 +260,17 @@ class DrivingDataset(SceneDataset):
         return_normalized_time=False,
         device: torch.device = torch.device("cpu")
         ) -> Tensor:
+        geometry = getattr(self, "depth_geometry", None)
+        if geometry is not None:
+            points, colors, frames = geometry
+            count = int(len(points) / downsample_factor) if downsample_factor else num_samples
+            if count is None:
+                raise ValueError("provide num_samples or downsample_factor")
+            indices = torch.randperm(len(points), device=points.device)[:int(count)]
+            times = frames[indices].float() / max(1, self.frame_num - 1)
+            return (points[indices].to(device),
+                    colors[indices].to(device) if return_color else None,
+                    times[:, None].to(device) if return_normalized_time else None)
         assert self.lidar_source is not None, "Must have lidar source if you want to get init pcd"
         assert (num_samples is None) != (downsample_factor is None), \
             "Must provide either num_samples or downsample_factor, but not both"
@@ -317,9 +389,7 @@ class DrivingDataset(SceneDataset):
 
         instance_dict = {}
         for fi in range(self.frame_num):
-            lidar_dict = self.lidar_source.get_lidar_rays(fi)
-            lidar_pts = lidar_dict["lidar_origins"] + lidar_dict["lidar_viewdirs"] * lidar_dict["lidar_ranges"]
-            frame_colors = None
+            lidar_pts, frame_colors = None, None
             for ins_id in range(self.instance_num):
                 instance_active = self.pixel_source.per_frame_instance_mask[fi, ins_id]
                 o_type = self.pixel_source.instances_model_types[ins_id].item()
@@ -345,6 +415,8 @@ class DrivingDataset(SceneDataset):
                     if true_id in self._smpl_humans():
                         continue
 
+                if lidar_pts is None:
+                    lidar_pts, frame_colors = DrivingDataset._initialization_frame(self, fi)
                 if ins_id not in instance_dict:
                     instance_dict[ins_id] = {
                         "node_type": cur_node_type,
@@ -368,9 +440,6 @@ class DrivingDataset(SceneDataset):
                     & (o_pts[:, 2] < o_size[2] / 2)
                 )
                 valid_pts = o_pts[mask]
-                if frame_colors is None:
-                    # Mask khung quét toàn bộ bảng màu, nên chỉ tính khi có vật đầu tiên.
-                    frame_colors = self.lidar_source.colors[lidar_dict["lidar_mask"]]
                 valid_colors = frame_colors[mask]
                 # valid_flows = lidar_dict["lidar_flows"][mask]
                 instance_dict[ins_id]["pts"].append(valid_pts)
@@ -481,8 +550,7 @@ class DrivingDataset(SceneDataset):
                 collected_lidar_pts = []
                 collected_lidar_colors = []
                 for fi in range(self.frame_num):
-                    lidar_dict = self.lidar_source.get_lidar_rays(fi)
-                    lidar_pts = lidar_dict["lidar_origins"] + lidar_dict["lidar_viewdirs"] * lidar_dict["lidar_ranges"]
+                    lidar_pts, frame_colors = DrivingDataset._initialization_frame(self, fi)
                     instance_active = self.pixel_source.per_frame_instance_mask[fi, ins_id]
                     if not instance_active:
                         continue
@@ -503,7 +571,7 @@ class DrivingDataset(SceneDataset):
                         & (o_pts[:, 2] < o_size[2] / 2)
                     )
                     valid_pts = o_pts[mask]
-                    valid_colors = self.lidar_source.colors[lidar_dict["lidar_mask"]][mask]
+                    valid_colors = frame_colors[mask]
                     # valid_flows = lidar_dict["lidar_flows"][mask]
                     collected_lidar_pts.append(valid_pts)
                     collected_lidar_colors.append(valid_colors)
