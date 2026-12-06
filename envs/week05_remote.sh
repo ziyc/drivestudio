@@ -25,45 +25,43 @@ mkdir -p logs
 log() { echo "[$(date +%H:%M:%S)] $*"; }
 fail() { log "LỖI: $*"; echo "$*" > logs/week05.failed; exit 1; }
 
-fetch() {
-  [ -f "$RAW/.fetch_done" ] && { log "dữ liệu đã có ở $RAW"; return 0; }
+fetch() {  # ba script chính thức tải vào $RAW/KITTI-360 (data_2d_raw/, data_3d_raw/); thêm calib, pose, box
+  local root="$RAW/KITTI-360" name
+  [ -f "$root/.fetch_done" ] && { log "dữ liệu đã có ở $root"; return 0; }
   [ -d "$OFFICIAL" ] || fail "thiếu $OFFICIAL/ (file tải từ cvlibs.net)"
-  mkdir -p "$RAW"
-  local name work
+  mkdir -p "$root"
   for name in calibration.zip data_3d_bboxes.zip; do
     [ -f "$OFFICIAL/$name" ] || fail "thiếu $OFFICIAL/$name"
-    unzip -q -o "$OFFICIAL/$name" -d "$RAW"
+    unzip -q -o "$OFFICIAL/$name" -d "$root"
   done
   [ -f "$OFFICIAL/data_poses.zip" ] || fail "thiếu $OFFICIAL/data_poses.zip"
-  cp "$OFFICIAL/data_poses.zip" "$RAW/"  # ingest và prep.ncore đọc thẳng file zip
-  # Ba script chính thức, chỉ đổi danh sách chuỗi trong vòng lặp; chạy trong thư mục riêng (chúng
-  # tải và giải nén vào thư mục hiện tại).
+  cp "$OFFICIAL/data_poses.zip" "$root/"  # ingest và prep.ncore đọc thẳng file zip
+  # Script chính thức: train_list chín chuỗi, vòng "for sequence in ${train_list[@]}", tải zip từ
+  # S3 của KITTI-360 bằng wget rồi giải nén vào KITTI-360/data_2d_raw|data_3d_raw. Chỉ đổi vòng lặp
+  # thành một chuỗi; cả ba chạy ở $RAW nên ghi chung một gốc KITTI-360/.
   for name in download_2d_perspective.sh download_2d_fisheye.sh download_3d_velodyne.sh; do
     [ -f "$OFFICIAL/$name" ] || fail "thiếu $OFFICIAL/$name"
-    work="$RAW/.dl_${name%.sh}"
-    mkdir -p "$work"
-    sed -E "s/^([[:space:]]*for[[:space:]]+[a-z_]+[[:space:]]+in[[:space:]]+)\\$\\{[a-z_]*list\\[@\\]\\}/\\1$SEQ/" \
-      "$OFFICIAL/$name" > "$work/$name"
-    grep -q "in $SEQ" "$work/$name" || fail "$name: không thấy vòng lặp theo danh sách chuỗi để thu về $SEQ"
+    sed -E "s/^([[:space:]]*for[[:space:]]+[a-z_]+[[:space:]]+in[[:space:]]+)\\$\\{train_list\\[@\\]\\}/\\1$SEQ/" \
+      "$OFFICIAL/$name" > "$RAW/$name"
+    grep -q "in $SEQ" "$RAW/$name" || fail "$name: không thấy vòng lặp theo danh sách chuỗi để thu về $SEQ"
     log "chạy $name (chỉ $SEQ)"
-    (cd "$work" && bash "$name") || fail "$name lỗi"
+    (cd "$RAW" && bash "$name") || fail "$name lỗi"
   done
-  # Gom về một gốc: script tải vào <work>/KITTI-360/data_2d_raw, data_3d_raw
-  for work in "$RAW"/.dl_*; do
-    find "$work" -maxdepth 3 -type d \( -name data_2d_raw -o -name data_3d_raw \) -exec cp -al {} "$RAW/" \; 2>/dev/null \
-      || find "$work" -maxdepth 3 -type d \( -name data_2d_raw -o -name data_3d_raw \) -exec cp -a {} "$RAW/" \;
+  local cam
+  for cam in image_00 image_01; do
+    [ -n "$(ls "$root/data_2d_raw/$SEQ/$cam/data_rect" 2>/dev/null | head -1)" ] || fail "thiếu ảnh $cam"
   done
-  for cam in image_00 image_01 image_02 image_03; do
-    [ -d "$RAW/data_2d_raw/$SEQ/$cam" ] || fail "thiếu ảnh $cam sau khi tải"
+  for cam in image_02 image_03; do
+    [ -n "$(ls "$root/data_2d_raw/$SEQ/$cam/data_rgb" 2>/dev/null | head -1)" ] || fail "thiếu ảnh $cam"
   done
-  [ -d "$RAW/data_3d_raw/$SEQ/velodyne_points" ] || fail "thiếu Velodyne sau khi tải"
-  touch "$RAW/.fetch_done"
-  log "FETCH_DONE ($(du -sh "$RAW" | cut -f1))"
+  [ -n "$(ls "$root/data_3d_raw/$SEQ/velodyne_points/data" 2>/dev/null | head -1)" ] || fail "thiếu Velodyne"
+  touch "$root/.fetch_done"
+  log "FETCH_DONE ($(du -sh "$root" | cut -f1); image_00: $(ls "$root/data_2d_raw/$SEQ/image_00/data_rect" | wc -l) ảnh)"
 }
 
 ingest() {
   if [ -f "data/$SCENE/manifest.yaml" ]; then log "cảnh $SCENE đã có"; return 0; fi
-  d2s scene ingest "$RAW" --sequence "$SEQ" --start-frame 167 --scene "$SCENE" || fail "ingest lỗi"
+  d2s scene ingest "$RAW/KITTI-360" --sequence "$SEQ" --start-frame 167 --scene "$SCENE" || fail "ingest lỗi"
   local n
   n="$(wc -l < "data/$SCENE/frame_ids.txt")"
   [ "$n" = "$EXPECTED_FRAMES" ] || log "CHÚ Ý: cảnh có $n khung, tuần 04 là $EXPECTED_FRAMES (vẫn chạy tiếp)"
