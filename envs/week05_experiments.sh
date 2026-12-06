@@ -9,6 +9,7 @@
 # Chạy TRÊN MÁY THUÊ, ở gốc repo, env drive2sim đã bật (envs/vast.sh exec bật sẵn):
 #   bash envs/week05_experiments.sh all            # hoặc một bước: chunks | instant | refine | full | dynamic
 #   bash envs/week05_experiments.sh status
+#   STEPS="instant refine dynamic chunks" bash envs/week05_experiments.sh all   # bỏ bước full (máy không Docker)
 # Từ máy mình:
 #   bash envs/vast.sh exec 'nohup bash envs/week05_experiments.sh all > logs/week05.log 2>&1 &'
 #   bash envs/vast.sh pull                         # kéo runs/, cache/ về đúng chỗ ở máy mình
@@ -30,6 +31,12 @@ CHUNK_BASE="${CHUNK_BASE:-every8_stereo_t464}"  # split gốc của nhóm chunk,
 CHUNK_RANGE="${CHUNK_RANGE:-0,463}"
 OMNIRE_SETS=(--set renderer=3dgeer --set fastgs=true)  # cấu hình c1, c2 cũ
 LOGS="${LOGS:-logs}"
+# Giới hạn giờ mỗi bước (mặc định 4): chunks gồm 3 run OmniRe, full gồm cài đặt dữ liệu phụ và train.
+STEP_HOURS_instant="${STEP_HOURS_instant:-2}"
+STEP_HOURS_refine="${STEP_HOURS_refine:-2}"
+STEP_HOURS_dynamic="${STEP_HOURS_dynamic:-2}"
+STEP_HOURS_full="${STEP_HOURS_full:-6}"
+STEP_HOURS_chunks="${STEP_HOURS_chunks:-9}"
 RUNS_FILE="$LOGS/week05_runs.txt"
 mkdir -p "$LOGS"
 touch "$RUNS_FILE"
@@ -126,11 +133,17 @@ case "${1:-}" in
   all)
     # NuRec trước (nhanh, có kết quả sớm), OmniRe chunk sau cùng (lâu nhất). Bước lỗi không chặn
     # bước sau; mã thoát 1 nếu có bước lỗi.
+    # Mỗi bước có giới hạn giờ (STEP_HOURS_<bước>): bước treo bị dừng thay vì giữ máy tính tiền.
+    # Xong (kể cả có bước lỗi) thì ghi logs/week05.done: envs/vast_watchdog.sh kéo run về và dừng máy.
     failed=0
-    for step in instant refine dynamic full chunks; do
-      "step_$step" || { log "$step: LỖI"; failed=1; }
+    rm -f "$LOGS/week05.done"
+    for step in ${STEPS:-instant refine dynamic full chunks}; do
+      hours_var="STEP_HOURS_$step"
+      hours="${!hours_var:-}"
+      timeout --signal=INT --kill-after=300 "${hours:-4}h" bash "$0" "$step" \
+        || { log "$step: LỖI hoặc quá ${hours:-4} giờ"; failed=1; }
     done
-    status
+    status | tee "$LOGS/week05.done"
     exit "$failed"
     ;;
   status) status ;;
