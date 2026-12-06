@@ -336,6 +336,9 @@ Bước đánh giá PLY bổ sung phải giữ khả năng mở báo cáo chính
     `prep.autolabel` (backend LiDAR, camera hoặc fusion).
   - **G4 (Lớp đường):** `road/` từ `prep.road` để sinh `map.xodr` sát hình học đường thật hơn thay
     cho tuyến 2 làn giả định, và hiển thị BEV trên Studio.
+    Khi dựng `scene.usdz`, HD map gốc của dataset (`map_lanes.json`) được ưu tiên hơn artifact
+    `prep.road`; nếu thiếu cả hai thì dùng đường một làn bám quỹ đạo. Gói ghi nguồn đã chọn
+    trong `data_info.json` (`road_source`).
 - **Yêu cầu tổng quát hoá (universal, không viết cứng theo một dataset hay một kiến trúc cảm biến):**
   - Mọi stage G1–G4 đọc cảm biến qua một tầng chuẩn hoá chung từ `manifest.yaml`, không rẽ nhánh
     theo tên dataset (`nuscenes`, `waymo`, `kitti360`, `phenikaa`, `custom`).

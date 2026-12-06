@@ -93,6 +93,7 @@ model:
       stop_screen_size_at: 30000
       stop_split_at: 20000
       cull_out_of_bound: true
+      clamp_out_of_bound: false # drive2sim: true thì kẹp Gaussian ra ngoài box vào box thay vì xoá
     reg:
       sharp_shape_reg:
         w: 1.

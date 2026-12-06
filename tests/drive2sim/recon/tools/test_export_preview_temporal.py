@@ -152,3 +152,19 @@ def test_boxes_follow_object_nodes_like_run_tracks(tmp_path: Path) -> None:
     first = np.array(boxes[0]["T_object_world"][0]).reshape(4, 4)
     assert np.allclose(first[:3, :3], np.eye(3)) and first[:3, 3].tolist() == [1.0, 2.0, 3.0]
     assert export_preview._export_boxes({"Background": {}}, {}, str(tmp_path / "x")) is None
+
+
+def test_boxes_accept_smpl_root_quats_with_joint_axis(tmp_path: Path) -> None:
+    # SMPLNodes lưu quat gốc dạng (khung, người, 1, 4); trước đây làm export.preview lỗi.
+    smpl = {
+        "instances_trans": torch.tensor([[[1.0, 2, 3]], [[4.0, 5, 6]]]),
+        "instances_quats": torch.tensor([[[[1.0, 0, 0, 0]]], [[[0.0, 0, 0, 1]]]]),
+        "instances_fv": torch.tensor([[True], [True]]),
+        "instances_size": torch.tensor([[0.6, 0.6, 1.7]]),
+    }
+    config = {"model": {"SMPLNodes": {"type": "drive2sim.recon.models.nodes.SMPLNodes"}}}
+    assert export_preview._export_boxes({"SMPLNodes": smpl}, config, str(tmp_path)) == "boxes.json"
+    (box,) = json.loads((tmp_path / "boxes.json").read_text())["boxes"]
+    assert box["track_id"] == "SMPLNodes_0" and box["node"] == "SMPLNodes"
+    second = np.array(box["T_object_world"][1]).reshape(4, 4)
+    assert np.allclose(second[:3, :3], np.diag([-1.0, -1.0, 1.0]), atol=1e-6)  # quay 180° quanh z

@@ -55,7 +55,10 @@ def test_curved_opendrive_is_continuous_and_has_no_invented_markings() -> None:
     assert "paramPoly3" in text
 
 
-def test_carla_usdz_uses_explicit_road_and_records_provenance(tmp_path: Path) -> None:
+@pytest.mark.parametrize("uses_hd_map", [False, True])
+def test_carla_usdz_uses_explicit_road_and_records_provenance(
+    tmp_path: Path, uses_hd_map: bool
+) -> None:
     import json
     import zipfile
 
@@ -74,12 +77,23 @@ def test_carla_usdz_uses_explicit_road_and_records_provenance(tmp_path: Path) ->
     poses = np.tile(np.eye(4), (2, 1, 1))
     poses[1, 0, 3] = 10
     output = tmp_path / "scene.usdz"
-    write_usdz(output, "custom_test", poses, [0, 100000], {}, 0, road_file=road)
+    hd_map = None
+    if uses_hd_map:
+        hd_map = {
+            "lanes": [{"id": "1", "group": "A", "centerline": [[0, 0], [10, 0]], "width": 3.6}],
+            "connectors": [],
+        }
+    write_usdz(output, "custom_test", poses, [0, 100000], {}, 0, road_file=road, road_map=hd_map)
     with zipfile.ZipFile(output) as archive:
-        assert archive.read("map.xodr").decode() == build_xodr(road)
-        assert "road.json" in archive.namelist()
         info = json.loads(archive.read("data_info.json"))
-        assert info["road_source"]["backend"] == "lidar_traj"
+        if uses_hd_map:
+            assert "group_A" in archive.read("map.xodr").decode()
+            assert "road.json" not in archive.namelist()
+            assert info["road_source"]["backend"] == "dataset_hd_map"
+        else:
+            assert archive.read("map.xodr").decode() == build_xodr(road)
+            assert "road.json" in archive.namelist()
+            assert info["road_source"]["backend"] == "lidar_traj"
 
 
 def test_noisy_opposite_track_cannot_remove_ego_lane() -> None:

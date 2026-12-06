@@ -41,6 +41,18 @@ def test_omnire_extended_cam() -> None:
     assert TrainDrivestudioParams(method="omnire", campose=True).config_file.name == "omnire.yaml"
 
 
+def test_omnire_long_schedule() -> None:
+    assert "schedule" in load_approach("omnire").options
+    params = TrainDrivestudioParams(
+        method="omnire", renderer="3dgeer", fastgs=True, schedule="long"
+    )
+    assert params.config_file.name == "omnire_geer_fastgs_long.yaml"
+    default = TrainDrivestudioParams(method="omnire", renderer="3dgeer", fastgs=True)
+    assert default.config_file.name == "omnire_geer_fastgs.yaml"
+    with pytest.raises(ValueError, match="schedule"):
+        TrainDrivestudioParams(method="omnire", renderer="3dgs", schedule="long")
+
+
 def test_dynamic_masks_detection(tmp_path: Path) -> None:
     assert not has_dynamic_masks(tmp_path, {})
     assert has_dynamic_masks(tmp_path, {"fine_dynamic_masks": tmp_path})

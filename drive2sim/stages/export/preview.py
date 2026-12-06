@@ -4,13 +4,15 @@ Stage này chạy ``drive2sim/recon/tools/export_preview.py`` trên ``checkpoint
 stage train và ghi gói theo CONTRACTS mục 7: ``background.spz``, ``actors/<track_id>.spz``,
 ``actor_poses.json``, người (``humans/``, ``human_bones.bin``, ``human_poses.json``), trời
 (``sky_cube.jpg``), mốc thời gian (``timeline.json``), nền theo thời gian của PVG
-(``temporal/``), ``preview.json``. Studio mở gói ở trang xem 3D, phát lại xe theo khung; máy xem
+(``temporal/``), ``preview.json``, và bản đồ làn quanh quỹ đạo (``map_lanes.json``) khi cảnh
+có HD map. Studio mở gói ở trang xem 3D, phát lại xe theo khung; máy xem
 chỉ cần WebGL2, không cần GPU CUDA (ARCHITECTURE mục 2.13). Server sensorsim dùng cùng gói để đưa
 cảnh vào CARLA (``sensorsim --package``, docs/drive2sim/SIM_PACKAGE.md).
 
 File này chứa:
 - ``ExportPreviewParams``: tham số của stage.
 - ``build_command``: dựng câu lệnh export; tách riêng để test được trên máy không có GPU.
+- ``add_lens``, ``add_road_map``: ghi thêm ống kính vào ``cameras.json`` và bản đồ làn vào gói.
 - ``ExportPreviewStage``: stage đăng ký với engine.
 
 Nằm trong danh sách stage mặc định của OmniRe và Street GS (sau ``export.ply_world``); run tạo
@@ -23,6 +25,7 @@ import sys
 from pathlib import Path
 from typing import ClassVar, Optional
 
+import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
 from drive2sim.core import files
@@ -30,6 +33,7 @@ from drive2sim.core.schema import Manifest, Preview
 from drive2sim.engine.registry import register_stage
 from drive2sim.engine.stage import Stage, StageContext
 from drive2sim.engine.workdir import Workdir
+from drive2sim.sim.road_map import DEFAULT_RADIUS_M, PACKAGE_MAP_FILE, package_road_map
 from drive2sim.stages.commands import LOG_FILE, copy_cameras, run_logged
 from drive2sim.stages.train.drivestudio import FINAL_CHECKPOINT
 
@@ -43,11 +47,14 @@ class ExportPreviewParams(BaseModel):
 
     Attributes:
         min_opacity: Bỏ các Gaussian có độ mờ đục nhỏ hơn giá trị này, cho file nhỏ hơn.
+        map_radius: Giữ làn của HD map cách quỹ đạo camera không quá chừng này mét
+            (``map_lanes.json``); ảnh dựng lại chỉ đúng gần chỗ camera đã đi qua.
     """
 
     model_config = ConfigDict(extra="forbid")
 
     min_opacity: float = Field(default=0.005, ge=0, le=1)
+    map_radius: float = Field(default=DEFAULT_RADIUS_M, gt=0)
 
 
 def build_command(
@@ -123,11 +130,51 @@ def add_lens(cameras_path: Path, manifest: Manifest, scene_dir: Path) -> None:
     cameras_path.write_text(json.dumps(data), encoding="utf-8")
 
 
+def add_road_map(
+    output_dir: Path, model_dir: Path, scene_dir: Path, dataset: str, radius: float
+) -> Optional[dict]:
+    """Ghi ``map_lanes.json`` vào gói khi cảnh có HD map (``map/lanes.json``, CONTRACTS mục 2.3).
+
+    Bản đồ của cảnh được đổi sang hệ world của run (gốc là xe ở ``data.start_timestep`` trong
+    ``config.yaml`` của stage train) và cắt quanh vị trí camera trong ``cameras.json`` của gói
+    (``drive2sim/sim/road_map.py``). Server dựng ``map.xodr`` cho CARLA từ file này.
+
+    Args:
+        output_dir: Thư mục gói (đã có ``cameras.json``).
+        model_dir: Thư mục stage train (có ``config.yaml``).
+        scene_dir: Thư mục ``data/<cảnh>/``.
+        dataset: ``manifest.source.dataset`` của cảnh.
+        radius: Bán kính cắt (m).
+
+    Returns:
+        ``{"lanes", "connectors"}`` khi đã ghi, ``None`` khi cảnh không có bản đồ, gói không có
+        ``cameras.json`` hoặc không có làn nào gần quỹ đạo.
+    """
+    cameras_path = output_dir / CAMERAS_FILE
+    if not cameras_path.is_file() or not (scene_dir / "map" / "lanes.json").is_file():
+        return None
+    config_path = model_dir / "config.yaml"
+    config = (
+        yaml.safe_load(config_path.read_text(encoding="utf-8")) if config_path.is_file() else {}
+    )
+    start = int(((config or {}).get("data") or {}).get("start_timestep", 0))
+    trajectory = [
+        [pose[3], pose[7]]
+        for camera in json.loads(cameras_path.read_text(encoding="utf-8")).get("cameras", [])
+        for pose in camera.get("c2w", [])
+    ]
+    road_map = package_road_map(scene_dir, dataset, start, trajectory, radius)
+    if road_map is None:
+        return None
+    files.dump(road_map, output_dir / PACKAGE_MAP_FILE)
+    return {"lanes": len(road_map.lanes), "connectors": len(road_map.connectors)}
+
+
 @register_stage("export.preview")
 class ExportPreviewStage(Stage):
     """Xuất checkpoint cuối của run ra gói xem trước cho Spark."""
 
-    version: ClassVar[str] = "0.3.1"
+    version: ClassVar[str] = "0.3.2"
     cacheable: ClassVar[bool] = False
     uses_lidar: ClassVar[bool] = False
     inputs: ClassVar[dict[str, str]] = {"model": "model"}
@@ -165,4 +212,11 @@ class ExportPreviewStage(Stage):
             raise RuntimeError(f"export_preview.py xong nhưng không có {background}")
         copy_cameras(inputs["model"], ctx.output_dir)
         add_lens(ctx.output_dir / CAMERAS_FILE, ctx.scene.manifest, scene_dir)
+        add_road_map(
+            ctx.output_dir,
+            inputs["model"],
+            scene_dir,
+            ctx.scene.manifest.source.dataset,
+            params.map_radius,
+        )
         return {"preview": ctx.output_dir}

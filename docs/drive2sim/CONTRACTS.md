@@ -57,6 +57,7 @@ data/<scene_id>/
 ├── reports/rig.json            # sơ đồ camera, quỹ đạo xe (mục 3.3)
 ├── reports/lidar_check.json    # LiDAR chiếu lên ảnh: số liệu (mục 3.4)
 ├── reports/lidar_overlay/      # ảnh LiDAR chồng lên ảnh, <khung>_<camera>.jpg (mục 3.4)
+├── map/lanes.json              # làn của HD map quanh quỹ đạo (mục 2.3), nếu dataset có (nuPlan)
 └── kaggle_scene.json            # chỉ có khi cảnh ingest trên Kaggle (mục 9.4)
 ```
 
@@ -113,6 +114,31 @@ available:
 - Thay đổi từ `0.1`: bỏ phần `ncore` (dữ liệu chuẩn không còn là NCore); file `0.x` không đọc được nữa.
 - `cameras[].model` ghi đúng mô hình trong nguồn, nên có thể là `ideal_pinhole` (với nguồn NCore); approach chỉ khai báo nhận ba mô hình chuẩn (mục 10.3), và `ideal_pinhole` được coi là `opencv_pinhole` với hệ số méo bằng 0. Mỗi camera ghi mô hình riêng; một cảnh có thể có cả camera pinhole lẫn mắt cá (KITTI-360). `track` của cảnh là `fisheye` khi có ít nhất một camera thuộc track fisheye. Engine vẫn kiểm từng camera của split với mô hình approach nhận (mục 4.2), nên approach chỉ vẽ pinhole bị khoá trên split có camera mắt cá.
 - Các giá trị trong ví dụ chỉ minh hoạ định dạng.
+
+### 2.3 `map/lanes.json`: bản đồ làn
+
+Làn đường của HD map do dataset cung cấp, quanh quỹ đạo của cảnh. Server CARLA dựng mạng đường (`map.xodr`) từ đây thay cho con đường một làn bám quỹ đạo (mục 7, `docs/drive2sim/SIM_PACKAGE.md` mục 7). Không bắt buộc; hiện chỉ nuPlan ghi (`drive2sim/ingest/maps/nuplan.py`): `scene ingest` ghi khi nguồn có `maps/` cạnh `nuplan-v1.1/`, cảnh có trước hoặc bản đồ tải sau thì ghi bằng `d2s scene map <scene_id> --source <thư mục gốc>`.
+
+```json
+{
+  "schema_version": "d2s-map/0.1",
+  "source": "nuplan",
+  "map_version": "us-nv-las-vegas-strip/9.15.1915",
+  "frame": "ego_pose",
+  "lanes": [
+    {"id": "63084", "group": "65621", "centerline": [[664453.8, 3996436.6], [664455.7, 3996436.6]], "width": 3.46},
+    {"id": "63085", "group": "65621", "centerline": [[664453.8, 3996433.1], [664455.7, 3996433.1]], "width": 3.46}
+  ],
+  "connectors": [
+    {"id": "63905", "from_lane": "63084", "to_lane": "67164", "intersection": "59988", "centerline": [[664455.7, 3996436.6], [664470.2, 3996440.0]], "width": 3.5}
+  ]
+}
+```
+
+- `frame`: `ego_pose` là hệ của `ego_pose/<khung>.txt` trong cảnh (nuPlan: UTM theo mã EPSG ở cột `ego_pose.epsg` của log, mét); `world` là hệ world của run (bản trong gói, mục 7). Điểm là `[x, y]` (bản đồ không có độ cao).
+- `lanes[].centerline`: tâm làn theo chiều xe chạy. `group`: các làn cùng chiều cạnh nhau (nuPlan `lane_group_fid`); CARLA dựng mỗi nhóm thành một road nhiều làn. `width`: bề rộng (m). `speed_limit` (m/s, không bắt buộc) chỉ ghi khi bản đồ có số đúng.
+- `connectors[]`: đoạn nối từ cuối làn `from_lane` sang đầu làn `to_lane` (nuPlan `lane_connectors`), `intersection` là ngã tư chứa nó nếu có.
+- nuPlan: tâm từ `baseline_paths`, chiếu từ kinh độ, vĩ độ sang UTM bằng công thức Krüger (`ingest/maps/projection.py`, không cần pyproj); bề rộng là diện tích polygon (`lanes_polygons`, `gen_lane_connectors_scaled_width_polygons`) chia chiều dài tâm, giới hạn 2,5–6 m. Trường `width` (12) và `max_speed` (25) của `lanes_polygons` không dùng: mọi làn của Las Vegas, Singapore, Boston đều ghi đúng hai số đó, trong khi bề rộng đo từ polygon là 3,5–4,6 m (đo 04/12/2026). Giữ làn có điểm cách quỹ đạo của cảnh không quá 100 m.
 
 ## 3. Split và báo cáo kiểm tra
 
@@ -289,7 +315,7 @@ Ví dụ trên là dạng đích: stage `init.*` chưa có (ARCHITECTURE mục 4
 - Preset chỉ là cách điền nhanh các mục cấu hình. `run.json` ghi tên preset (`approach.preset`) chỉ khi cấu hình cuối đúng bằng preset đó; người dùng chọn preset rồi chỉnh một mục cấu hình khác đi (Studio, hoặc `--preset` kèm `--set` ở CLI) thì `preset` là `null`. Studio làm mờ lựa chọn vi phạm ràng buộc với các mục cấu hình đang chọn, kèm mục cấu hình cần đổi và `reason`.
 - Tham số cuối cùng của một stage được gộp theo thứ tự: mặc định của stage → `params` trong file → preset → lựa chọn của người dùng (Studio hoặc `--set` của CLI).
 - `codebase`: `drivestudio` là trainer DriveStudio trong `drive2sim/recon/`, chạy trong môi trường chính. `external:<tên>` là codebase ngoài, môi trường riêng (mục 9). Thư viện `gsplat-geer` cung cấp renderer cho DriveStudio, không phải một codebase của approach.
-- `train.drivestudio` chọn **một file config có sẵn** trong `drive2sim/configs/methods/` theo năm tham số `method`, `renderer`, `campose`, `fastgs`, `fastergs` (bảng `CONFIG_FILES` trong `drive2sim/stages/train/drivestudio.py`), không tự sửa tham số train. Ví dụ `streetgs` + `3dgeer` + `fastgs: true` dùng `streetgs_geer_fastgs.yaml`. Tổ hợp chưa có file config bị từ chối khi kiểm tra tham số, và file approach khai báo `constraints` để Studio, CLI khoá sẵn các tổ hợp đó.
+- `train.drivestudio` chọn **một file config có sẵn** trong `drive2sim/configs/methods/` theo năm tham số `method`, `renderer`, `campose`, `fastgs`, `fastergs` (bảng `CONFIG_FILES` trong `drive2sim/stages/train/drivestudio.py`), không tự sửa tham số train. Ví dụ `streetgs` + `3dgeer` + `fastgs: true` dùng `streetgs_geer_fastgs.yaml`. Tham số `schedule` (`default` hoặc `long`, 04/12/2026) chọn lịch train dài 81.000 bước (`omnire_geer_fastgs_long.yaml`, bảng `LONG_SCHEDULE_FILES`), chỉ cho OmniRe, 3dgeer, FastGS. Tham số `trainer.fastgs.prune_opacity_exclude` (mặc định `[]`) loại lớp Gaussian khỏi luật prune theo opacity của FastGS. Tổ hợp chưa có file config bị từ chối khi kiểm tra tham số, và file approach khai báo `constraints` để Studio, CLI khoá sẵn các tổ hợp đó.
 
 ### 4.2 Điều kiện chạy
 
@@ -740,6 +766,7 @@ runs/.../<run_id>/d2s/stages/export.preview/
 ├── timeline.json                # mốc thời gian của từng khung (từ 0.3), nếu cảnh có mốc thật
 ├── boxes.json                   # box và pose box từng khung của xe, người (từ 0.3), nếu có
 ├── temporal/background.npz      # tham số thời gian của nền PVG (từ 0.3), nếu có
+├── map_lanes.json               # bản đồ làn quanh quỹ đạo, hệ world (mục 2.3), nếu cảnh có
 └── cameras.json                 # chép từ stage train, nếu có
 ```
 
@@ -791,6 +818,7 @@ runs/.../<run_id>/d2s/stages/export.preview/
   - `sky_raw`: `sky_cube.npz` chứa mảng `atlas` float16 cùng bố cục 3 cột × 2 hàng với `sky_cube.jpg` nhưng **không kẹp** `[0, 1]`, đúng giá trị `EnvLight` trả (trainer chỉ kẹp sau khi ghép trời và chỉnh màu). Server dùng file này; trang Xem 3D vẫn dùng JPEG. Đo (SIM_PACKAGE mục 6.3): PVG `f348` 30–32 → 49–50 dB, Street GS `d8df` 37–39 → 42–44 dB so với ảnh của run; thêm 13–32 MB mỗi gói.
   - `boxes`: `boxes.json` = `{"boxes": [{"track_id": "<tên node>_<chỉ số>", "node": "RigidNodes" | "SMPLNodes" | "DeformableNodes", "size": [dài, rộng, cao], "T_object_world": [F khung] 16 số theo hàng | null}]}`, box của mọi node vật có `instances_*` (cùng tensor mà đường `--run` đọc). Cùng `cameras.json` (có ống kính), `timeline.json` và `background.spz` (đo độ cao rig), file này đủ để dựng `scene.usdz` cho CARLA từ gói (`sim/carla_package.py`, `sensorsim --package --build-usdz`).
   - Gói 0.2 vẫn đọc được: thiếu trường thì lấy mặc định ở trên.
+- `map_lanes.json` (stage `export.preview` 0.3.2, không thêm trường vào `preview.json`): `map/lanes.json` của cảnh (mục 2.3) đổi sang hệ world của run rồi cắt, giữ làn và đoạn nối có điểm cách vị trí camera trong `cameras.json` không quá `map_radius` (tham số của stage, mặc định 50 m: ảnh dựng lại chỉ đúng gần chỗ camera đã đi qua). Phép đổi là `inv(ego_pose[data.start_timestep])`, đúng với dataset mà loader DriveStudio lấy world là pose xe ở khung đầu của run (`WORLD_FROM_FIRST_EGO_DATASETS` trong `sim/road_map.py`, hiện là nuPlan: `recon/data/loaders/nuplan.py`); dataset khác chưa ghi file này. Có file thì `scene.usdz` dựng từ gói dùng mạng làn của bản đồ (`sim/opendrive_lanes.py`).
 
 ### 7.1 Kiểm hợp đồng trước khi dùng gói trong mô phỏng
 
@@ -1161,6 +1189,7 @@ Lệnh có dạng `d2s <nhóm> <hành động> [tuỳ chọn]`. Tuỳ chọn dà
 | `d2s scene list` / `d2s scene show <scene_id>` | Liệt kê cảnh; xem manifest và báo cáo |
 | `d2s scene delete <scene_id>` | Xoá dữ liệu chuẩn, split, cache và run của cảnh; hỏi xác nhận |
 | `d2s scene timestamps <scene_id> [--source <thư mục gốc>] [--force]` | Ghi bù `timestamps.txt` (mục 2.1) cho cảnh ingest trước 28/11/2026, bằng script tiền xử lý của dataset chỉ chạy bước mốc thời gian, kiểm tra hợp lệ trước khi chép vào cảnh rồi kiểm tra lại; cần dữ liệu gốc trên máy (`--source`, cảnh có `raw_source.json` thì lấy từ đó); `--force` ghi đè file đã có (kể cả khi file cũ hỏng); chỉ ghi `timestamps.txt` và trường `source.output_version` của manifest |
+| `d2s scene map <scene_id> --source <thư mục gốc>` | Ghi `map/lanes.json` (mục 2.3) từ HD map của dataset cho cảnh đã ingest; chỉ đọc file log và bản đồ trong thư mục gốc; hiện hỗ trợ nuPlan |
 | `d2s scene rig <scene_id>` | Ghi `reports/rig.json` (mục 3.3) cho cảnh đã ingest, rồi kiểm tra lại; cần PyTorch |
 | `d2s scene lidar-check <scene_id>` | Chiếu LiDAR lên ảnh, ghi `reports/lidar_check.json`, `reports/lidar_overlay/` (mục 3.4) rồi kiểm tra lại; mã thoát 1 khi có cảnh báo `projection.*`; cần PyTorch và ảnh trên máy |
 | `d2s split create <scene_id> --strategy every_nth_frame:8 [--cameras <id,...>] [--frame-range <đầu>,<cuối>] [--test-only-cameras <id,...>] [--split <split_id>]` | Tạo split; mặc định mọi camera và cả cảnh, tên theo mục 10.1. `--test-only-cameras` (từ `d2s-split/0.2`) là camera chỉ test, không train (mục 3.1), phải nằm trong cảnh; nên đặt `--split` riêng vì tên mặc định trùng split cùng camera mà train hết. API Studio (`POST .../splits`) chưa nhận trường này |
@@ -1322,7 +1351,7 @@ Route đã có (`drive2sim/studio/api/routes/`):
 | `GET/POST /api/runs/{run_id}/edits` | GET: `items`, `total`, `fingerprint`, từng meta có `fingerprint_ok`, `parent_missing`. POST: `{name, parent, edit}`, trả meta (`201`); vân tay lệch `409`, nội dung sai `400` |
 | `GET/DELETE /api/runs/{run_id}/edits/{edit_id}` | GET: `meta`, `edit`, `fingerprint_ok`, `missing_tracks`; DELETE: `removed`; không có edit `404` |
 | `GET/PUT/DELETE /api/runs/{run_id}/edits/draft` | GET: `draft` hoặc null, `fingerprint_ok`; PUT: `{base, name, edit}`, trả `draft`; DELETE: `removed`. Khai báo route trước `{edit_id}`. Các route actor/edit yêu cầu gói có `done`, thiếu trả `409` |
-| `POST /api/runs/{run_id}/renders` | Thân `{"name": "...", "params": {...}}` với `params` cùng tên tham số của `render.novel` (`camera`, `shift_right_m`, `shift_up_m`, `yaw_deg`, `pitch_deg`, `model`, `fov_deg`, `width`, `height`, `frames`, `fps`, `preset`, `fixer`, `fixer_mode`, `fixer_dtype`); tạo `render_id`, đặt lại stage rồi xếp run vào hàng đợi; trả `{"render_id"}` (`202`). Approach dưới L2 hoặc run chưa có checkpoint trên máy (run Kaggle, Colab chưa `pull`): `422 level_too_low`; run đang chạy hoặc đang render: `409` | `render novel` |
+| `POST /api/runs/{run_id}/renders` | Thân `{"name": "...", "params": {...}}` với `params` cùng tên tham số của `render.novel` (`camera`, `shift_right_m`, `shift_up_m`, `yaw_deg`, `pitch_deg`, `model`, `fov_deg`, `width`, `height`, `frames`, `fps`, `preset`, `fixer`, `fixer_mode`, `fixer_dtype`, `keep_frames`, `chase_distance_m`, `chase_elevation_deg`, `chase_shift_right_m`; ba tham số `chase_*` chỉ dùng với `preset: chase`); tạo `render_id`, đặt lại stage rồi xếp run vào hàng đợi; trả `{"render_id"}` (`202`). Approach dưới L2 hoặc run chưa có checkpoint trên máy (run Kaggle, Colab chưa `pull`): `422 level_too_low`; run đang chạy hoặc đang render: `409` | `render novel` |
 | `DELETE /api/runs/{run_id}/renders/{render_id}` | Xoá một lần render; `409` khi run đang chạy | `render delete` |
 | `GET /api/cache[?scene_id=&refresh=false]`, `POST /api/cache/gc` | Liệt kê (kèm `size_bytes`, `used_by`; đệm ngắn hạn 20 giây để tránh quét đĩa lặp lại trên ổ lớn, truyền `refresh=1` hoặc sau khi dọn/xoá/xong run sẽ tính lại ngay); dọn, thân `scene_id`, `dry_run` | `cache list`, `cache gc` |
 | `GET /files/<đường dẫn>` | File trong `D2S_WORKDIR`; đường dẫn ra ngoài thư mục làm việc trả `404` | |
@@ -1419,6 +1448,10 @@ Run cũ thiếu digest dùng cảnh hiện tại, giữ khả năng đọc dữ 
 Mask hiệu lực ưu tiên file cảnh, xác nhận `none`, rồi asset mặc định. Mask cảm biến theo khung
 vẫn được giữ. NuRec rectify mask theo ảnh; MCGS khử méo ảnh pinhole và mask theo cùng K.
 Camera `test_only_cameras` không vào context hoặc refinement của NuRec; metric ghi ở `shifted`.
+
+Từ `train.nurec` 0.4.0, tham số `rectify_front` (mặc định tắt; bật mặc định từ 0.5.0, split không có `image_00` thì bỏ qua) ghi clip rectify của `image_00` vào `<model>/rectified_clip/` (cùng tên file JSON, itar khác symlink); chỉ lệnh `nurec_predict.py` đọc clip này. `train_stats.json` có thêm `rectify_front`. Intrinsics đích ở `external/nurec/tools/nv_front_wide_120.json`.
+
+Từ `prep.ncore` 0.3.0 (tham số `rig_frame`, mặc định `pose`), clip KITTI-360 có hệ rig lấy trục của hệ pose GPS/IMU (FLU, nằm ngang theo thân xe), gốc vẫn ở camera `image_00`; world đặt gốc ở vị trí rig khung đầu, `+x` theo hướng xe khung đầu và `+z` là trục lên của world KITTI-360 (trọng lực). Trước 0.3.0 trục rig theo camera `image_00` (chúc xuống khoảng 5°), nên `+z` của world nghiêng theo và công cụ coi `+z` là trục lên (`ncore_render_chase.py`) dựng Reality View nghiêng 4–8°. `official_infos.json` có thêm khoá `LIDAR_TO_POSE` (Velodyne → hệ pose, 4×4); đường ROSA đọc `calibration/calib_cam_to_pose.txt` và `calib_cam_to_velo.txt`. Hàm hình học ở `external/nurec/tools/kitti360_rig.py`.
 
 Từ `train.nurec` 0.3.0, stage ghi `context_frames.json` trong thư mục model: ánh xạ tên sensor
 NCore sang danh sách timestamp micro giây được phép lấy làm context. Danh sách là giao của
@@ -1553,6 +1586,11 @@ PNG được thay bằng rename nguyên tử; khoá trong tiến trình Studio b
 ### Artifact đường G4 (d2s-road/0.1, 05/12/2026)
 
 `prep.road` tạo `road.json`, `map.xodr`, `report.json` trong artifact cache (không ghi data).
+
+Khi CARLA dựng `scene.usdz`, thứ tự nguồn đường là `map_lanes.json` (HD map dataset),
+artifact `prep.road` được chọn bằng `road_cache_key`, rồi đường bám quỹ đạo.
+`data_info.json.road_source.backend` tương ứng là `dataset_hd_map`, backend của artifact,
+hoặc `trajectory_assumption`; chỉ nguồn artifact mới ghi thêm `road.json` vào USDZ.
 RoadFile chứa scene_id, driving_side, reference_line, lane_offset, lanes, provenance, quality,
 validation. Lane.source là observed/assumed/surface; quality.lane_width_source là data/default.
 Provenance.geometry_source là lidar/depth/trajectory. Schema nằm core/schema.py; chi tiết ở

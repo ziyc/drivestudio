@@ -10,7 +10,9 @@ chỉ từ các file của gói (CONTRACTS mục 7, ``docs/drive2sim/SIM_PACKAGE
 - mốc thời gian: ``timeline.json``, không có thì mốc giả 10 Hz như renderer (CONTRACTS mục 8);
 - độ cao rig so với mặt đường: đo từ tâm Gaussian trong ``background.spz``
   (``rig_height_from_points``, cùng cách với đường ``--run``);
-- xe, người: ``boxes.json`` (cùng tensor ``instances_*`` mà ``run_tracks`` đọc).
+- xe, người: ``boxes.json`` (cùng tensor ``instances_*`` mà ``run_tracks`` đọc);
+- bản đồ: ``map_lanes.json`` nếu cảnh có HD map (CONTRACTS mục 2.3): ``map.xodr`` là mạng làn của
+  bản đồ (``opendrive_lanes.py``) thay cho con đường một làn bám quỹ đạo.
 
 File này chứa:
 - ``package_parts``: mọi phần của ``scene.usdz`` (tham số cho ``carla_scene.write_usdz``).
@@ -41,6 +43,7 @@ from drive2sim.sim.renderer import SYNTHETIC_STEP_US, CameraSpec
 
 PREVIEW_FILE = "preview.json"
 CAMERAS_FILE = "cameras.json"
+MAP_FILE = "map_lanes.json"
 
 
 def _camera_spec(camera: dict) -> CameraSpec:
@@ -107,8 +110,8 @@ def package_parts(
         cameras: Camera cần đưa vào (mặc định: mọi camera của gói).
 
     Returns:
-        Tham số cho ``carla_scene.write_usdz`` cộng ``rig_height_source``, ``track_counts`` và
-        ``skipped``.
+        Tham số cho ``carla_scene.write_usdz`` (kể cả ``road_map`` khi gói có
+        ``map_lanes.json``) cộng ``rig_height_source``, ``track_counts`` và ``skipped``.
 
     Raises:
         ValueError: Nếu gói thiếu ``cameras.json``, camera thiếu ống kính, hoặc số mốc thời gian
@@ -162,8 +165,11 @@ def package_parts(
                 if actor_id_for_track(box["track_id"]) in preview.get("rigid_actors", [])
             ),
         )
+    map_path = package / MAP_FILE
+    road_map = json.loads(map_path.read_text(encoding="utf-8")) if map_path.is_file() else None
     return {
         "scene_id": scene_id,
+        "road_map": road_map,
         "rig_world": rig_world,
         "stamps_us": stamps,
         "cameras": entries,
@@ -191,7 +197,8 @@ def write_package_usdz(
         out: File ``scene.usdz`` cần ghi.
         scene_id: ``sequence_id`` trong CARLA.
         workdir_root: Nguồn cảnh và cache khi chọn road_cache_key.
-        road_cache_key: Artifact đường cùng cảnh; None giữ tuyến giả định cũ.
+        road_cache_key: Artifact đường tự dựng cùng cảnh; gói có bản đồ làn HD map
+            (``map_lanes.json``) thì bản đồ đó được ưu tiên (``carla_scene.write_usdz``).
         **kwargs: ``rig_height``, ``objects``, ``cameras`` của ``package_parts``.
 
     Returns:
@@ -220,6 +227,7 @@ def write_package_usdz(
         parts["rig_height"],
         tracks=parts["tracks"],
         producer="drive2sim carla_package.py",
+        road_map=parts["road_map"],
         road_file=road,
     )
     stats.update(

@@ -8,6 +8,11 @@ from torch.nn import Parameter
 from drive2sim.recon.models.modules import ConditionalDeformNetwork
 from drive2sim.recon.models.gaussians.basics import *
 from drive2sim.recon.models.gaussians.vanilla import VanillaGaussians
+from drive2sim.recon.utils.cull_report import (
+    attribute_culls,
+    count_reasons,
+    format_cull_report,
+)
 
 logger = logging.getLogger()
 
@@ -229,11 +234,29 @@ class RigidNodes(VanillaGaussians):
         """
         This function deletes gaussians with under a certain opacity threshold
         """
-        n_bef = self.num_points
         # cull transparent ones
-        culls = (self.get_opacity.data < self.ctrl_cfg.cull_alpha_thresh).reshape(-1)
+        low_opacity = (self.get_opacity.data < self.ctrl_cfg.cull_alpha_thresh).reshape(-1)
+        culls = low_opacity
+        out_of_bound = toobigs = big_screen = None
         if self.ctrl_cfg.cull_out_of_bound:
-            culls = culls | self.get_out_of_bound_mask()
+            out_of_bound = self.get_out_of_bound_mask()
+            # drive2sim: ghi mức vượt box (cm) để biết Gaussian ra ngoài box bao xa
+            overshoot_cm = self.get_out_of_bound_overshoot()[out_of_bound] * 100
+            if overshoot_cm.numel() > 0:
+                print(
+                    f"     OOB [{getattr(self, 'class_prefix', '')}]: {overshoot_cm.numel()} vượt box, "
+                    f"p50 {overshoot_cm.median():.1f} cm, "
+                    f"p90 {torch.quantile(overshoot_cm.float(), 0.9):.1f} cm, "
+                    f"max {overshoot_cm.max():.1f} cm"
+                )
+            if self.ctrl_cfg.get("clamp_out_of_bound", False):
+                # drive2sim: kẹp vị trí vào box thay vì xoá. Điểm LiDAR của xe nằm sát mặt box nên
+                # chỉ cần trôi vài cm là ra ngoài và bị cull (KITTI-360: ~43% Gaussian xe mất ở
+                # lần cull đầu); xem docs/experiments/long_drive_fullopt_vast.md mục 4.1.
+                self.clamp_to_boxes()
+                out_of_bound = None
+            else:
+                culls = culls | out_of_bound
         if self.step > self.ctrl_cfg.reset_alpha_interval:
             # cull huge ones
             toobigs = (
@@ -244,8 +267,19 @@ class RigidNodes(VanillaGaussians):
             if self.step < self.ctrl_cfg.stop_screen_size_at:
                 # cull big screen space
                 assert self.max_2Dsize is not None
-                culls = culls | (self.max_2Dsize > self.ctrl_cfg.cull_screen_size).reshape(-1)
+                big_screen = (self.max_2Dsize > self.ctrl_cfg.cull_screen_size).reshape(-1)
+                culls = culls | big_screen
+        culls_before_fastgs = culls
         culls = self.fastgs_extra_culls(culls)
+        # drive2sim: ghi lý do cull theo lớp (chỉ log, không đổi tập bị cull)
+        reasons = {
+            "opacity": low_opacity,
+            "oob": out_of_bound,
+            "big": toobigs,
+            "screen": big_screen,
+            "fastgs": culls & ~culls_before_fastgs,
+        }
+        counts = attribute_culls(reasons)
         self._means = Parameter(self._means[~culls].detach())
         self._scales = Parameter(self._scales[~culls].detach())
         self._quats = Parameter(self._quats[~culls].detach())
@@ -255,7 +289,9 @@ class RigidNodes(VanillaGaussians):
         self._opacities = Parameter(self._opacities[~culls].detach())
         self.point_ids = self.point_ids[~culls]
 
-        print(f"     Cull: {n_bef - self.num_points}")
+        print(
+            format_cull_report(counts, count_reasons(reasons), getattr(self, "class_prefix", ""))
+        )
         return culls
 
     def split_gaussians(self, split_mask: torch.Tensor, samps: int = 2) -> Tuple:
@@ -304,6 +340,16 @@ class RigidNodes(VanillaGaussians):
         dup_quats = self._quats[dup_mask]
         dup_ids = self.point_ids[dup_mask]
         return dup_means, dup_feature_dc, dup_feature_rest, dup_opacities, dup_scales, dup_quats, dup_ids
+
+    def get_out_of_bound_overshoot(self) -> torch.Tensor:
+        """Mức vượt box (mét) của từng Gaussian: ``max(|toạ độ cục bộ| - nửa cạnh box)``, âm là trong box."""
+        per_pts_size = self.instances_size[self.point_ids[..., 0]]
+        return (self._means.detach().abs() - per_pts_size / 2).max(dim=-1).values
+
+    def clamp_to_boxes(self) -> None:
+        """Kẹp vị trí (hệ cục bộ của vật) của mọi Gaussian vào box của vật đó, tại chỗ."""
+        half = self.instances_size[self.point_ids[..., 0]] / 2
+        self._means.data = torch.max(torch.min(self._means.data, half), -half)
 
     def get_out_of_bound_mask(self):
         """

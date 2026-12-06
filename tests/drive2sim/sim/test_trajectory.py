@@ -82,3 +82,40 @@ def test_build_and_file_roundtrip_real_and_synthetic() -> None:
     # Kiểm tra độ dài góc quay trên pose đã đọc lại
     angle = math.degrees(math.acos(np.clip(poses_out[0][1][2, 2], -1.0, 1.0)))
     assert angle == pytest.approx(15.0, abs=1e-6)
+
+
+def _straight_source(count: int = 30) -> list:
+    np = pytest.importorskip("numpy")
+    poses = []
+    for i in range(count):
+        pose = np.eye(4)
+        pose[:3, 0], pose[:3, 1], pose[:3, 2] = [0, -1, 0], [0, 0, -1], [1, 0, 0]
+        pose[:3, 3] = [float(i), 0.0, 2.0]
+        poses.append((i, pose))
+    return poses
+
+
+def test_chase_trajectory_without_offset_equals_chase_poses() -> None:
+    np = pytest.importorskip("numpy")
+    from drive2sim.sim import chase
+    from drive2sim.sim.trajectory import chase_trajectory
+
+    source, up, ground = _straight_source(), np.array([0.0, 0.0, 1.0]), np.zeros(30)
+    expected = chase.chase_poses(source, ground, up, 10.0)
+    got = chase_trajectory(source, ground, up, 10.0)
+    assert [f for f, _ in got] == [f for f, _ in expected]
+    assert all(np.array_equal(a, b) for (_, a), (_, b) in zip(got, expected))
+
+
+def test_chase_trajectory_applies_rig_and_camera_offset() -> None:
+    np = pytest.importorskip("numpy")
+    from drive2sim.sim import chase
+    from drive2sim.sim.trajectory import Offset, chase_trajectory
+
+    source, up, ground = _straight_source(), np.array([0.0, 0.0, 1.0]), np.zeros(30)
+    rig = chase.ChaseRig(distance_m=12.0, elevation_deg=24.0)  # rig chưa thấy (notebook 19)
+    base = chase.chase_poses(source, ground, up, 10.0, rig=rig)
+    got = chase_trajectory(source, ground, up, 10.0, rig=rig, offset=Offset(shift_right_m=1.5))
+    for (_, a), (_, b) in zip(base, got):
+        assert np.allclose(b[:3, 3], a[:3, 3] + 1.5 * a[:3, 0], atol=1e-9)
+        assert np.allclose(b[:3, :3], a[:3, :3])

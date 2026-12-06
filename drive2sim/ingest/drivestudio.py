@@ -354,7 +354,8 @@ def ingest_drivestudio(
 
     Các bước: đổi tên chuỗi sang ``--scene_ids``; chạy script trong ``data/.ingest/<scene_id>/``;
     tìm thư mục cảnh và chuyển tới ``data/<scene_id>/``; ghi ``manifest.yaml``,
-    ``reports/validation.json``, và lưu log của script ở ``reports/ingest_log.txt``. Thư mục tạm
+    ``reports/validation.json``, ``map/lanes.json`` (nuPlan, khi nguồn có ``maps/``), và lưu log
+    của script ở ``reports/ingest_log.txt``. Thư mục tạm
     bị xoá khi xong; nếu lỗi thì giữ lại để xem log.
 
     Args:
@@ -418,6 +419,11 @@ def ingest_drivestudio(
         camera_model=source.camera_model,
     )
     files.dump(manifest, scene_dir / "manifest.yaml")
+    if dataset == "nuplan":
+        # HD map quanh quỹ đạo (CONTRACTS mục 2.3); nguồn không kèm maps/ thì cảnh vẫn dùng được
+        from drive2sim.ingest.maps.nuplan import scene_map_optional
+
+        scene_map_optional(scene_dir, raw_dir)
     files.dump(validate_scene(scene_dir, manifest), scene_dir / "reports" / "validation.json")
     return scene_dir
 

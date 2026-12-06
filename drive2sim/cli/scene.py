@@ -12,6 +12,7 @@ File này chứa:
 - ``rig_scene``: tạo ``reports/rig.json`` (sơ đồ camera, quỹ đạo xe) cho một cảnh.
 - ``lidar_check_scene``: chiếu LiDAR lên ảnh (ảnh chồng, ``reports/lidar_check.json``) rồi kiểm
   tra lại.
+- ``map_scene``: ghi ``map/lanes.json`` (làn của HD map quanh quỹ đạo) cho cảnh đã ingest.
 """
 
 import argparse
@@ -35,6 +36,7 @@ from drive2sim.ingest.dispatch import (
     run_ingest,
 )
 from drive2sim.ingest.drivestudio import IngestError, backfill_timestamps
+from drive2sim.ingest.maps import nuplan as nuplan_map
 from drive2sim.ingest.reports import revalidate, scene_reports
 from drive2sim.ingest.validate import validate_scene
 
@@ -125,6 +127,16 @@ def register(
         help="ghi đè timestamps.txt đã có (kể cả khi file hiện có hỏng)",
     )
     ts.set_defaults(handler=timestamps_scene)
+    road_map = actions.add_parser(
+        "map",
+        parents=[common],
+        help="ghi map/lanes.json (làn của HD map quanh quỹ đạo) cho cảnh đã ingest",
+    )
+    road_map.add_argument("scene_id")
+    road_map.add_argument(
+        "--source", type=Path, required=True, help="thư mục dữ liệu gốc (có file log và maps/)"
+    )
+    road_map.set_defaults(handler=map_scene)
 
 
 # Tuỳ chọn của scene ingest, theo thứ tự in ra lệnh (``ingest_arguments``): tên cờ, tên thuộc tính.
@@ -642,4 +654,37 @@ def prepare_scene(args: argparse.Namespace) -> int:
         "output_dir": str(result.output_dir),
     }
     emit(args, payload, f"{result.stage_id}: {result.output_dir}")
+    return 0
+
+
+def map_scene(args: argparse.Namespace) -> int:
+    """Ghi ``map/lanes.json`` cho một cảnh đã ingest từ HD map của dataset (CONTRACTS mục 2.3).
+
+    Ingest nuPlan ghi file này khi nguồn có ``maps/``; lệnh này dùng cho cảnh ingest trước đó hoặc
+    khi bản đồ tải về sau. Chỉ đọc file log và bản đồ, không đụng tới ảnh, LiDAR.
+
+    Args:
+        args: Tham số dòng lệnh, có ``scene_id`` và ``source``.
+
+    Returns:
+        ``0`` khi đã ghi.
+
+    Raises:
+        CommandError: Nếu cảnh không có, không phải dataset có HD map, hoặc thiếu log, bản đồ.
+    """
+    workdir = Workdir.from_env(args.workdir)
+    scene_dir = workdir.scene_dir(args.scene_id)
+    if not (scene_dir / "manifest.yaml").is_file():
+        raise CommandError(f"không có cảnh {args.scene_id}")
+    try:
+        result = nuplan_map.write_scene_map(scene_dir, args.source)
+    except (ValueError, FileNotFoundError) as error:
+        raise CommandError(str(error)) from None
+    result["path"] = workdir.relative(Path(result["path"]))
+    emit(
+        args,
+        result,
+        f"đã ghi {result['path']} ({result['map_version']}): {result['lanes']} làn, "
+        f"{result['connectors']} đoạn nối",
+    )
     return 0

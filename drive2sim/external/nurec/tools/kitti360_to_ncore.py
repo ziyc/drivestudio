@@ -11,8 +11,15 @@ data_2d_raw/<seq>_image_0X.tar, data_3d_raw/<seq>.tar).
 
 Conventions (match NVIDIA's NCore clips):
 - camera frames are OpenCV (x right, y down, z forward);
-- the rig frame is FLU (x forward, y left, z up) with its origin at camera image_00;
-- the world frame is the rig pose of the first converted frame.
+- the rig frame is FLU (x forward, y left, z up) with its origin at camera image_00. With
+  --rig-frame pose (default) its axes are those of KITTI-360's pose frame (GPS/IMU, FLU, level
+  with the car body), so the rig is level even though image_00 is pitched down ~5 degrees; with
+  --rig-frame camera (old behaviour) its axes are image_00's axes, re-labelled to FLU;
+- the world frame has its origin at the first rig position and +x along the first rig heading.
+  With --rig-frame pose, +z is KITTI-360's world up (gravity), not the first rig's up axis, so
+  the world is level; with --rig-frame camera it is the full first rig pose (old behaviour).
+  Tools that treat world +z as up (ncore_render_chase.py) need the level world: with the old
+  camera rig, +z is tilted by image_00's pitch and a chase camera rolls 4-8 degrees.
 
 Cameras:
 - image_00 / image_01: rectified perspective images -> OpenCV pinhole, no distortion;
@@ -33,6 +40,7 @@ import io
 import json
 import pickle
 import pickle_compat  # reads NumPy-2 pickles on NumPy 1.x (tools/pickle_compat.py)
+from kitti360_rig import level_cam0_to_rig, lidar_to_pose_from_calibration, world_anchor  # drive2sim
 import sys
 import tarfile
 from pathlib import Path
@@ -82,6 +90,8 @@ FISHEYE_MAX_ANGLE = 1.45  # range of the MEI -> Kannala-Brandt fit
 FTHETA_MAX_ANGLE = 1.6  # 92 deg: radius ~658 px, the edge of the KITTI-360 fisheye image circle
 # OpenCV camera (x right, y down, z fwd) -> FLU rig (x fwd, y left, z up)
 R_CAM_TO_FLU = np.array([[0, 0, 1, 0], [-1, 0, 0, 0], [0, -1, 0, 0], [0, 0, 0, 1]], dtype=np.float64)
+# drive2sim: key in official_infos.json (next to CAM_*) holding Velodyne -> pose frame, 4x4
+LIDAR_TO_POSE_KEY = "LIDAR_TO_POSE"
 
 
 def log(msg: str) -> None:
@@ -89,7 +99,12 @@ def log(msg: str) -> None:
 
 
 # ------------------------------------------------------------------ KITTI-360 input
-def load_items(data: Path, seq: str) -> list[dict]:
+def load_items(data: Path, seq: str, infos: str = "") -> list[dict]:
+    if infos:
+        # drive2sim: không có pickle ROSA; thông tin camera dựng từ calib chính thức (prep.ncore)
+        import official_infos
+
+        return official_infos.official_items(data, seq, json.loads(Path(infos).read_text()))
     items = []
     for split in ("val", "train"):
         path = data / f"ImageSets-rosa-6class/kitti360_rosa_infos_{split}.pkl"
@@ -411,7 +426,7 @@ def fisheye_ego_mask(gray_frames: np.ndarray, persist: float = 0.5) -> Image.Ima
 # ------------------------------------------------------------------ conversion
 def convert(args) -> Path:
     data, seq = Path(args.data), args.sequence
-    items = load_items(data, seq)
+    items = load_items(data, seq, getattr(args, "infos", ""))
     poses = load_poses(data, seq)
     frames = select_frames(items, poses, args.start, args.frames, args.max_gap)
     fids = [x["frame_id"] for x in frames]
@@ -441,13 +456,27 @@ def convert(args) -> Path:
     # ---- extrinsics (static, from the first frame's calibration)
     cal = frames[0]["images"]
     lidar_to_cam = {c: np.array(cal[CAMERAS[c][0]]["lidar2cam"], dtype=np.float64) for c in CAMERAS}
-    cam0_to_rig = R_CAM_TO_FLU
+    level = getattr(args, "rig_frame", "pose") == "pose"
+    if level:
+        if LIDAR_TO_POSE_KEY in cal:  # drive2sim official_infos.json
+            lidar_to_pose = np.array(cal[LIDAR_TO_POSE_KEY], dtype=np.float64)
+        else:
+            lidar_to_pose = lidar_to_pose_from_calibration(data)
+        if lidar_to_pose is None:
+            sys.exit("--rig-frame pose needs calibration/calib_cam_to_pose.txt and calib_cam_to_velo.txt "
+                     f"under {data} (or {LIDAR_TO_POSE_KEY} in --infos); use --rig-frame camera for the old rig")
+        cam0_to_rig = level_cam0_to_rig(lidar_to_cam["image_00"], lidar_to_pose)
+        pitch = np.degrees(np.arcsin(np.clip(-cam0_to_rig[2, 2], -1, 1)))
+        log(f"rig frame: pose (level); image_00 looks {pitch:+.1f} deg below the rig's horizon")
+    else:
+        cam0_to_rig = R_CAM_TO_FLU
+        log("rig frame: camera (old; world +z follows image_00's tilt)")
     lidar_to_rig = cam0_to_rig @ lidar_to_cam["image_00"]
     cam_to_rig = {c: lidar_to_rig @ np.linalg.inv(lidar_to_cam[c]) for c in cams}
 
     # ---- rig trajectory, world = first rig pose
     rig_to_kworld = np.stack([poses[f] @ np.linalg.inv(cam0_to_rig) for f in fids])
-    rig_to_world = np.linalg.inv(rig_to_kworld[0])[None] @ rig_to_kworld
+    rig_to_world = np.linalg.inv(world_anchor(rig_to_kworld[0], level))[None] @ rig_to_kworld
     rig_to_world[:, 3, :] = [0, 0, 0, 1]
     log(f"trajectory length {np.linalg.norm(np.diff(rig_to_world[:, :3, 3], axis=0), axis=1).sum():.1f} m")
 
@@ -559,6 +588,7 @@ def convert(args) -> Path:
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--data", default="./kitti360", help="KITTI-360 archive root")
+    p.add_argument("--infos", default="", help="drive2sim: official_infos.json thay cho pickle ROSA")
     p.add_argument("--ego-masks", default=None, help="drive2sim: official mask snapshot directory")
     p.add_argument("--out", required=True, help="output directory for the NCore clip")
     p.add_argument("--sequence", default="2013_05_28_drive_0003_sync")
@@ -571,6 +601,8 @@ def main(argv=None):
     p.add_argument("--fisheye-model", choices=["rectify120", "ftheta", "opencv"], default="rectify120",
                    help="rectify120: resample to NVIDIA's 120-degree F-theta camera (Instant NuRec); "
                         "ftheta: full fisheye as F-theta; opencv: full fisheye as Kannala-Brandt (3DGUT/gsplat)")
+    p.add_argument("--rig-frame", choices=["pose", "camera"], default="pose",
+                   help="rig axes: pose = KITTI-360 GPS/IMU frame, level (default); camera = image_00's axes (old)")
     p.add_argument("--sequence-id", default="")
     p.add_argument("--no-objects", dest="objects", action="store_false",
                    help="--target drivestudio: do not write the ROSA 3D boxes as cuboid tracks")

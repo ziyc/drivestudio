@@ -5,10 +5,13 @@ File này chứa:
 - ``offset_pose``: áp ``Offset`` lên một pose ``T_camera_world``.
 - ``recorded_poses``: đọc các ma trận ``c2w`` của một camera từ ``cameras.json``.
 - ``build``: dựng chuỗi ``(frame, pose)`` bằng cách áp ``Offset`` lên quỹ đạo camera gốc.
+- ``chase_trajectory``: quỹ đạo chase camera (``chase.chase_poses``) cộng ``Offset`` tuỳ chọn; dùng
+  chung cho ``render.novel`` và ``render.nurec_video``.
 - ``to_file``, ``from_file``: chuyển qua lại định dạng ``trajectory.json``
   (``d2s-trajectory/0.1``); không ghi ``timestamp_us`` khi dùng mốc thời gian giả.
 
-Chỉ phụ thuộc numpy và ``drive2sim.core`` (không nạp PyTorch). Xem ARCHITECTURE mục 2.20, 4.8.
+Chỉ phụ thuộc numpy, ``drive2sim.core`` và ``drive2sim.sim.chase`` (không nạp PyTorch). Xem
+ARCHITECTURE mục 2.20, 4.8.
 """
 
 import math
@@ -20,6 +23,7 @@ import numpy as np
 
 from drive2sim.core.pose import matrix_to_transform, transform_to_matrix
 from drive2sim.core.schema import SCHEMA_VERSIONS, Trajectory
+from drive2sim.sim import chase
 
 
 @dataclass(frozen=True)
@@ -207,3 +211,33 @@ def from_file(
     camera = traj.camera.model_dump(mode="json", exclude_none=True)
     poses = [(item.frame, transform_to_matrix(item.T_camera_world)) for item in traj.poses]
     return camera, float(traj.fps), poses
+
+
+def chase_trajectory(
+    source: Sequence[tuple[int, np.ndarray]],
+    ground: np.ndarray,
+    up: np.ndarray,
+    hz: float,
+    rig: Optional[chase.ChaseRig] = None,
+    offset: Optional[Offset] = None,
+) -> list[tuple[int, np.ndarray]]:
+    """Quỹ đạo chase camera, có thể đổi rig và dời, xoay thêm trong hệ camera chase.
+
+    Dùng chung cho ``render.novel`` (``render_video``) và ``render.nurec_video``, để hai đường
+    render cho cùng pose khi cùng quỹ đạo nguồn: ``chase.chase_poses`` rồi ``offset_pose``.
+
+    Args:
+        source: ``[(frame, T_camera_world), ...]`` của camera nguồn.
+        ground: Độ cao mặt đường dưới camera nguồn, một số cho mỗi khung của ``source``.
+        up: Trục lên đơn vị của world.
+        hz: Tần số khung của cảnh (khung/giây).
+        rig: Hằng số chase camera; ``None`` dùng mặc định (``chase.ChaseRig()``).
+        offset: Dời, xoay áp lên pose chase (hệ camera chase); ``None`` là không đổi.
+
+    Returns:
+        ``[(frame, T_camera_world), ...]`` của chase camera.
+    """
+    poses = chase.chase_poses(source, ground, up, hz, rig=rig)
+    if offset is None:
+        return poses
+    return [(frame, offset_pose(pose, offset)) for frame, pose in poses]

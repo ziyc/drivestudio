@@ -12,11 +12,11 @@ File này chứa, theo thứ tự:
   ``Transform``, ``ErrorInfo``.
 - Schema theo loại file: ``Manifest`` (CONTRACTS 2.2), ``Split`` (3.1), ``ValidationReport``
   (3.2), ``Approach`` (4.1), ``ArtifactRecord`` (5.3), ``RunRecord`` (6.2), ``Summary`` (6.3),
-  ``EnvRecord`` (6.4), ``Preview`` (7), ``JobSpec`` và ``JobResult`` (9.1), phiên bản chỉnh
-  actor trên gói xem trước (L3): ``ActorKey``, ``ActorEditEntry``, ``ActorEditPackage``,
-  ``ActorEdit``, ``ActorEditSummary``, ``ActorEditMeta``, ``ActorEditDraft``; lớp đường (G4):
-  ``RoadFile`` cùng ``RoadLane``, ``RoadStation``, ``RoadProvenance``, ``RoadQuality``,
-  ``RoadValidation``.
+  ``EnvRecord`` (6.4), ``RoadMap`` (2.3, bản đồ làn HD map), ``Preview`` (7), ``JobSpec`` và
+  ``JobResult`` (9.1), phiên bản chỉnh actor trên gói xem trước (L3): ``ActorKey``,
+  ``ActorEditEntry``, ``ActorEditPackage``, ``ActorEdit``, ``ActorEditSummary``,
+  ``ActorEditMeta``, ``ActorEditDraft``; lớp đường tự dựng (G4): ``RoadFile`` cùng ``RoadLane``,
+  ``RoadStation``, ``RoadProvenance``, ``RoadQuality``, ``RoadValidation``.
 - Hàm hỗ trợ: ``parse_strategy``, ``contains_value``, ``option_reference``.
 - ``MODELS_BY_KIND``: tra lớp schema theo loại file, dùng bởi ``files.load_any``.
 
@@ -133,6 +133,7 @@ SCHEMA_VERSIONS: dict[str, str] = {
     "summary": "d2s-summary/0.8",
     "env": "d2s-env/0.3",
     "preview": "d2s-preview/0.3",
+    "map": "d2s-map/0.1",
     "trajectory": "d2s-trajectory/0.1",
     "job": "d2s-job/0.1",
     "result": "d2s-result/0.1",
@@ -1500,6 +1501,75 @@ class Preview(VersionedFile):
     omitted: list[str] = []
 
 
+# ---------------------------------------------------------------- bản đồ làn (CONTRACTS 2.3)
+
+Point2D = Annotated[list[float], Field(min_length=2, max_length=2)]
+
+
+class MapLane(StrictModel):
+    """Một làn xe chạy trong ``map/lanes.json`` (CONTRACTS mục 2.3).
+
+    Attributes:
+        id: Định danh làn của bản đồ gốc (nuPlan: ``lane_fid``), dạng chuỗi.
+        group: Nhóm làn đi cùng chiều cạnh nhau (nuPlan: ``lane_group_fid``); CARLA dựng các làn
+            cùng nhóm thành một road nhiều làn để xe đổi làn được. ``None`` nếu bản đồ không có.
+        centerline: Tâm làn theo chiều xe chạy, các điểm ``[x, y]`` (m) theo ``frame`` của file.
+        width: Bề rộng làn (m).
+        speed_limit: Tốc độ tối đa (m/s), ``None`` nếu bản đồ không ghi.
+    """
+
+    id: str
+    group: Optional[str] = None
+    centerline: list[Point2D] = Field(min_length=2)
+    width: float = Field(gt=0)
+    speed_limit: Optional[float] = Field(default=None, gt=0)
+
+
+class MapConnector(StrictModel):
+    """Đoạn nối từ cuối một làn sang đầu làn khác (qua ngã tư hoặc chỗ tách, nhập làn).
+
+    Attributes:
+        id: Định danh của bản đồ gốc (nuPlan: ``lane_connector_fid``).
+        from_lane: ``id`` của làn đi ra (connector bắt đầu ở cuối làn này).
+        to_lane: ``id`` của làn đi vào (connector kết thúc ở đầu làn này).
+        intersection: Ngã tư chứa connector (nuPlan: ``intersection_fid``), ``None`` nếu không
+            nằm trong ngã tư.
+        centerline: Tâm đoạn nối theo chiều xe chạy, các điểm ``[x, y]`` (m).
+        width: Bề rộng (m).
+    """
+
+    id: str
+    from_lane: str
+    to_lane: str
+    intersection: Optional[str] = None
+    centerline: list[Point2D] = Field(min_length=2)
+    width: float = Field(gt=0)
+
+
+class RoadMap(VersionedFile):
+    """Schema của bản đồ làn: ``map/lanes.json`` của cảnh và ``map_lanes.json`` của gói xem trước.
+
+    Ingest ghi bản của cảnh từ HD map của dataset (CONTRACTS mục 2.3), cùng hệ toạ độ với
+    ``ego_pose/``; stage ``export.preview`` đổi sang hệ world của run, cắt quanh quỹ đạo và ghi
+    vào gói (mục 7); ``sim/opendrive_lanes.py`` dựng ``map.xodr`` cho CARLA từ đó.
+
+    Attributes:
+        source: Dataset của bản đồ, ví dụ ``nuplan``.
+        map_version: Bản đồ gốc, ví dụ ``us-nv-las-vegas-strip/9.15.1915``.
+        frame: ``ego_pose`` (hệ của ``ego_pose/<khung>.txt`` trong cảnh) hoặc ``world`` (hệ world
+            của run, trong gói).
+        lanes: Các làn.
+        connectors: Các đoạn nối giữa làn.
+    """
+
+    FILE_KIND: ClassVar[str] = "map"
+    source: str
+    map_version: Optional[str] = None
+    frame: Literal["ego_pose", "world"]
+    lanes: list[MapLane] = []
+    connectors: list[MapConnector] = []
+
+
 # ---------------------------------------------------------------- worker (CONTRACTS 9.1)
 
 
@@ -2621,6 +2691,7 @@ MODELS_BY_KIND: dict[str, type] = {
     "summary": Summary,
     "env": EnvRecord,
     "preview": Preview,
+    "map": RoadMap,
     "trajectory": Trajectory,
     "job": JobSpec,
     "result": JobResult,

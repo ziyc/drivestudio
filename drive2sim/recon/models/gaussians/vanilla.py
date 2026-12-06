@@ -22,6 +22,11 @@ import torch.nn as nn
 from torch.nn import Parameter
 
 from drive2sim.recon.models.gaussians.basics import *
+from drive2sim.recon.utils.cull_report import (
+    attribute_culls,
+    count_reasons,
+    format_cull_report,
+)
 
 logger = logging.getLogger()
 
@@ -340,9 +345,10 @@ class VanillaGaussians(nn.Module):
         """
         This function deletes gaussians with under a certain opacity threshold
         """
-        n_bef = self.num_points
         # cull transparent ones
-        culls = (self.get_opacity.data < self.ctrl_cfg.cull_alpha_thresh).squeeze()
+        low_opacity = (self.get_opacity.data < self.ctrl_cfg.cull_alpha_thresh).squeeze()
+        culls = low_opacity
+        toobigs = big_screen = None
         if self.step > self.ctrl_cfg.reset_alpha_interval:
             # cull huge ones
             toobigs = (
@@ -353,8 +359,18 @@ class VanillaGaussians(nn.Module):
             if self.step < self.ctrl_cfg.stop_screen_size_at:
                 # cull big screen space
                 assert self.max_2Dsize is not None
-                culls = culls | (self.max_2Dsize > self.ctrl_cfg.cull_screen_size).squeeze()
+                big_screen = (self.max_2Dsize > self.ctrl_cfg.cull_screen_size).squeeze()
+                culls = culls | big_screen
+        culls_before_fastgs = culls
         culls = self.fastgs_extra_culls(culls)
+        # drive2sim: ghi lý do cull theo lớp (chỉ log, không đổi tập bị cull)
+        reasons = {
+            "opacity": low_opacity,
+            "big": toobigs,
+            "screen": big_screen,
+            "fastgs": culls & ~culls_before_fastgs,
+        }
+        counts = attribute_culls(reasons)
         self._means = Parameter(self._means[~culls].detach())
         self._scales = Parameter(self._scales[~culls].detach())
         self._quats = Parameter(self._quats[~culls].detach())
@@ -363,7 +379,9 @@ class VanillaGaussians(nn.Module):
         self._features_rest = Parameter(self._features_rest[~culls].detach())
         self._opacities = Parameter(self._opacities[~culls].detach())
 
-        print(f"     Cull: {n_bef - self.num_points}")
+        print(
+            format_cull_report(counts, count_reasons(reasons), getattr(self, "class_prefix", ""))
+        )
         return culls
 
     def split_gaussians(self, split_mask: torch.Tensor, samps: int) -> Tuple:

@@ -23,6 +23,7 @@ from gsplat.rendering import rasterization
 from drive2sim.recon.speedups.fastgs_rules import (
     model_schedule,
     parse_config,
+    prune_mask,
     sample_view_ids_by_camera,
 )
 
@@ -216,8 +217,9 @@ class FastGS:
                 )
             if name in prune:
                 error_score = (a["error"] - err_lo) / (err_hi - err_lo + 1e-12)
-                low_opacity = model.get_opacity.data.reshape(-1) < cfg.prune_min_opacity
-                model.fastgs_prune_mask = low_opacity | (error_score > cfg.prune_score_thresh)
+                model.fastgs_prune_mask, low_opacity = prune_mask(
+                    name, model.get_opacity.data.reshape(-1), error_score, cfg
+                )
                 msg += (
                     f", prune {int(model.fastgs_prune_mask.sum())} "
                     f"(low opacity {int(low_opacity.sum())}, "

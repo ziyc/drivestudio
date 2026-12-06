@@ -115,6 +115,11 @@ CONFIG_FILES: dict[tuple[str, str, bool, bool, bool], str] = {
 # hơn; chỉ có cho tổ hợp gốc của paper (3DGS, CamPose, không FastGS, Faster-GS).
 EXTENDED_CAM_KEY = ("omnire", "3dgs", True, False, False)
 EXTENDED_CAM_FILE = "omnire_extended_cam.yaml"
+# Lịch train dài (81.000 bước, mọi mốc nhân 2,7) của run tối ưu đầy đủ cảnh dài, theo tổ hợp
+# (method, renderer, CamPose, FastGS, Faster-GS); chỉ có cho OmniRe 3DGEER FastGS.
+LONG_SCHEDULE_FILES: dict[tuple[str, str, bool, bool, bool], str] = {
+    ("omnire", "3dgeer", False, True, False): "omnire_geer_fastgs_long.yaml",
+}
 RESUME_CHECKPOINT = "checkpoint_resume.pth"
 # Trainer densify 3DGUT theo gradient tương đương pixel (ut_densify=screen)
 SCREEN_GRAD_TRAINER = "drive2sim.recon.trainers.screen_grad.ScreenGradMultiTrainer"
@@ -188,6 +193,15 @@ class TrainDrivestudioParams(BaseModel):
             densify theo renderer (``docs/methods/densify_3dgut.md``). Chỉ đọc, không đổi kết quả.
         extended_cam: Dùng config OmniRe cho nhiều camera (``omnire_extended_cam.yaml``); chỉ
             với tổ hợp ``EXTENDED_CAM_KEY``.
+        schedule: ``default`` là lịch của file config (30.000 bước); ``long`` là lịch 81.000 bước
+            với mọi mốc nhân 2,7 (``LONG_SCHEDULE_FILES``, ``omnire_geer_fastgs_long.yaml``), chỉ
+            có cho OmniRe, renderer 3dgeer, FastGS. ``num_iters`` vẫn đè được số bước.
+        clamp_rigid_oob: Kẹp Gaussian ``RigidNodes`` ra ngoài box vào box thay vì cull
+            (``model.RigidNodes.ctrl.clamp_out_of_bound``). Điểm LiDAR của xe nằm sát mặt box nên
+            trôi vài cm là bị cull; trên KITTI-360 cảnh dài mất ~43% Gaussian xe ở lần cull đầu.
+            Mặc định tắt, run cũ không đổi.
+        prune_opacity_exclude: Lớp Gaussian (tên lớp, ví dụ ``RigidNodes``) không bị FastGS prune
+            theo opacity (``trainer.fastgs.prune_opacity_exclude``); cần ``fastgs: true``.
         keep_step_checkpoints: Giữ ``checkpoint_<bước>.pth`` (lưu giữa chừng) sau khi train xong.
             Mặc định train.py xoá chúng (chỉ giữ ``checkpoint_final.pth``): không gì khác đọc
             chúng, mỗi file nặng ngang model cuối, nên output Kaggle, Colab nhỏ đi gần một nửa.
@@ -234,9 +248,12 @@ class TrainDrivestudioParams(BaseModel):
     densify: Literal["default", "mcmc"] = "default"
     densify_stats: bool = False
     preload_device: Literal["cpu", "cuda"] = "cpu"
+    clamp_rigid_oob: bool = False
+    prune_opacity_exclude: list[str] = []
     keep_step_checkpoints: bool = False
     eval_at: Optional[list[int]] = None
     extended_cam: bool = False
+    schedule: Literal["default", "long"] = "default"
     lidar: bool = True
     calib_rot_deg: float = Field(default=0.0, ge=0, le=10)
     calib_trans_m: float = Field(default=0.0, ge=0, le=1)
@@ -247,6 +264,12 @@ class TrainDrivestudioParams(BaseModel):
     @classmethod
     def _one_camera_is_a_list(cls, value: object) -> object:
         """``--set ...calib_cameras=CAM_FRONT`` (một camera) đọc ra chuỗi, không phải danh sách."""
+        return [value] if isinstance(value, str) else value
+
+    @field_validator("prune_opacity_exclude", mode="before")
+    @classmethod
+    def _one_class_is_a_list(cls, value: object) -> object:
+        """``--set ...prune_opacity_exclude=RigidNodes`` (một lớp) đọc ra chuỗi, không là list."""
         return [value] if isinstance(value, str) else value
 
     @field_validator("profile_at", mode="before")
@@ -278,6 +301,11 @@ class TrainDrivestudioParams(BaseModel):
                 "extended_cam chỉ có cho OmniRe, renderer 3dgs, bật CamPose, tắt FastGS và "
                 "Faster-GS (omnire_extended_cam.yaml)"
             )
+        if self.schedule == "long" and self.config_key not in LONG_SCHEDULE_FILES:
+            raise ValueError(
+                "schedule=long chỉ có cho OmniRe, renderer 3dgeer, tắt CamPose, bật FastGS, "
+                "tắt Faster-GS (omnire_geer_fastgs_long.yaml)"
+            )
         if self.config_key not in CONFIG_FILES:
             available = ", ".join(
                 f"{m}/{r}/campose={c}/fastgs={f}/fastergs={g}"
@@ -303,7 +331,12 @@ class TrainDrivestudioParams(BaseModel):
     @property
     def config_file(self) -> Path:
         """Trả về đường dẫn file config method ứng với tham số."""
-        name = EXTENDED_CAM_FILE if self.extended_cam else CONFIG_FILES[self.config_key]
+        if self.extended_cam:
+            name = EXTENDED_CAM_FILE
+        elif self.schedule == "long":
+            name = LONG_SCHEDULE_FILES[self.config_key]
+        else:
+            name = CONFIG_FILES[self.config_key]
         return paths.CONFIGS_DIR / "methods" / name
 
 
@@ -572,6 +605,10 @@ def build_command(
         options["trainer.densify_stats.enabled"] = True
     if not params.lidar:
         options["data.lidar_source.aabb_from_cameras"] = True
+    if params.clamp_rigid_oob:
+        options["model.RigidNodes.ctrl.clamp_out_of_bound"] = True
+    if params.prune_opacity_exclude:
+        options["trainer.fastgs.prune_opacity_exclude"] = list(params.prune_opacity_exclude)
     if params.keep_step_checkpoints:
         options["logging.keep_step_checkpoints"] = True
     if params.eval_at is not None:

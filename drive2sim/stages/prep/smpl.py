@@ -147,7 +147,10 @@ def build_command(dataset: str, view_root: Path, cameras: Optional[list[int]] = 
 class PrepSmplStage(Stage):
     """Sinh SMPL cho người đi bộ trong một cảnh, ghi vào cache."""
 
-    version: ClassVar[str] = "0.1.0"
+    # 0.2.0: PHALP giữ người nhỏ (ngưỡng 20x40 pixel thay 50x100,
+    # recon/preprocess/smpl/extract.py); cache 0.1.0 của cảnh có người đi bộ ở xa có thể là
+    # smpl.pkl rỗng nên không dùng lại.
+    version: ClassVar[str] = "0.2.0"
     cacheable: ClassVar[bool] = True
     uses_lidar: ClassVar[bool] = False
     inputs: ClassVar[dict[str, str]] = {"scene": "scene", "instances": "instances"}

@@ -196,6 +196,18 @@ def test_build_command_translates_split(tmp_path: Path) -> None:
         option(build_command(off, split, manifest, view_root, output_dir), "logging.eval_at")
         == "[]"
     )
+    # sửa mất xe (docs/experiments/long_drive_fullopt_vast.md mục 4.1): mặc định không đặt gì
+    assert not any("clamp_out_of_bound" in part for part in command)
+    assert not any("prune_opacity_exclude" in part for part in command)
+    fix = TrainDrivestudioParams(
+        method="omnire", renderer="3dgeer", fastgs=True, clamp_rigid_oob=True,
+        prune_opacity_exclude=["RigidNodes"],
+    )  # fmt: skip
+    fix_command = build_command(fix, split, manifest, view_root, output_dir)
+    assert option(fix_command, "model.RigidNodes.ctrl.clamp_out_of_bound") in ("True", "true")
+    assert option(fix_command, "trainer.fastgs.prune_opacity_exclude") == "[RigidNodes]"
+    one = TrainDrivestudioParams(method="omnire", prune_opacity_exclude="RigidNodes")
+    assert one.prune_opacity_exclude == ["RigidNodes"]  # --set với một lớp đọc ra chuỗi
     assert not any(part.startswith("trainer.type=") for part in stats_command)  # native
     screen = TrainDrivestudioParams(method="omnire", renderer="3dgut", ut_densify="screen")
     screen_command = build_command(screen, split, manifest, view_root, output_dir)

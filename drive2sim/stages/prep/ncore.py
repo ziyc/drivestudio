@@ -33,9 +33,18 @@ from drive2sim.ingest.ego_masks import snapshot_masks
 from drive2sim.stages.commands import LOG_FILE, run_logged
 
 RAW_SOURCE_FILE = "raw_source.json"
+INFOS_FILE = "official_infos.json"
+LIDAR_TO_POSE_KEY = "LIDAR_TO_POSE"  # khớp ``LIDAR_TO_POSE_KEY`` của converter
 RAW_ROOT_ENV = "D2S_KITTI360_ROOT"
 CLIP_FILE = "clip.json"
 ROSA_META = "ImageSets-rosa-6class"
+# camera_id → khoá ``CAM_*`` của pickle ROSA mà converter đọc (``CAMERAS`` của converter)
+INFO_KEYS = {
+    "image_00": "CAM_FRONT",
+    "image_01": "CAM_FRONT_RIGHT",
+    "image_02": "CAM_BACK_RIGHT",
+    "image_03": "CAM_BACK_LEFT",
+}
 
 
 class PrepNcoreParams(BaseModel):
@@ -45,19 +54,77 @@ class PrepNcoreParams(BaseModel):
         fisheye_model: ``rectify120``: camera mắt cá resample về camera F-theta 120° của NVIDIA
             (mô hình ``pa-multiview`` học trên loại này); ``ftheta``: giữ cả vòng mắt cá.
         lidar: Ghi LiDAR vào clip (cảnh không có LiDAR thì tự bỏ).
+        rig_frame: ``pose`` (mặc định): hệ rig lấy trục của hệ pose GPS/IMU của KITTI-360 (nằm
+            ngang theo thân xe) và world giữ trục lên của KITTI, nên ``+z`` của clip là phương
+            thẳng đứng. ``camera``: hệ rig theo trục camera ``image_00`` (cách cũ, trước 0.3.0):
+            camera chúc xuống khoảng 5° nên ``+z`` của world nghiêng theo, và Reality View của
+            NuRec (``ncore_render_chase.py`` coi ``+z`` là trục lên) bị nghiêng 4–8°.
     """
 
     model_config = ConfigDict(extra="forbid")
 
     fisheye_model: Literal["rectify120", "ftheta"] = "rectify120"
     lidar: bool = True
+    rig_frame: Literal["pose", "camera"] = "pose"
+
+
+def has_rosa_metadata(raw_dir: Path) -> bool:
+    """Thư mục có metadata ROSA (``ImageSets-rosa-6class/``) mà converter gốc đọc không."""
+    return (raw_dir / ROSA_META).is_dir()
+
+
+def official_camera_infos(raw_dir: Path) -> dict[str, dict]:
+    """Thông tin camera cho converter, dựng từ calib chính thức thay cho pickle ROSA.
+
+    ``lidar2cam`` là nghịch đảo extrinsics camera → Velodyne của ingest (``rig_extrinsics``: đã
+    gồm ``R_rect`` cho hai camera pinhole, trục OpenCV), nên cùng hình học với cảnh đã ingest.
+    ``camera_intrinsic`` của pinhole lấy từ ``P_rect``; của mắt cá là ``[[gamma1, 0, u0],
+    [0, gamma2, v0], [0, 0, 1]]`` với ``distortion_coefficients = [k1, k2, p1, p2, xi]`` (Mei gốc).
+
+    Args:
+        raw_dir: Thư mục KITTI-360 có ``calibration/``.
+
+    Returns:
+        ``{"CAM_FRONT": {...}, ...}`` theo ``INFO_KEYS`` và ``LIDAR_TO_POSE`` (Velodyne → hệ pose
+        GPS/IMU, 4×4), dạng JSON được.
+    """
+    from drive2sim.ingest import kitti360 as ingest
+
+    calib = ingest.read_calibration(raw_dir)
+    extrinsics = ingest.rig_extrinsics(calib)
+    infos = {}
+    for camera, key in INFO_KEYS.items():
+        lidar_to_camera = ingest._inverse(extrinsics[camera])  # noqa: SLF001
+        if camera in ingest.PINHOLE_CAMERAS:
+            p = calib.projection[camera]
+            intrinsic = [p[0][:3], p[1][:3], [0.0, 0.0, 1.0]]
+            distortion = [0.0, 0.0, 0.0, 0.0, 0.0]
+        else:
+            mei = calib.mei[camera]
+            intrinsic = [
+                [mei["gamma1"], 0.0, mei["u0"]],
+                [0.0, mei["gamma2"], mei["v0"]],
+                [0.0, 0.0, 1.0],
+            ]
+            distortion = [mei["k1"], mei["k2"], mei["p1"], mei["p2"], mei["xi"]]
+        infos[key] = {
+            "lidar2cam": [list(row) for row in lidar_to_camera],
+            "camera_intrinsic": intrinsic,
+            "distortion_coefficients": distortion,
+        }
+    # Velodyne → hệ pose GPS/IMU: converter lấy trục rig nằm ngang từ đây (``rig_frame=pose``)
+    infos[LIDAR_TO_POSE_KEY] = [list(row) for row in ingest.T_velo_pose(calib)]
+    return infos
 
 
 def raw_kitti360_dir(scene_root: Path) -> Path:
     """Thư mục KITTI-360 gốc của cảnh: ``raw_source.json`` của cảnh, rồi ``D2S_KITTI360_ROOT``.
 
+    Thư mục dùng được khi có ``data_poses.zip`` và hoặc metadata ROSA hoặc calib chính thức
+    (``calibration/perspective.txt``, ``official_camera_infos`` thay metadata ROSA).
+
     Raises:
-        RuntimeError: Nếu không biết thư mục gốc, hoặc thư mục thiếu metadata ROSA.
+        RuntimeError: Nếu không biết thư mục gốc, hoặc thư mục thiếu cả hai nguồn calib.
     """
     candidates = []
     record = scene_root / RAW_SOURCE_FILE
@@ -66,11 +133,13 @@ def raw_kitti360_dir(scene_root: Path) -> Path:
     if os.environ.get(RAW_ROOT_ENV):
         candidates.append(Path(os.environ[RAW_ROOT_ENV]).expanduser())
     for path in candidates:
-        if (path / ROSA_META).is_dir() and (path / "data_poses.zip").is_file():
+        has_calibration = (path / "calibration" / "perspective.txt").is_file()
+        if (has_rosa_metadata(path) or has_calibration) and (path / "data_poses.zip").is_file():
             return path
     tried = ", ".join(str(p) for p in candidates) or "chưa có"
     raise RuntimeError(
-        "không tìm thấy dữ liệu KITTI-360 gốc (có ImageSets-rosa-6class/, data_poses.zip) mà "
+        "không tìm thấy dữ liệu KITTI-360 gốc (có data_poses.zip và ImageSets-rosa-6class/ hoặc "
+        "calibration/perspective.txt) mà "
         f"converter NCore cần; đã thử: {tried}. Ingest lại cảnh (ghi {RAW_SOURCE_FILE}) hoặc "
         f"đặt {RAW_ROOT_ENV}"
     )
@@ -94,16 +163,24 @@ def build_command(
     params: PrepNcoreParams,
     sequence_id: str,
     ego_masks_dir: Optional[Path] = None,
+    infos: Optional[Path] = None,
 ) -> list[str]:
-    """Câu lệnh ``kitti360_to_ncore.py`` bằng Python của môi trường NuRec."""
+    """Câu lệnh ``kitti360_to_ncore.py`` bằng Python của môi trường NuRec.
+
+    ``infos`` là ``official_infos.json`` (``official_camera_infos``): converter đọc thông tin
+    camera và liệt kê khung từ đó, không cần metadata ROSA.
+    """
     command = [
         str(nurec.nurec_python()), "-u", str(nurec.TOOLS_DIR / "kitti360_to_ncore.py"),
         "--data", str(raw_dir), "--out", str(out_dir), "--sequence", sequence,
         "--start", str(start), "--frames", str(frames), "--cameras", ",".join(cameras),
         "--sequence-id", sequence_id, "--fisheye-model", params.fisheye_model,
+        "--rig-frame", params.rig_frame,
     ]  # fmt: skip
     if ego_masks_dir is not None:
         command += ["--ego-masks", str(ego_masks_dir)]
+    if infos is not None:
+        command += ["--infos", str(infos)]
     if not params.lidar:
         command.append("--no-lidar")
     return command
@@ -113,7 +190,8 @@ def build_command(
 class PrepNcoreStage(Stage):
     """Chuyển đoạn khung của split sang clip NCore V4 (Instant NuRec đọc)."""
 
-    version: ClassVar[str] = "0.2.0"
+    # 0.3.0: rig nằm ngang theo hệ pose GPS/IMU (``rig_frame``); clip cũ có world nghiêng
+    version: ClassVar[str] = "0.3.0"
     cacheable: ClassVar[bool] = True
     uses_lidar: ClassVar[bool] = False
     inputs: ClassVar[dict[str, str]] = {"scene": "scene", "split": "split"}
@@ -172,10 +250,15 @@ class PrepNcoreStage(Stage):
         masks = ctx.output_dir / "ego_masks"
         snapshot_masks(ctx.scene.root, manifest, masks)
         ctx.progress(0.0, f"chuyển {len(wanted)} khung, {len(cameras)} camera sang NCore")
+        infos_file = None
+        if not has_rosa_metadata(raw):
+            # Bộ tải từ cvlibs không có pickle ROSA: dựng thông tin camera từ calib chính thức
+            infos_file = ctx.output_dir / INFOS_FILE
+            infos_file.write_text(json.dumps(official_camera_infos(raw)), encoding="utf-8")
         run_logged(
             build_command(
                 raw, ctx.output_dir, manifest.source.sequence_id, wanted[0], len(wanted),
-                cameras, options, sequence_id, masks,
+                cameras, options, sequence_id, masks, infos_file,
             ),
             ctx.output_dir / LOG_FILE,
             should_stop=ctx.should_stop,
