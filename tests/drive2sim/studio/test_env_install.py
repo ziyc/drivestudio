@@ -31,6 +31,14 @@ exit 0
 """
 
 
+@pytest.fixture(autouse=True)
+def installed_status(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Các script giả chỉ kiểm tiến trình; kiểm chứng sau cài có test hồi quy riêng.
+    from drive2sim.engine import libraries
+
+    monkeypatch.setattr(libraries, "item_status", lambda item: {"status": "ok", "found": None})
+
+
 def make_repo(tmp_path: Path) -> Path:
     repo = tmp_path / "repo"
     (repo / "envs").mkdir(parents=True, exist_ok=True)

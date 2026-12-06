@@ -311,6 +311,15 @@ log cách nhau đúng 6 giây. Chưa xác nhận hồi quy train GPU với cách
 
 ### 2.9 Môi trường
 
+**Kiểm chứng khi bàn giao (06/12/2026).** Danh mục `engine/libraries.py` dùng import thực trong
+worker Python có timeout, cache 120 giây; refresh chủ động và sau cài xoá cache. Bộ cài xác nhận
+lại mục đã cài trước khi báo thành công. Giữ `ok/partial/missing` và không thêm engine cài mới.
+Lý do: tìm thấy module hoặc exit code 0 chưa bảo đảm sử dụng được. Ưu điểm: tránh báo sẵn sàng
+sai; chi phí: lần quét mới chậm hơn do import, không nạp model vào tiến trình Studio.
+Mục có bộ cài sẵn (MCGS, SAM2) dùng lại script; SLAM/autolabel/SMPL nêu rõ phần cài tay.
+Chưa nghiệm thu cài toàn bộ trên máy GPU sạch; test giả lập không thay cho nghiệm thu này.
+
+
 **Bộ nhớ mask trong loader (01/12/2026).** `CameraData` giữ mask bầu trời, vật động,
 người và xe bằng boolean; `get_image` đổi từng khung về float32 trước khi nội suy và
 trả cho trainer. Không đổi PNG, phép lấy vùng dương, resize, calib hay loss. Với PHENIKAA
@@ -428,6 +437,19 @@ và kiểm tra hai bộ với từng chế độ màu. Không thêm thư viện 
 - Không dùng Rerun (đã thử, chạy lag với cảnh lớn), SuperSplat, PlayCanvas (vẽ splat trong trình duyệt, cùng giới hạn với chế độ xem trước).
 
 ### 2.13 Chế độ xem trước không cần GPU CUDA: Spark trong trình duyệt, file PLY
+
+**Bố cục và ảnh GPU khi chỉnh actor (06/12/2026).** Bảng nổi kiểu kính trong mờ (blur và
+saturate cảnh phía sau, chữ có bóng; `prefers-reduced-transparency` thì nền đục), tab có nhãn,
+nhóm camera và hiển thị nâng cao. Danh sách actor nằm trên phần phiên bản, có tìm kiếm; chọn
+một actor trong danh sách thì hiện hộp viền và bay camera tới (`actorCenter`, `flyTo`), actor
+vắng ở khung đang xem thì nhảy tới khung đầu nó có mặt trước. Hộp viền tính từ phân vị 1–99%
+tâm Gaussian của actor, không phải box của dataset (`boxes.json` chỉ dùng cho CARLA). Lỗi vẽ
+một khung ảnh chính xác chỉ báo tạm thời; lần camera dừng sau thử lại.
+Timeline dùng cả camera khi gói không có actor. `hasActorChanges` nhận ra phiên bản đã đổi
+trạng thái hoặc pose; ảnh checkpoint bị tắt khi mở tab Actor hoặc có thay đổi, để không che
+kết quả và gizmo. Người dùng có thể tắt ảnh GPU để giải phóng worker. Đây là sửa sai nguồn
+ảnh, không đưa edit vào checkpoint; chi phí là khi chỉnh chỉ còn chất lượng gói trình duyệt.
+Giữ nguyên định dạng gói/API và mọi phiên bản đã lưu.
 
 **Khái niệm.**
 - *Spark* (MIT, World Labs) là thư viện JavaScript vẽ Gaussian splat trong trình duyệt, chạy trên three.js, dùng card đồ hoạ của máy xem qua WebGL2; card tích hợp thường cũng đủ. Theo README và mã nguồn (bản ngày 19/10/2026): spherical harmonics tới bậc 3 (`maxSh = 3`, `src/ExtSplats.ts`); đọc PLY, SPZ, SPLAT, KSPLAT, SOG; có level-of-detail; nhiều đối tượng splat di chuyển riêng được; không có fisheye.
@@ -1180,6 +1202,7 @@ KITTI-360 và PHENIKAA đã dùng chung `StandardPixelSource`; có ánh xạ tê
 | Studio: công cụ kiểm tra dữ liệu ở trang Cảnh: ảnh toàn cảnh 360° và LiDAR chồng ảnh (`studio/api/frame_tools.py`). Các phần khác của trang legacy Fisheye Fusion Lab đã có sẵn ở drive2sim: nhập KITTI-360 (ingest), dữ liệu demo (`make_demo`), train GEER nhỏ (run 3DGEER, thử nhanh), trang Experiment (So sánh, báo cáo), gói zip Colab, Kaggle (executor), tập con (split theo đoạn khung, camera; `d2s pack`) | Chạy thật trên KITTI-360 `drive_0005`: toàn cảnh phủ 79% (2048×1024, 1,9 s), LiDAR khít mép nhà, xe trên camera pinhole và mắt cá; khi merge nhánh `feat/studio-fisheye-lab` (20/11/2026) ghép với ảnh chồng do loader tạo (`recon/tools/lidar_overlay.py`): cùng thang màu, điểm trên thân xe tô xám, test phép chiếu nhanh trùng loader, dataset cách nhanh chưa đọc được thì dùng ảnh của loader cho các khung có sẵn | |
 | Studio: nhận dạng dataset khi duyệt Google Drive (cùng `inspect_source` trên cây dựng lại, như Fisheye Fusion Lab nhận ra gốc KITTI-360 trên Drive), chỉ tải một chuỗi KITTI-360 (`kitti360.sequence_prefixes`) hoặc vài mục đã tick (`include` của `pull_folder`) | Chạy thật trên Drive của người dùng: `datasets/kitti360_full` nhận ra KITTI-360 | |
 | Studio: bản xem trước video cho trình duyệt (`studio/api/preview.py`); Colab tải qua `colab exec` khi API nội dung lỗi | Xong; test; chưa phát thử với run thật | `b1983fb`, `6fb4609` |
+| Trang Môi trường: quét bỏ cache, import worker có timeout, kiểm lại sau cài, danh mục MCGS/SAM2/SLAM/autolabel/SMPL | Test hồi quy checker và hàng đợi; build UI và kiểm trình duyệt local. Chưa cài toàn bộ trên máy GPU sạch | |
 | `envs/main.yml`, `envs/install_main.sh`, ô cài phụ thuộc trong notebook Kaggle dùng chung script; kiểm tra môi trường (`engine/environment.py`, `GET /api/approaches/{id}/environment`, `d2s approach check`) | Đã cài thử trên máy cá nhân (Quadro T2000, CUDA toolkit 12.8); notebook Kaggle chạy thật 14/11/2026: qua bước PyTorch và `requirements.txt` trong venv 3.10, lỗi ở bước build gsplat-geer vì image Kaggle chỉ có `nvcc` 13.0, khác major với torch cu121; nay `install_main.sh` thấy khác major thì cài CUDA 12.8 riêng (`envs/install_cuda.sh`, gói conda của NVIDIA, ~3 GB, không cần root) rồi build bằng bản đó | |
 | Cài một lệnh: `envs/install.sh` (Linux: chế độ `full` khi có GPU NVIDIA, venv Python 3.10 rồi `d2s libraries install --all`; macOS, Linux không GPU: `studio`, venv Python 3.11), `envs/install.ps1` (Windows, `studio`), `envs/install.mjs` (Node: `install`, `start` chạy nền cho máy chủ không màn hình, `status`, `stop`; lấy mã nguồn bằng git clone hoặc gói nén của bản phát hành); nút **Cài tất cả** (`InstallFlow.start_all`, `POST /api/libraries/install-all`) và `d2s libraries` | Windows 10: `install.ps1`, `drive2sim-studio`, lệnh Node `install --start`, `status`, `stop` chạy hết. Máy lab: `install.sh --studio-only` và lệnh Node chạy hết; Cài tất cả cài 4 mục, bỏ Argoverse 2 (thiếu Rust), không đổi numpy, torch, matplotlib, OpenCV. Chưa chạy trọn `install.sh --full` từ máy trắng (build CUDA cỡ 1,5 giờ); chưa kiểm tra macOS | |
 | Stage `prep.masks_segformer`, `prep.smpl` (cache, thư mục cảnh ảo); đầu vào tuỳ chọn của stage; approach `omnire`, `streetgs` có stage prep | `prep.masks_segformer` chạy thật trên máy (nuScenes `scene-0061`, 1146 ảnh, ~58 phút trên T2000; cache dùng lại được). `prep.smpl`: đã cài phụ thuộc (bước 8) và trỏ SMPL vào cache của PHALP, 4D-Humans; chạy tới bước tải weight 4D-Humans (2,6 GB, quá chậm trên máy này), **chưa ra `smpl.pkl`** | `3ab565b` |

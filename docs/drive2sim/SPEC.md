@@ -196,6 +196,9 @@ trường của Studio hoặc các dataset khác (ARCHITECTURE mục 4.2, CONTRA
 **E. Tính năng theo mức của approach** (cần GPU CUDA)
 - L2: đặt quỹ đạo camera mới và render video; đổi mô hình camera khi render. Bản đầu (ARCHITECTURE mục 2.20): hộp "Render quỹ đạo mới" trên trang run chọn camera nguồn, dời sang phải hoặc lên (mét), xoay ngang hoặc dọc (độ), mô hình camera, góc nhìn, kích thước ảnh, đoạn khung và FPS; video hiện ở tab Video. Trong Xem 3D (Gói xem trước hoặc Cảnh tĩnh), chọn một quỹ đạo đã render để camera chạy theo các pose đã lưu; xe và người theo chỉ số khung cảnh, phát theo FPS của lần render. Viewer vẫn dùng phép chiếu phối cảnh, nên không bảo đảm ảnh giống video fisheye. Quỹ đạo vẽ tay trên bản đồ là việc sau.
 - L2, chase camera và Fixer (02/12/2026, ARCHITECTURE mục 2.20): hộp render có thêm lựa chọn quỹ đạo "Reality View" (preset `chase`: camera bay sau xe kiểu Tesla Reality View, công thức từ dashsplat, 1024×576) và "Vá bằng Fixer" (cả ảnh hoặc chỉ chỗ trống, chọn kiểu số cho GPU không có bf16); mỗi lần render hiện tỉ lệ mặt đất trống/mỏng, và phát được video gốc hoặc bản Fixer.
+- Bảng viewer nhóm nguồn, camera/quỹ đạo và hiển thị nâng cao; tìm actor, đưa camera tới actor,
+  bao quát cảnh, bước từng khung. Có thể tắt ảnh GPU; khi đang chỉnh actor hoặc phiên bản có
+  thay đổi actor, chỉ vẽ bản chỉnh trong trình duyệt, không phủ ảnh checkpoint gốc lên.
 - L3, MVP trên gói xem trước (05/12/2026): danh sách và chọn actor bằng click hoặc danh sách;
   ẩn, xoá; dời/xoay cả quỹ đạo hoặc sửa các điểm mốc bằng gizmo 3D; vẽ quỹ đạo cũ/mới;
   lưu phiên bản bất biến, rẽ nhánh, so sánh và khôi phục nháp. Quay `.webm` từ canvas kèm nguồn
@@ -399,3 +402,7 @@ sang world của run và kiểm nhập CARLA thật còn cần nghiệm thu. Chi
 - Backend `fcos3d` nhận ảnh pinhole đã khử méo, không cần LiDAR hoặc box GT. Phụ thuộc worker
   MMDetection3D 1.4.0 và checkpoint nuScenes do người dùng cài; không tự gửi job hoặc tải weights.
   Chất lượng camera-only cần đo trên dữ liệu thật trước khi ghi đã nghiệm thu G3.
+
+Trang Môi trường phải bao phủ MCGS, SAM2, SLAM, autolabel và file SMPL ngoài các môi trường
+train. Quét lại bỏ cache checker; cài xong phải kiểm lại trước khi báo thành công. Mục cần
+chuẩn bị riêng ghi hướng dẫn ngay tại trang. Trạng thái thư viện không thay thế nghiệm thu GPU.

@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { applyActorEdit, diffEdits, editSummary, editTrack, emptyEdit, sameEdit, withKey, withoutActor, withoutKey, withState } from '../../../drive2sim/studio/frontend/src/viewer/actorEdit.ts';
+import { applyActorEdit, diffEdits, hasActorChanges, editSummary, editTrack, emptyEdit, sameEdit, withKey, withoutActor, withoutKey, withState } from '../../../drive2sim/studio/frontend/src/viewer/actorEdit.ts';
 
 const cases = JSON.parse(readFileSync(new URL('../fixtures/actor_edit_cases.json', import.meta.url), 'utf8'));
 const close = (actual, expected) => {
@@ -60,4 +60,20 @@ test('diff lists actors whose state or keys changed', () => {
     { track_id: 'd', state: ['visible', 'hidden'], keys: false },
   ]);
   assert.ok(sameEdit(a, a) && !sameEdit(a, b));
+});
+
+
+test('checkpoint overlay cannot represent hidden, deleted or moved actors, including saved edits', () => {
+  const original = emptyEdit('sha256:' + '0'.repeat(64), ['car']);
+  assert.equal(hasActorChanges(null), false);
+  assert.equal(hasActorChanges(original), false);
+  for (const state of ['hidden', 'deleted']) {
+    const edited = withState(original, 'car', state);
+    assert.equal(hasActorChanges(edited), true);
+    assert.equal(hasActorChanges(JSON.parse(JSON.stringify(edited))), true);
+    assert.equal(hasActorChanges(withState(edited, 'car', 'visible')), false);
+  }
+  const moved = withKey(original, 'car', 0, T(4, 2));
+  assert.equal(hasActorChanges(moved), true);
+  assert.equal(hasActorChanges(withoutActor(moved, 'car')), false);
 });

@@ -115,12 +115,11 @@ def test_libraries_routes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> No
         def view(self) -> dict:
             return {"state": "idle"}
 
-        def start(self, env: str, from_step: int) -> dict:
-            started["env"] = (env, from_step)
-            return {"state": "running"}
+        def preflight(self, env: str) -> None:
+            started["preflight"] = env
 
-        def start_command(self, name: str, command: list[str]) -> dict:
-            started["command"] = (name, command)
+        def start_all(self, ids: list[str]) -> dict:
+            started["items"] = ids
             return {"state": "running"}
 
         def cancel(self) -> dict:
@@ -138,11 +137,10 @@ def test_libraries_routes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> No
         assert listed["install"] == {"state": "idle"} and listed["items"][0]["status"] == "missing"
         assert "check" not in listed["items"][0] and "installable" in listed["items"][0]
         assert client.post("/api/libraries/renderers/install").json()["state"] == "running"
-        assert started["env"] == ("main", 4)
+        assert started["preflight"] == "main"
+        assert started["items"] == ["renderers"]
         client.post("/api/libraries/sdk-kitti/install")
-        assert started["command"] == (
-            "sdk-kitti", ["py", "-m", "pip", "install", "-c", "c.txt", "pykitti"],
-        )  # fmt: skip
+        assert started["items"] == ["sdk-kitti"]
         assert client.post("/api/libraries/node/install").status_code == 400
 
 

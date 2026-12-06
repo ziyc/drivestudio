@@ -63,6 +63,15 @@ def test_start_all_installs_missing_skips_present_and_continues_after_failure(
     statuses["uv"] = "ok"
     monkeypatch.setattr(libraries, "_which", lambda name: None if name == "cargo" else "/x")
     flow, launched = make_flow(tmp_path, failing=("pykitti",))
+    launch = flow._popen
+
+    def install(command: list[str], **kwargs: object) -> FakeProcess:
+        process = launch(command, **kwargs)
+        if command[-1] == "anthropic":
+            statuses["anthropic"] = "ok"  # Cài thành công phải qua bước kiểm chứng mới.
+        return process
+
+    flow._popen = install
     flow.preflight = lambda env: (_ for _ in ()).throw(ValueError("không có GPU NVIDIA"))
     flow.start_all(["env-main", "renderers", "sdk-kitti", "sdk-argoverse", "uv", "anthropic"])
     view = flow.wait()

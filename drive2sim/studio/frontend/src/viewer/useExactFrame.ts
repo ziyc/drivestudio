@@ -33,6 +33,7 @@ export function useExactFrame(
   const [state, setState] = useState<ExactState>("off");
   const [error, setError] = useState<string | null>(null);
   const [image, setImage] = useState<string | null>(null);
+  const [frameError, setFrameError] = useState<string | null>(null);
   const [renderMs, setRenderMs] = useState<number | null>(null);
   const request = useRef(0);
   const timer = useRef<number | undefined>(undefined);
@@ -86,14 +87,15 @@ export function useExactFrame(
   // Mỗi lần camera hay khung đổi: ẩn ảnh cũ, hẹn xin ảnh mới khi đứng yên.
   useEffect(() => {
     const v = viewer.current;
-    if (!v || !runId || (state !== "ready" && state !== "rendering")) {
+    if (!active || !v || !runId || (state !== "ready" && state !== "rendering")) {
       if (v) v.onCameraChange = undefined;
-      setImage(null);
+      setImage((old) => { if (old) URL.revokeObjectURL(old); return null; });
       return;
     }
     const schedule = () => {
       request.current += 1;
-      setImage(null);
+      setFrameError(null);
+      setImage((old) => { if (old) URL.revokeObjectURL(old); return null; });
       window.clearTimeout(timer.current);
       if (playingRef.current) return;
       timer.current = window.setTimeout(() => void renderNow(), SETTLE_MS);
@@ -121,20 +123,25 @@ export function useExactFrame(
         });
         setRenderMs(Number(response.headers.get("X-Render-Ms")) || null);
         setState("ready");
+        setFrameError(null);
       } catch (err) {
+        // Lỗi một khung (frame server đang đổi, hết VRAM tạm thời) không tắt hẳn ảnh chính xác:
+        // giữ trạng thái sẵn sàng để lần camera dừng sau thử lại; chỉ báo lỗi tới khi vẽ được.
         if (id === request.current) {
-          setState("error");
-          setError(err instanceof Error ? err.message : String(err));
+          setState("ready");
+          setFrameError(err instanceof Error ? err.message : String(err));
         }
       }
     };
     v.onCameraChange = schedule;
     schedule();
     return () => {
+      request.current += 1; // Bỏ ảnh đang bay về khi tắt GPU hoặc bắt đầu chỉnh actor.
       v.onCameraChange = undefined;
       window.clearTimeout(timer.current);
     };
-  }, [state === "ready" || state === "rendering", runId, frame, playing, camera]);
+  }, [active, state === "ready" || state === "rendering", runId, frame, playing, camera]);
 
+  if (frameError && state === "ready") return { state: "error" as ExactState, error: frameError, image, renderMs };
   return { state, error, image, renderMs };
 }

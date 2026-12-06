@@ -12,14 +12,18 @@ from fastapi import APIRouter, Request
 
 from drive2sim.engine import libraries
 from drive2sim.studio.api.routes.environment import install_flow
+from drive2sim.studio.api.state import state_of
 
 router = APIRouter(prefix="/api/libraries", tags=["libraries"])
 
 
 @router.get("")
-def list_libraries(request: Request) -> dict:
+def list_libraries(request: Request, refresh: bool = False) -> dict:
     """Danh mục thư viện, trạng thái từng mục và lần cài đang chạy (``install``)."""
-    return {**libraries.catalog(), "install": install_flow(request).view()}
+    return {
+        **libraries.catalog(refresh=refresh, workdir_root=state_of(request).workdir.root),
+        "install": install_flow(request).view(),
+    }
 
 
 @router.post("/install-all")
@@ -44,5 +48,5 @@ def install_library(item_id: str, request: Request) -> dict:
     flow = install_flow(request)
     plan = libraries.install_plan(item_id, flow.python)
     if plan[0] == "env":
-        return flow.start(plan[1], plan[2])
-    return flow.start_command(item_id, plan[1])
+        flow.preflight(plan[1])
+    return flow.start_all([item_id])

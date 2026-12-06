@@ -283,7 +283,7 @@ export function EditVersionBar({ runId, fingerprint, trackIds, edit, onLoad, get
       </div>
       {restored && <Note kind="info">{t("viewer.edits.restored")}</Note>}
       {missing.length > 0 && <Note kind="warn">{t("viewer.edits.missing", { tracks: missing.join(", ") })}</Note>}
-      <div className="row wrap" style={{ gap: 6 }}>
+      <div className="edit-primary-actions">
         <button className="btn sm primary" disabled={busy || !unsaved} onClick={() => void save(name, edit, base)} title={t("viewer.edits.save_hint")}>
           <Save size={14} />
           {t("viewer.edits.save")}
@@ -292,6 +292,10 @@ export function EditVersionBar({ runId, fingerprint, trackIds, edit, onLoad, get
           <SaveAll size={14} />
           {t("viewer.edits.save_as")}
         </button>
+      </div>
+      <details className="viewer-advanced edit-more-actions">
+        <summary>{t("viewer.edits.more")}</summary>
+        <div className="row wrap" style={{ gap: 6 }}>
         <button className="btn sm" disabled={busy || !base} onClick={() => void save(`${name || base} ${t("viewer.edits.copy_suffix")}`.trim(), baseEdit, base)} title={t("viewer.edits.duplicate_hint")}>
           <Copy size={14} />
           {t("viewer.edits.duplicate")}
@@ -300,7 +304,8 @@ export function EditVersionBar({ runId, fingerprint, trackIds, edit, onLoad, get
           <Trash2 size={14} />
           {t("viewer.edits.delete")}
         </button>
-      </div>
+        </div>
+      </details>
       {saveAs !== null && (
         <form
           className="row"
@@ -316,6 +321,8 @@ export function EditVersionBar({ runId, fingerprint, trackIds, edit, onLoad, get
           </button>
         </form>
       )}
+      <details className="viewer-advanced edit-compare">
+        <summary>{t("viewer.edits.compare")}</summary>
       <div className="field">
         <span>
           <GitCompare size={14} /> {t("viewer.edits.compare")}
@@ -341,7 +348,9 @@ export function EditVersionBar({ runId, fingerprint, trackIds, edit, onLoad, get
           </ul>
         )}
       </div>
-      <div className="row" style={{ gap: 6 }}>
+      </details>
+      <div className="viewer-recording">
+        <p className="small muted">{t("viewer.edits.record_format")}</p>
         {recording ? (
           <button className="btn sm danger" onClick={stopRecording}>
             <Square size={14} />

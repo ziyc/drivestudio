@@ -241,3 +241,10 @@ export function editSummary(edit: ActorEdit): { hidden: number; deleted: number;
     moved: entries.filter((e) => (e.state ?? "visible") === "visible" && (e.keys ?? []).length > 0).length,
   };
 }
+
+/** Nhận ra nội dung làm ảnh gói khác checkpoint gốc, kể cả phiên bản đã lưu vừa mở lại. */
+export function hasActorChanges(edit: ActorEdit | null): boolean {
+  return Object.values(edit?.actors ?? {}).some(
+    (entry) => (entry.state ?? "visible") !== "visible" || (entry.keys?.length ?? 0) > 0,
+  );
+}

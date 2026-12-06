@@ -3,7 +3,7 @@
 // đang chọn: chế độ gizmo (dời, xoay), chế độ sửa ("cả quỹ đạo": một mốc; "điểm mốc": nhiều mốc) và
 // danh sách điểm mốc (nhảy tới khung, xoá mốc).
 // Trạng thái chỉnh sửa (ActorEdit) giữ ở trang; bảng chỉ hiển thị và gọi lại.
-import { Eye, EyeOff, RotateCcw, Trash2, Undo2, X } from "lucide-react";
+import { Crosshair, Eye, EyeOff, Search, RotateCcw, Trash2, Undo2, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { ActorEdit, ActorItem } from "../api/types";
 import { useI18n } from "../i18n";
@@ -25,6 +25,7 @@ export interface ActorPanelProps {
   /** Track có điểm mốc không hợp lệ với gói (gói đã xuất lại): giữ bản ghi, báo lỗi. */
   errors: Record<string, string>;
   onSelect: (trackId: string | null) => void;
+  onFocus: (trackId: string) => void;
   onState: (trackId: string, state: ActorState) => void;
   onReset: (trackId: string) => void;
   frame: number;
@@ -42,12 +43,13 @@ export function ActorPanel(props: ActorPanelProps) {
   const { actors, edit, schemaVersion, selected, present, errors, onSelect, onState, onReset } = props;
   const { frame, mode, gizmo, playing, onMode, onGizmo, onGoFrame, onRemoveKey } = props;
   const { t } = useI18n();
+  const [query, setQuery] = useState("");
   const [kind, setKind] = useState<KindFilter>("all");
   const [onlyPresent, setOnlyPresent] = useState(false);
   const stateOf = (id: string): ActorState => (edit.actors?.[id]?.state as ActorState | undefined) ?? "visible";
   const shown = useMemo(
-    () => actors.filter((actor) => (kind === "all" || actor.kind === kind) && (!onlyPresent || present.has(actor.track_id))),
-    [actors, kind, onlyPresent, present],
+    () => actors.filter((actor) => (kind === "all" || actor.kind === kind) && (!onlyPresent || present.has(actor.track_id)) && `${actor.track_id} ${actor.label ?? ""} ${actor.node}`.toLowerCase().includes(query.trim().toLowerCase())),
+    [actors, kind, onlyPresent, present, query],
   );
   const counts = useMemo(() => {
     const out: Record<string, number> = { all: actors.length, rigid: 0, human: 0, box_only: 0 };
@@ -64,6 +66,10 @@ export function ActorPanel(props: ActorPanelProps) {
         <InfoTip>{t("viewer.actors.limits")}</InfoTip>
       </p>
       {legacy && <Note kind="info">{t("viewer.actors.legacy")}</Note>}
+      <label className="viewer-search">
+        <Search size={15} aria-hidden="true" />
+        <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("viewer.actors.search")} aria-label={t("viewer.actors.search")} />
+      </label>
       <Segmented<KindFilter>
         label={t("viewer.actors.filter")}
         value={kind}
@@ -78,6 +84,7 @@ export function ActorPanel(props: ActorPanelProps) {
         <input type="checkbox" checked={onlyPresent} onChange={(e) => setOnlyPresent(e.target.checked)} />
         {t("viewer.actors.only_present")}
       </label>
+      <p className="small muted">{t("viewer.actors.shown", { count: shown.length, total: actors.length })}</p>
       <ul className="actor-list" aria-label={t("viewer.actors.list")}>
         {shown.map((actor) => {
           const state = stateOf(actor.track_id);
@@ -127,8 +134,9 @@ export function ActorPanel(props: ActorPanelProps) {
       </ul>
       {current && (
         <div className="actor-detail stack" style={{ gap: 8 }}>
-          <div className="row" style={{ gap: 8, justifyContent: "space-between" }}>
+          <div className="row wrap" style={{ gap: 8, justifyContent: "space-between" }}>
             <b className="id">{current.track_id}</b>
+            <button className="btn sm" disabled={!present.has(current.track_id) || stateOf(current.track_id) !== "visible"} onClick={() => props.onFocus(current.track_id)} title={t("viewer.actors.focus")}><Crosshair size={14} />{t("viewer.actors.focus")}</button>
             <button className="btn sm ghost" onClick={() => onReset(current.track_id)} disabled={!edit.actors?.[current.track_id]} title={t("viewer.actors.reset_hint")}>
               <RotateCcw size={14} />
               {t("viewer.actors.reset")}
@@ -169,7 +177,10 @@ export function ActorPanel(props: ActorPanelProps) {
               {playing ? (
                 <span className="small muted">{t("viewer.actors.paused_hint")}</span>
               ) : !present.has(current.track_id) ? (
-                <Note kind="info">{t("viewer.actors.absent", { frame })}</Note>
+                <Note kind="info">
+                  {t("viewer.actors.absent", { frame })}
+                  {current.frames && <button className="btn sm" onClick={() => onGoFrame(current.frames![0])}>{t("viewer.actors.first_frame")}</button>}
+                </Note>
               ) : (
                 <span className="small muted">{t(mode === "whole" ? "viewer.actors.drag_whole" : "viewer.actors.drag_keys", { frame })}</span>
               )}
