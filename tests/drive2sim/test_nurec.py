@@ -281,9 +281,6 @@ def test_ply_transform_moves_points_and_orientations(tmp_path: Path) -> None:
     assert np.allclose(q[1], [0, 0, 0, 1], atol=1e-6)  # 90° + 90° = 180° quanh z
     with pytest.raises(ValueError):
         ply.transform_ply(read, np.diag([2.0, 1, 1, 1]))
-    # rig FLU → camera OpenCV → Velodyne: trục tới của rig (x) thành trục tới của camera (z)
-    cam0 = np.eye(4)
-    assert np.allclose(ply.ncore_to_world(cam0) @ [1, 0, 0, 0], [0, 0, 1, 0])
 
 
 def test_video_stage_command_and_wiring(tmp_path: Path) -> None:
@@ -720,3 +717,42 @@ def test_refine_command_passes_gpus(tmp_path: Path) -> None:
     assert command[command.index("--gpus") + 1] == "0"
     assert command[command.index("--overlap-m") + 1] == "30.0"
     assert nurec_refine.RefineParams().gpus == 1  # mặc định một GPU như trước
+
+
+def test_viewer_ply_keeps_standard_columns_and_finite_rows(tmp_path: Path) -> None:
+    """Cột ngoài chuẩn 3DGS làm Spark vẽ khung đen; Gaussian có opacity NaN bị bỏ."""
+    np = pytest.importorskip("numpy")
+    from drive2sim.external.nurec import ply
+
+    names = ["x", "y", "z", "red", "alpha", "opacity", "f_dc_0", "road_mask", "sky_mask"]
+    kinds = {"red": "uchar", "alpha": "uchar", "road_mask": "uchar"}
+    data = np.zeros(3, dtype=[(n, ply.PLY_TYPES[kinds.get(n, "float")]) for n in names])
+    data["x"] = [1, 2, 3]
+    data["opacity"] = [0.5, np.nan, -0.5]
+    header = ["ply", "format binary_little_endian 1.0", "element vertex 3"]
+    header += [f"property {kinds.get(n, 'float')} {n}" for n in names] + ["end_header"]
+
+    path = tmp_path / "scene.ply"
+    ply.write_ply(path, *ply.viewer_ply(header, data))
+    _, read = ply.read_ply(path)
+
+    assert read.dtype.names == ("x", "y", "z", "opacity", "f_dc_0")
+    assert read["x"].tolist() == [1, 3]
+    assert read["opacity"].tolist() == [0.5, -0.5]
+
+
+def test_ncore_to_world_follows_camera_poses() -> None:
+    """World của clip nghiêng 6° so với world của cảnh: PLY vẫn về đúng chỗ ở xa gốc."""
+    np = pytest.importorskip("numpy")
+    from drive2sim.external.nurec import ply
+
+    c, s = np.cos(np.radians(6)), np.sin(np.radians(6))
+    clip_to_world = np.array([[c, 0, s, 0.8], [0, 1, 0, 0.3], [-s, 0, c, -0.2], [0, 0, 0, 1]])
+    in_clip = np.tile(np.eye(4), (3, 1, 1))
+    in_clip[:, 0, 3] = [0, 300, 900]
+    in_scene = clip_to_world @ in_clip
+
+    assert np.allclose(ply.ncore_to_world(in_clip, in_scene), clip_to_world)
+    in_scene[2, 2, 3] += 1.0
+    with pytest.raises(ValueError, match="lệch nhau"):
+        ply.ncore_to_world(in_clip, in_scene)
