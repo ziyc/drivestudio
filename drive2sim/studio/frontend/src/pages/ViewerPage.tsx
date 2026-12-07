@@ -83,6 +83,7 @@ interface GpuViewerStatus {
   run_id: string | null;
   host?: string | null;
   port?: number | null;
+  kind?: "viewer" | "frames" | null;
   url: string | null;
   exit_code: number | null;
   log: string;
@@ -1134,7 +1135,9 @@ function RenderCheckPanel({ runId, hasVideo }: { runId: string; hasVideo: boolea
   const check = useApi<RenderCheck>(`/api/runs/${seg(runId)}/render-check`);
   const [viewer, setViewer] = useState<GpuViewerStatus | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
-  const mine = viewer && viewer.run_id === runId ? viewer : null;
+  // Frame server (mode Kết hợp) cũng hiện trong cùng trạng thái; nó không phải viewer, nhúng
+  // nó vào iframe chỉ ra JSON 409, nên chỉ coi là "của mình" khi đúng loại viewer.
+  const mine = viewer && viewer.run_id === runId && viewer.kind !== "frames" ? viewer : null;
 
   // Hỏi trạng thái viewer: lần đầu, rồi mỗi giây khi đang khởi động.
   useEffect(() => {
