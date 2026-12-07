@@ -18,6 +18,7 @@ import argparse
 
 from drive2sim.cli.approach import add_plan_arguments, resolve_from_args
 from drive2sim.cli.output import (
+    UsageError,
     confirm,
     emit,
     event_printer,
@@ -62,6 +63,19 @@ def register(
         "notebook: d2s kaggle push RUN1 RUN2)",
     )
     start.set_defaults(handler=start_run)
+
+    chunks = actions.add_parser(
+        "chunks",
+        parents=[common],
+        help="chia split thành chunk chồng nhau, mỗi chunk một split và một run, chạy lần lượt",
+    )
+    add_plan_arguments(chunks)
+    chunks.add_argument("--length", type=int, default=176, help="số khung mỗi chunk (176)")
+    chunks.add_argument("--overlap", type=int, default=32, help="số khung chồng nhau (32)")
+    chunks.add_argument(
+        "--no-run", action="store_true", help="chỉ tạo split, run và nhóm; chạy sau bằng resume"
+    )
+    chunks.set_defaults(handler=start_chunks)
 
     resume = actions.add_parser("resume", parents=[common], help="chạy tiếp một run")
     resume.add_argument("run_id")
@@ -167,6 +181,57 @@ def start_run(args: argparse.Namespace) -> int:
         )
         return 0
     return _report(args, execute_run(run_dir, workdir, sink=event_printer(args)))
+
+
+def start_chunks(args: argparse.Namespace) -> int:
+    """Nhóm chunk như trang Chạy mới của Studio, rồi chạy lần lượt các run trên máy.
+
+    Tạo split của từng chunk (``chunk_group.ensure_splits``), dựng plan của mọi chunk trước khi
+    tạo run nào (cấu hình sai không để lại nhóm dở), tạo run, ghi
+    ``chunk_groups/<group_id>.json``. Run nằm ở chỗ thường
+    (``runs/<scene>/<approach>/<run_id>``), Studio thấy nhóm như nhóm tạo trên trang web.
+
+    Returns:
+        ``0`` nếu mọi run xong (hoặc ``--no-run``), ``1`` nếu một run lỗi; các run sau vẫn chạy.
+
+    Raises:
+        UsageError: Tham số chia chunk sai hoặc split gốc không chia theo ``every_nth_frame``.
+    """
+    from drive2sim.engine import chunk_group
+
+    workdir = Workdir.from_env(args.workdir)
+    try:
+        group = chunk_group.plan_group(
+            workdir, args.scene_id, args.split_id, args.length, args.overlap
+        )
+        group.approach_id = args.approach_id
+        chunk_group.ensure_splits(workdir, group)
+    except chunk_group.ChunkError as error:
+        raise UsageError(str(error)) from None
+    resolved = []
+    for chunk in group.chunks:
+        chunk_args = argparse.Namespace(**{**vars(args), "split_id": chunk.split_id})
+        resolved.append(resolve_from_args(chunk_args))
+    _require_local(args.approach_id, [stage.stage_id for stage in resolved[0][3].stages], workdir)
+    for chunk, (_, scene, split, plan) in zip(group.chunks, resolved):
+        chunk.run_id = create_run(plan, workdir, scene, split, executor="local").name
+        info(args, f"chunk c{chunk.index + 1} {chunk.frame_range}: run {chunk.run_id}")
+    chunk_group.save_group(workdir, group)
+    info(args, f"nhóm {group.group_id}: {len(group.chunks)} run")
+    if args.no_run:
+        emit(args, group.model_dump(mode="json"), f"đã tạo nhóm {group.group_id}, chưa chạy")
+        return 0
+    failed = []
+    for chunk in group.chunks:
+        record = execute_run(workdir.find_run(chunk.run_id), workdir, sink=event_printer(args))
+        if record.status != "succeeded":
+            failed.append(chunk.run_id)
+    emit(
+        args,
+        {**group.model_dump(mode="json"), "failed": failed},
+        f"nhóm {group.group_id}: {len(group.chunks) - len(failed)}/{len(group.chunks)} run xong",
+    )
+    return 1 if failed else 0
 
 
 def resume_run(args: argparse.Namespace) -> int:

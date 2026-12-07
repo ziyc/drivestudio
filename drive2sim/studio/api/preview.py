@@ -17,6 +17,8 @@ File này chứa:
 
 import shutil
 import subprocess
+import threading
+from collections import defaultdict
 from pathlib import Path
 from typing import Optional
 
@@ -27,6 +29,11 @@ PREVIEW_DIR = "previews"
 """Thư mục bản xem trước, nằm trong ``d2s/`` của run."""
 
 _TAIL_BYTES = 1 << 20
+
+# Trình duyệt gửi nhiều yêu cầu cho cùng một video: hai ffmpeg cùng ghi một file tạm làm hỏng bản
+# xem trước. Mỗi đích một khoá; yêu cầu sau chờ rồi dùng lại bản vừa tạo.
+_LOCKS: defaultdict[Path, threading.Lock] = defaultdict(threading.Lock)
+_LOCKS_GUARD = threading.Lock()
 
 
 class PreviewError(RuntimeError):
@@ -97,6 +104,14 @@ def build_preview(source: Path, target: Path) -> Path:
     """
     if not is_complete(source):
         raise PreviewError("video đang được ghi, thử lại sau ít phút")
+    with _LOCKS_GUARD:
+        lock = _LOCKS[target]
+    with lock:
+        return _build_preview(source, target)
+
+
+def _build_preview(source: Path, target: Path) -> Path:
+    """Phần của ``build_preview`` chạy khi đang giữ khoá của ``target``."""
     if target.is_file() and target.stat().st_mtime >= source.stat().st_mtime:
         return target
     ffmpeg = _ffmpeg()

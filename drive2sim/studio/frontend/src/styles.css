@@ -750,6 +750,8 @@ th button.sorted .sort-icon { color: var(--accent-ink); opacity: 1; }
 .render-check li { display: flex; gap: 10px; align-items: flex-start; }
 .ok-ink { color: var(--go); flex: none; margin-top: 2px; }
 .bad-ink { color: var(--stop); flex: none; margin-top: 2px; }
+.text-ok { color: var(--go); }
+.text-bad { color: var(--stop); }
 .gpu-frame { position: absolute; inset: 0; }
 .gpu-frame iframe { width: 100%; height: 100%; border: 0; background: #000; }
 .gpu-stop { position: absolute; right: 12px; bottom: 12px; background: rgba(10,13,16,.75); color: #e6eaee; border-color: rgba(255,255,255,.14); }

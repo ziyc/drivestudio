@@ -57,7 +57,10 @@ from drive2sim.stages.commands import LOG_FILE, run_logged
 from drive2sim.stages.eval.standard import PROTOCOL_VERSION, SUMMARY_FILE
 from drive2sim.stages.prep.ncore import CLIP_FILE
 from drive2sim.stages.train.drivestudio import RENDERER_MAX_ANGLE
-from drive2sim.stages.train.nurec import MERGED_PLY, STATS_FILE
+from drive2sim.stages.train.nurec import BEFORE_FIXER_PLY, MERGED_PLY, STATS_FILE
+
+BEFORE_FIXER_DIR = "before_fixer"  # chấm PLY trước vòng Fixer (cùng bố cục với thư mục stage)
+FIXER_COMPARE_FILE = "fixer_compare.json"
 
 VIEWS_FILE = "views.npz"
 PLAN_FILE = "views.json"
@@ -295,7 +298,7 @@ def make_summary(
 class EvalNcoreStage(Stage):
     """Chấm PLY của Instant NuRec trên khung test của split, ghi ``summary.json``."""
 
-    version: ClassVar[str] = "0.3.0"
+    version: ClassVar[str] = "0.4.0"  # 0.4.0: chấm thêm PLY trước vòng Fixer (fixer_compare.json)
     cacheable: ClassVar[bool] = False
     uses_lidar: ClassVar[bool] = False
     inputs: ClassVar[dict[str, str]] = {
@@ -362,23 +365,30 @@ class EvalNcoreStage(Stage):
             log,
             should_stop=ctx.should_stop,
         )  # fmt: skip
+        before_ply = inputs["model"] / BEFORE_FIXER_PLY
+        # run có vòng Fixer: chấm cả PLY trước vòng, cùng khung và cách chấm
+        if before_ply.is_file():
+            ctx.progress(0.75, "chấm PLY trước vòng Fixer")
+            (ctx.output_dir / BEFORE_FIXER_DIR).mkdir(exist_ok=True)
+            run_logged(
+                [
+                    sys.executable, "-u", str(nurec.TOOLS_DIR / "ncore_eval_render.py"),
+                    str(before_ply), str(views), "--out", str(ctx.output_dir / BEFORE_FIXER_DIR),
+                    "--views-json", str(ctx.output_dir / PLAN_FILE),
+                ],
+                log,
+                should_stop=ctx.should_stop,
+            )  # fmt: skip
         views.unlink(missing_ok=True)  # ảnh test đã nằm trong cảnh; file này lớn
-        metrics = json.loads((ctx.output_dir / METRICS_FILE).read_text(encoding="utf-8"))
         stats_path = inputs["model"] / STATS_FILE
         stats = json.loads(stats_path.read_text(encoding="utf-8")) if stats_path.is_file() else {}
-        per_view = json.loads((ctx.output_dir / "per_view.json").read_text(encoding="utf-8"))
-        files.dump(
-            make_summary(
-                metrics,
-                ctx.split.split_id,
-                sensors,
-                stats,
-                coverage=mean_coverage(per_view),
-                test_only_cameras=tuple(ctx.split.test_only_cameras),
-                per_view=per_view,
-            ),
-            ctx.output_dir / SUMMARY_FILE,
-        )
+        summary = self._write_summary(ctx, ctx.output_dir, sensors, stats)
+        metrics = json.loads((ctx.output_dir / METRICS_FILE).read_text(encoding="utf-8"))
+        if before_ply.is_file():
+            before = self._write_summary(ctx, ctx.output_dir / BEFORE_FIXER_DIR, sensors, stats)
+            (ctx.output_dir / FIXER_COMPARE_FILE).write_text(
+                json.dumps(fixer_compare(before, summary), indent=2) + "\n", encoding="utf-8"
+            )
         (ctx.output_dir / NOTE_FILE).write_text(
             json.dumps(
                 {
@@ -400,3 +410,71 @@ class EvalNcoreStage(Stage):
             + "\n"
         )
         return {"report": ctx.output_dir}
+
+    @staticmethod
+    def _write_summary(ctx: StageContext, out: Path, sensors: dict[str, str], stats: dict) -> dict:
+        """Ghi ``summary.json`` từ ``metrics.json`` và ``per_view.json`` trong ``out``.
+
+        Returns:
+            Summary vừa ghi, dạng dict (để so trước/sau Fixer).
+        """
+        metrics = json.loads((out / METRICS_FILE).read_text(encoding="utf-8"))
+        per_view = json.loads((out / "per_view.json").read_text(encoding="utf-8"))
+        summary = make_summary(
+            metrics,
+            ctx.split.split_id,
+            sensors,
+            stats,
+            coverage=mean_coverage(per_view),
+            test_only_cameras=tuple(ctx.split.test_only_cameras),
+            per_view=per_view,
+        )
+        files.dump(summary, out / SUMMARY_FILE)
+        return summary.model_dump(mode="json")
+
+
+def fixer_compare(before: dict, after: dict) -> dict:
+    """Số đo trước và sau vòng Fixer, cùng khung test và cùng cách chấm, kèm chênh lệch.
+
+    Args:
+        before: Summary của PLY trước vòng Fixer.
+        after: Summary của PLY cuối (sau vòng Fixer).
+
+    Returns:
+        ``{"before": {...}, "after": {...}, "delta": {...}}``; mỗi phần có ``overall``,
+        ``per_camera`` và ``shifted`` (camera chỉ để chấm, gần với góc nhìn mới nhất).
+    """
+    names = ("psnr", "ssim", "lpips")
+
+    def pick(summary: dict) -> dict:
+        shifted = summary.get("shifted") or {}
+        return {
+            "overall": {k: (summary.get("overall") or {}).get(k) for k in names},
+            "per_camera": {
+                camera: {k: values.get(k) for k in names}
+                for camera, values in (summary.get("per_camera") or {}).items()
+            },
+            "shifted": {k: shifted.get(k) for k in names} if shifted else None,
+        }
+
+    def minus(a: Optional[dict], b: Optional[dict]) -> Optional[dict]:
+        if not a or not b:
+            return None
+        return {
+            k: (a[k] - b[k]) if a.get(k) is not None and b.get(k) is not None else None
+            for k in names
+        }
+
+    first, last = pick(before), pick(after)
+    return {
+        "before": first,
+        "after": last,
+        "delta": {
+            "overall": minus(last["overall"], first["overall"]),
+            "per_camera": {
+                camera: minus(values, first["per_camera"].get(camera))
+                for camera, values in last["per_camera"].items()
+            },
+            "shifted": minus(last["shifted"], first["shifted"]),
+        },
+    }

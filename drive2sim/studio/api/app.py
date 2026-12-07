@@ -464,12 +464,13 @@ def create_app(
 
     @app.middleware("http")
     async def no_cache_index(request: Request, call_next):  # noqa: ANN001, ANN202
-        """Bắt trình duyệt hỏi lại ``index.html`` mỗi lần, để bản build mới có hiệu lực ngay.
+        """Bắt trình duyệt hỏi lại ``index.html`` và ``/files/...`` mỗi lần.
 
+        Bản build mới, hay ``scene.ply`` vừa xuất lại cùng tên, nhờ đó có hiệu lực ngay.
         File trong ``assets/`` mang hash trong tên nên vẫn được cache bình thường.
         """
         response = await call_next(request)
-        if request.url.path in ("/", "/index.html"):
+        if request.url.path in ("/", "/index.html") or request.url.path.startswith("/files/"):
             response.headers["Cache-Control"] = "no-cache"
         return response
 

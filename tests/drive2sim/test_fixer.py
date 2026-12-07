@@ -97,6 +97,7 @@ def test_fixer_round_renders_fixes_packs_and_refines_again(
         elif "ncore_refine.py" in text:
             steps.append("refine+extra" if "--extra-views" in command else "refine")
             seconds = next(refine_runs)
+            (out / "scene_nurec.ply").write_text(f"refine {seconds}")  # như ncore_refine.py
             (out / "refine.json").write_text(
                 json.dumps({"refine_time_s": seconds, "gaussians_after": 10, "peak_vram_mb": 100})
             )
@@ -124,6 +125,9 @@ def test_fixer_round_renders_fixes_packs_and_refines_again(
     assert refine["fixer"]["views"] == 4 and refine["fixer"]["refine"]["refine_time_s"] == 2.0
     assert refine["refine_time_s"] >= 1.0  # lần tối ưu đầu cộng thời gian vòng Fixer
     assert (out / "fixer.json").is_file()
+    # PLY trước vòng Fixer (lần tối ưu đầu) được giữ để eval.ncore chấm trước/sau
+    assert (out / "scene_nurec.before_fixer.ply").read_text() == "refine 1.0"
+    assert (out / "scene_nurec.ply").read_text() == "refine 2.0"
     assert not (out / "fixer_views" / "pseudo_views.npz").exists()
     assert not (out / "refine_base.json").exists()
 
@@ -141,3 +145,50 @@ def test_fixer_command_with_dtype_uses_the_loop_without_compile(
     command = fixer.fixer_command(tmp_path / "in", tmp_path / "out", dtype="auto")
     assert command[command.index("--dtype") + 1] == "auto"
     assert "--batch_size" not in command
+
+
+def test_nurec_fixer_needs_refine_iters() -> None:
+    # vòng Fixer chạy sau bước tối ưu tiếp: Instant NuRec thuần (refine_iters 0) không bật được
+    from drive2sim.engine.resolve import _constraint_reasons
+
+    approach = load_approach("nurec")
+    blocked = _constraint_reasons(approach, {"refine_iters": 0, "fixer": True})
+    assert blocked and "Tối ưu tiếp" in str(blocked[0])
+    assert not _constraint_reasons(approach, {"refine_iters": 30000, "fixer": True})
+    assert not _constraint_reasons(approach, {"refine_iters": 0, "fixer": False})
+
+
+def test_fixer_compare_reports_before_after_and_delta() -> None:
+    from drive2sim.stages.eval.ncore import fixer_compare
+
+    before = {
+        "overall": {"psnr": 20.0, "ssim": 0.6, "lpips": 0.5},
+        "per_camera": {"image_00": {"psnr": 21.0, "ssim": 0.7, "lpips": 0.4}},
+        "shifted": {"psnr": 19.0, "ssim": 0.6, "lpips": 0.5, "num_images": 3},
+    }
+    after = {
+        "overall": {"psnr": 20.5, "ssim": 0.62, "lpips": 0.45},
+        "per_camera": {"image_00": {"psnr": 21.2, "ssim": 0.71, "lpips": 0.38}},
+        "shifted": {"psnr": 19.8, "ssim": 0.63, "lpips": 0.44, "num_images": 3},
+    }
+    out = fixer_compare(before, after)
+    assert out["before"]["overall"]["psnr"] == 20.0
+    assert out["after"]["shifted"] == {"psnr": 19.8, "ssim": 0.63, "lpips": 0.44}
+    assert out["delta"]["overall"]["psnr"] == pytest.approx(0.5)
+    assert out["delta"]["per_camera"]["image_00"]["lpips"] == pytest.approx(-0.02)
+    assert out["delta"]["shifted"]["ssim"] == pytest.approx(0.03)
+    # run không có camera chỉ để chấm: không có hàng shifted
+    no_shift = fixer_compare({**before, "shifted": None}, {**after, "shifted": None})
+    assert no_shift["after"]["shifted"] is None and no_shift["delta"]["shifted"] is None
+
+
+def test_run_detail_reads_fixer_compare(tmp_path: Path) -> None:
+    from drive2sim.studio.api.routes.runs import _fixer_compare
+
+    assert _fixer_compare(tmp_path) is None
+    path = tmp_path / "d2s" / "stages" / "eval.ncore" / "fixer_compare.json"
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps({"before": {}, "after": {}, "delta": {}}))
+    assert _fixer_compare(tmp_path) == {"before": {}, "after": {}, "delta": {}}
+    path.write_text("{hỏng")
+    assert _fixer_compare(tmp_path) is None

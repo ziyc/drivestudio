@@ -5,19 +5,23 @@ PLY của Instant NuRec nằm trong hệ world của clip NCore; viewer và so s
 
 File này chứa:
 - ``read_ply``, ``write_ply``: PLY nhị phân little-endian một phần tử ``vertex``.
+- ``viewer_ply``: chỉ giữ cột chuẩn 3DGS, bỏ Gaussian có giá trị không hữu hạn.
 - ``transform_ply``: đổi vị trí và hướng Gaussian theo một biến đổi cứng.
-- ``ncore_to_world``: ma trận hệ world của clip NCore → hệ ``world`` của cảnh KITTI-360.
+- ``ncore_to_world``: ma trận hệ world của clip NCore → hệ ``world`` của cảnh, từ pose camera.
 """
 
 from pathlib import Path
 
 import numpy as np
 
-# camera OpenCV (x phải, y xuống, z tới) → rig FLU (x tới, y trái, z lên), như converter
-R_CAM_TO_FLU = np.array(
-    [[0, 0, 1, 0], [-1, 0, 0, 0], [0, -1, 0, 0], [0, 0, 0, 1]], dtype=np.float64
-)
+MAX_POSE_ERROR_M = 0.1
 PLY_TYPES = {"float": "<f4", "double": "<f8", "uchar": "u1", "int": "<i4", "uint": "<u4"}
+VIEWER_PROPERTIES = frozenset(
+    ["x", "y", "z", "nx", "ny", "nz", "opacity"]
+    + [f"f_dc_{i}" for i in range(3)]
+    + [f"scale_{i}" for i in range(3)]
+    + [f"rot_{i}" for i in range(4)]
+)
 
 
 def read_ply(path: Path) -> tuple[list[str], np.ndarray]:
@@ -62,6 +66,33 @@ def write_ply(path: Path, header: list[str], data: np.ndarray) -> None:
     with path.open("wb") as stream:
         stream.write(("\n".join(lines) + "\n").encode("ascii"))
         stream.write(np.ascontiguousarray(data).tobytes())
+
+
+def viewer_ply(header: list[str], data: np.ndarray) -> tuple[list[str], np.ndarray]:
+    """Đổi PLY của Instant NuRec về dạng 3DGS chuẩn để viewer đọc được.
+
+    PLY gốc có thêm ``red``, ``green``, ``blue``, ``alpha``, ``road_mask``, ``sky_mask``; Spark
+    2.4.0 (trang Xem 3D) nạp đủ splat của file đó nhưng vẽ ra khung đen; bỏ các cột này thì
+    vẽ đúng.
+
+    Returns:
+        ``(header, data)`` chỉ còn cột chuẩn 3DGS, không còn Gaussian nào có NaN hay vô cực.
+    """
+    keep = [
+        name
+        for name in data.dtype.names or ()
+        if name in VIEWER_PROPERTIES or name.startswith("f_rest_")
+    ]
+    finite = np.ones(len(data), dtype=bool)
+    for name in keep:
+        finite &= np.isfinite(data[name])
+    out = np.empty(int(finite.sum()), dtype=[(name, data.dtype[name]) for name in keep])
+    for name in keep:
+        out[name] = data[name][finite]
+    header = [
+        line for line in header if not line.startswith("property ") or line.split()[-1] in keep
+    ]
+    return header, out
 
 
 def _quat_mul(a: np.ndarray, b: np.ndarray) -> np.ndarray:
@@ -127,18 +158,31 @@ def transform_ply(data: np.ndarray, transform: np.ndarray) -> np.ndarray:
     return out
 
 
-def ncore_to_world(cam0_to_world: np.ndarray) -> np.ndarray:
-    """Ma trận hệ world của clip NCore → hệ ``world`` của cảnh drive2sim (KITTI-360).
+def ncore_to_world(camera_to_ncore: np.ndarray, camera_to_world: np.ndarray) -> np.ndarray:
+    """Ma trận hệ world của clip NCore → hệ ``world`` của cảnh drive2sim.
 
-    World của clip là rig FLU của khung đầu, gốc ở camera ``image_00``
-    (``tools/kitti360_to_ncore.py``); world của cảnh là Velodyne ở khung đầu
-    (CONTRACTS mục 2). Hai khung đầu trùng nhau nên phép đổi là hằng: ``cam0 → Velodyne`` nhân
-    ``rig → cam0``.
+    Tính từ pose thật của cùng một camera ở cùng các khung trong hai hệ, không giả định clip đặt
+    world thế nào: ``prep.ncore`` 0.3.0 đổi world của clip từ nghiêng theo ``image_00`` sang phẳng
+    theo trọng lực, và phép đổi hằng trước đây làm PLY xoay lệch khoảng 7°
+    (hàng chục mét ở xa gốc).
 
     Args:
-        cam0_to_world: ``extrinsics/0.txt`` của cảnh (camera ``image_00`` → Velodyne, trục OpenCV).
+        camera_to_ncore: ``[N, 4, 4]``, camera → world của clip.
+        camera_to_world: ``[N, 4, 4]``, camera → world của cảnh, cùng thứ tự khung.
 
     Returns:
-        Ma trận 4×4.
+        Ma trận cứng 4×4, lấy ở khung đầu.
+
+    Raises:
+        ValueError: Nếu phép đổi của khung đầu không khớp các khung còn lại (lệch trên
+            ``MAX_POSE_ERROR_M``).
     """
-    return cam0_to_world @ np.linalg.inv(R_CAM_TO_FLU)
+    transform = camera_to_world[0] @ np.linalg.inv(camera_to_ncore[0])
+    u, _, vt = np.linalg.svd(transform[:3, :3])
+    transform[:3, :3] = u @ vt
+    transform[:3, 3] = camera_to_world[0][:3, 3] - transform[:3, :3] @ camera_to_ncore[0][:3, 3]
+    moved = transform @ camera_to_ncore
+    error = np.linalg.norm(moved[:, :3, 3] - camera_to_world[:, :3, 3], axis=1).max()
+    if error > MAX_POSE_ERROR_M:
+        raise ValueError(f"pose camera của clip NCore và của cảnh lệch nhau tới {error:.2f} m")
+    return transform

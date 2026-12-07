@@ -14,6 +14,23 @@ Chung cho mọi mục:
   `d2s run start` dựng lại plan.
 - Kéo về bằng `bash envs/vast.sh pull`; ghi số vào `docs/experiments/long_drive_fullopt_results.md`.
 
+Chạy một lần cả đợt tuần 05 (mục A phần train chunk, B, E và một run Instant NuRec có vật chuyển
+động để viết scene graph sau): `envs/week05_experiments.sh`, trên máy thuê.
+
+```bash
+bash envs/vast.sh exec 'nohup bash envs/week05_experiments.sh all > logs/week05.log 2>&1 &'
+bash envs/vast.sh exec 'bash envs/week05_experiments.sh status'
+bash envs/vast.sh pull        # run về đúng runs/<scene>/<approach>/<run_id>/ ở máy mình
+```
+
+Mỗi bước bỏ qua phần đã xong, chạy lại được sau khi sửa lỗi. Mỗi run có `d2s/repro.json` (manifest
+tái lập) ngay trong thư mục run; danh sách run của đợt: `logs/week05_runs.txt`.
+
+Máy: bước `full` (NuRec của NVIDIA) chạy trong Docker, nên cần **máy ảo**, không phải container:
+trên vast.ai lọc `vms_enabled=true` và chọn template VM Ubuntu có CUDA và Docker; instance thường
+của vast.ai và pod GPU của RunPod không chạy Docker bên trong. GPU 48 GB (RTX A6000, L40S, A100).
+Bốn bước còn lại chạy được trên cùng máy.
+
 ## A. Chỗ nối chunk trên model thật
 
 Mục đích: biết hai chunk kề nhau lệch nhau do màu, do pose/hình học hay do chi tiết, trước khi chọn

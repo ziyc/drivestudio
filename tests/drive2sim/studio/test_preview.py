@@ -60,3 +60,30 @@ def test_wide_video_is_scaled_and_reused(tmp_path: Path) -> None:
     assert "1920x320" in probe.stderr
     mtime = out.stat().st_mtime
     assert preview.build_preview(source, target).stat().st_mtime == mtime
+
+
+def test_concurrent_requests_build_preview_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Nhiều yêu cầu cùng lúc cho một video: ffmpeg chỉ chạy một lần."""
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+    from types import SimpleNamespace
+
+    source, target = tmp_path / "novel.mp4", tmp_path / "previews" / "novel.mp4"
+    source.write_bytes(b"moov" + bytes(100))
+    calls = []
+
+    def fake_run(command: list[str], **_: object) -> SimpleNamespace:
+        calls.append(command)
+        time.sleep(0.1)
+        Path(command[-1]).write_bytes(b"video")
+        return SimpleNamespace(returncode=0, stderr="")
+
+    monkeypatch.setattr(preview, "_ffmpeg", lambda: "ffmpeg")
+    monkeypatch.setattr(preview.subprocess, "run", fake_run)
+    with ThreadPoolExecutor(4) as pool:
+        results = list(pool.map(lambda _: preview.build_preview(source, target), range(4)))
+
+    assert results == [target] * 4
+    assert len(calls) == 1

@@ -27,6 +27,7 @@ File này chứa:
 - ``GET /api/runs/{run_id}/render-check``: máy chạy Studio có render được run này bằng GPU không.
 """
 
+import json
 import re
 import time
 from datetime import datetime, timezone
@@ -68,6 +69,7 @@ from drive2sim.engine.videos import video_sets
 from drive2sim.engine.workdir import Workdir
 from drive2sim.kaggle import executor as kaggle_executor
 from drive2sim.stages.commands import CAMERAS_FILE
+from drive2sim.stages.eval.ncore import FIXER_COMPARE_FILE
 from drive2sim.stages.render import carla as carla_stage
 from drive2sim.studio.api import preview, video_compare
 from drive2sim.studio.api.events import stream_events
@@ -339,6 +341,15 @@ def get_runs(
     return {"items": items, "total": len(items)}
 
 
+def _fixer_compare(run_dir: Path) -> Optional[dict]:
+    """Số đo trước/sau vòng Fixer (``eval.ncore`` ghi khi run có vòng Fixer), hoặc ``None``."""
+    path = run_dir / D2S_DIR / "stages" / "eval.ncore" / FIXER_COMPARE_FILE
+    try:
+        return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
+    except (OSError, ValueError):
+        return None
+
+
 @router.get("/api/runs/{run_id}")
 def get_run(run_id: str, request: Request) -> dict:
     """Trả về ``run.json`` cộng ``remote``, ``summary`` (nếu đã có), ``env``, ``densify``.
@@ -354,6 +365,7 @@ def get_run(run_id: str, request: Request) -> dict:
     data["train_params"] = train_params(record)
     data["remote"] = _remote(state_of(request).workdir, record)
     data["summary"] = summary.model_dump(mode="json") if summary else None
+    data["fixer_compare"] = _fixer_compare(run_dir)
     env = load_env(run_dir)
     data["env"] = env.model_dump(mode="json") if env else None
     data["densify"] = load_densify_info(run_dir)
@@ -806,6 +818,7 @@ def run_splats(run_id: str, request: Request) -> dict:
             for found in (
                 url(preview_dir / CAMERAS_FILE),
                 url(stages_dir / "export.ply_world" / CAMERAS_FILE),
+                url(stages_dir / "export.nurec_ply" / CAMERAS_FILE),
                 *(url(path) for path in sorted(stages_dir.glob(f"train.*/{CAMERAS_FILE}"))),
             )
             if found

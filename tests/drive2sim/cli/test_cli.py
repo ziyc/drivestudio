@@ -496,3 +496,21 @@ def test_scene_rig_uses_workdir_from_env(
     assert code == 0 and data == {"cameras": [{}], "trajectory": [{}, {}]}
     assert seen == [workdir / "data" / MANIFEST["scene_id"]]
     assert main(["scene", "rig", "no_such_scene"]) != 0
+
+
+def test_run_chunks_creates_group_and_runs_each_chunk(
+    workdir: Path, split_id: str, capsys: pytest.CaptureFixture
+) -> None:
+    """``d2s run chunks``: cùng nhóm như trang Chạy mới, run nằm ở chỗ thường và chạy lần lượt."""
+    base = ["--scene", SCENE, "--split", split_id]
+    code, data = run_json(capsys, "run", "chunks", "toy", *base, "--length", "8", "--overlap", "4")
+    assert code == 0, data
+    assert [c["frame_range"] for c in data["chunks"]] == [[0, 7], [4, 9]]
+    assert data["failed"] == []
+    for chunk in data["chunks"]:
+        run_dir = next(workdir.glob(f"runs/{SCENE}/toy/{chunk['run_id']}"))
+        record = json.loads((run_dir / "d2s" / "run.json").read_text())
+        assert record["status"] == "succeeded" and record["split_id"] == chunk["split_id"]
+    assert (workdir / "chunk_groups" / f"{data['group_id']}.json").is_file()
+    code, data = run_json(capsys, "run", "chunks", "toy", *base, "--overlap", "8", "--length", "8")
+    assert code == 2 and "độ chồng" in data["error"]["message"]
