@@ -1,0 +1,36 @@
+# Đợt chạy 06-07/12/2026 trên máy thuê, cảnh kitti360_0003_long.
+# A: train image_00. B: train image_00, 02, 03. image_01 chỉ để chấm ở cả hai.
+# Run NuRec chấm ở 1408x376 (A), chunk OmniRe ở 704x188: không so thẳng hai loại.
+schema_version: d2s-benchmark/0.3
+entries:
+  - bench_track: B
+    scene_id: kitti360_0003_long
+    split_id: every8_stereo_long
+    runs:
+      - 20261206-134354-nurec-bdf0          # Instant NuRec
+      - 20261206-143740-nurec_hybrid-3030   # + Refinement 30k
+      - 20261206-180543-nurec_hybrid-df4e   # + Refinement 30k + Fixer
+      - 20261206-192111-nurec_hybrid-3bd0   # 2 triệu Gaussian + Refinement 81k
+  - bench_track: B
+    scene_id: kitti360_0003_long
+    split_id: every8_mixed4_long
+    runs:
+      - 20261206-151352-nurec-2207
+      - 20261206-154412-nurec_hybrid-5ade
+      - 20261206-183849-nurec_hybrid-4531
+      - 20261206-194948-nurec_hybrid-3a4b
+chunked:
+  - bench_track: B
+    label: "A: OmniRe 3DGEER + FastGS, 3 chunk trên 464 khung"
+    scene_id: kitti360_0003_long
+    chunks:
+      - {run_id: 20261206-163149-omnire-bd67, split_id: every8_stereo_t464_c1_0_175}
+      - {run_id: 20261206-163149-omnire-5534, split_id: every8_stereo_t464_c2_144_319}
+      - {run_id: 20261206-163149-omnire-7b37, split_id: every8_stereo_t464_c3_288_463}
+  - bench_track: B
+    label: "B: OmniRe 3DGEER + FastGS, 3 chunk trên 464 khung"
+    scene_id: kitti360_0003_long
+    chunks:
+      - {run_id: 20261206-171852-omnire-3370, split_id: every8_mixed4_t464_c1_0_175}
+      - {run_id: 20261206-171852-omnire-743e, split_id: every8_mixed4_t464_c2_144_319}
+      - {run_id: 20261206-171852-omnire-5bbf, split_id: every8_mixed4_t464_c3_288_463}
