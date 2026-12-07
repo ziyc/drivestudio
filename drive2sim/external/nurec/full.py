@@ -35,6 +35,7 @@ import shutil
 import subprocess
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Optional
 
 from drive2sim.external.nurec import TOOLS_DIR
 
@@ -42,6 +43,8 @@ NUREC_FULL_DIR_ENV = "D2S_NUREC_FULL_DIR"
 REPO_URL = "https://github.com/NVIDIA/NuRec.git"
 BRANCH = "release/26.10"
 IMAGE = "nurec_dev:local"
+# Hỏi Docker daemon có trả lời không; daemon treo thì coi như không dùng được.
+DOCKER_PROBE_TIMEOUT_S = 10
 DEPS_IMAGE = "ghcr.io/nvidia/nurec/nurec_dev_deps:26.10"
 # Preset AV của NVIDIA; đã chọn bộ khởi tạo Instant NuRec cho lớp nền.
 TRAIN_CONFIG = "configs/apps/prod/Hyperion-8.1/car2sim_6cam.yaml"
@@ -188,14 +191,48 @@ def render_command(
     return dev_command(args, [usdz.parent, out_dir])
 
 
+def docker_problem() -> Optional[str]:
+    """Lý do không dùng được Docker trên máy này; ``None`` là dùng được.
+
+    Hỏi phiên bản của Docker daemon (``docker version``): có lệnh ``docker`` mà tài khoản không
+    thuộc nhóm ``docker`` thì daemon từ chối (``permission denied`` trên
+    ``/var/run/docker.sock``). Trước đây trường hợp này chỉ hiện thành "chưa build image", và nút
+    cài chạy tới bước build mới lỗi; thêm nhóm cần quyền admin nên phải nói rõ.
+
+    Returns:
+        Câu tiếng Việt nói thiếu gì và cách sửa, hoặc ``None``.
+    """
+    if shutil.which("docker") is None:
+        return "chưa cài Docker (cần 23.0.1+, Buildx, NVIDIA Container Toolkit)"
+    try:
+        probe = subprocess.run(
+            ["docker", "version", "--format", "{{.Server.Version}}"],
+            capture_output=True,
+            text=True,
+            timeout=DOCKER_PROBE_TIMEOUT_S,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return f"không hỏi được Docker daemon: {error}"
+    if probe.returncode == 0:
+        return None
+    if "permission denied" in probe.stderr.lower():
+        return (
+            "tài khoản này không có quyền dùng Docker (chưa thuộc nhóm docker): admin chạy "
+            "sudo usermod -aG docker $USER, rồi đăng nhập lại"
+        )
+    return f"Docker daemon không chạy hoặc lỗi: {probe.stderr.strip()[-300:]}"
+
+
 def environment_problems() -> list[str]:
     """Những gì còn thiếu để chạy NuRec trên máy này; rỗng là đủ."""
     problems = []
     repo = nurec_full_dir()
     if not (repo / "deps" / "docker").is_dir():
         problems.append(f"chưa có mã nguồn NuRec ở {repo} (bash envs/install_nurec_full.sh)")
-    if shutil.which("docker") is None:
-        problems.append("chưa cài Docker (cần 23.0.1+, Buildx, NVIDIA Container Toolkit)")
+    docker = docker_problem()
+    if docker:
+        problems.append(docker)
         return problems
     found = subprocess.run(
         ["docker", "image", "inspect", IMAGE], capture_output=True, check=False

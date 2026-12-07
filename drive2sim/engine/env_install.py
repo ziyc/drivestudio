@@ -183,6 +183,14 @@ class InstallFlow:
                 raise ValueError(f"cần cài công cụ hệ thống {tool} trước")
         if env in {"nurec", "depth", "sam2"} and shutil.which("uv") is None:
             raise ValueError("cần cài uv trước (mục uv trong trang Môi trường)")
+        if env == "nurec_full":
+            # Bước 2 của script build image Docker: không có quyền Docker thì báo ngay, không để
+            # script tải mã nguồn xong mới lỗi.
+            from drive2sim.external.nurec import full
+
+            docker = full.docker_problem()
+            if docker:
+                raise ValueError(f"không cài được NuRec đầy đủ: {docker}")
         # Giữ khoảng trống tối thiểu cho file tạm; kích thước đầy đủ ghi ở từng mục.
         if shutil.disk_usage(Path.home()).free < 2 * 1024**3:
             raise ValueError("ổ đĩa thư mục người dùng còn dưới 2 GB; cần dọn trước khi cài")
