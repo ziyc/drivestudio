@@ -762,6 +762,17 @@ def compare_video_file(name: str, request: Request) -> FileResponse:
     return FileResponse(path, media_type="video/mp4", filename=name)
 
 
+def _mergeable_group(workdir: Workdir, run_id: str) -> Optional[str]:
+    """Nhóm chunk mới nhất chứa run mà mọi chunk đã có ``scene.ply``."""
+    from drive2sim.engine.chunk_group import list_groups
+    from drive2sim.sim.chunk_merge import chunk_sources
+
+    for group in list_groups(workdir):
+        if any(chunk.run_id == run_id for chunk in group.chunks) and chunk_sources(workdir, group):
+            return group.group_id
+    return None
+
+
 @router.get("/api/runs/{run_id}/splats")
 def run_splats(run_id: str, request: Request) -> dict:
     """Liệt kê những gì trang xem 3D mở được của một run.
@@ -774,7 +785,9 @@ def run_splats(run_id: str, request: Request) -> dict:
         ``color_affine_url``;
         ``ply`` là ``scene.ply`` của ``export.ply_world``; ``cameras`` là url của
         ``cameras.json`` (pose, thông số camera theo khung, cùng hệ toạ độ với các file trên),
-        ``null`` nếu chưa có.
+        ``null`` nếu chưa có; ``chunk_group`` là nhóm chunk của run gộp xem được (``POST
+        /api/chunk-groups/{group_id}/merge``), ``null`` nếu không thuộc nhóm hoặc còn chunk chưa có
+        ``scene.ply``.
     """
     run_dir, _ = _load(request, run_id)
     workdir = state_of(request).workdir
@@ -830,5 +843,6 @@ def run_splats(run_id: str, request: Request) -> dict:
         "ply": url(stages_dir / "export.ply_world" / "scene.ply")
         or url(stages_dir / "export.nurec_ply" / "scene.ply"),
         "cameras": cameras,
+        "chunk_group": _mergeable_group(workdir, run_id),
         "gpu": gpu_render_supported(run_dir),
     }

@@ -4,6 +4,7 @@
 - ``POST /api/chunk-groups``: tạo split và run của từng chunk (cùng approach, preset, cấu hình),
   xếp vào hàng đợi hoặc đẩy lên Kaggle/Colab như ``POST /api/runs``, rồi ghi nhóm.
 - ``GET /api/chunk-groups``, ``GET /api/chunk-groups/{group_id}``: nhóm kèm trạng thái từng run.
+- ``POST /api/chunk-groups/{group_id}/merge``: gộp ``scene.ply`` các chunk cho trang Xem 3D.
 """
 
 from fastapi import APIRouter, HTTPException, Request
@@ -139,3 +140,26 @@ def get(group_id: str, request: Request) -> dict:
     except FileNotFoundError as error:
         raise HTTPException(404, str(error)) from None
     return _with_status(request, group)
+
+
+@router.post("/{group_id}/merge")
+def merge(group_id: str, request: Request) -> dict:
+    """Gộp nền tĩnh của các chunk thành một cảnh; đã gộp rồi thì trả ngay.
+
+    Returns:
+        ``{"ply": url, "cameras": url}``.
+    """
+    from drive2sim.sim import chunk_merge
+
+    workdir = state_of(request).workdir
+    try:
+        folder = chunk_merge.merge_group(workdir, chunk_group.load_group(workdir, group_id))
+    except FileNotFoundError as error:
+        raise HTTPException(404, str(error)) from None
+    except ValueError as error:
+        raise HTTPException(409, str(error)) from None
+    base = f"/files/{workdir.relative(folder)}"
+    return {
+        "ply": f"{base}/{chunk_merge.PLY_FILE}",
+        "cameras": f"{base}/{chunk_merge.CAMERAS_FILE}",
+    }

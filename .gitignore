@@ -10,6 +10,7 @@ smpl_models/
 /data/
 /cache/
 /runs/
+/chunk_groups/
 # thư mục tạm của tool khi upload, tải về Kaggle (STAGING_DIR)
 /.kaggle/
 # trạng thái của Studio trên máy (tiến trình GPU của trang Xem 3D, engine/gpu_process.py)
