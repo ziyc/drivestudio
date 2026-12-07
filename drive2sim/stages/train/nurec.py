@@ -38,6 +38,8 @@ from drive2sim.stages.commands import LOG_FILE, run_logged
 from drive2sim.stages.prep.ncore import CLIP_FILE
 
 MERGED_PLY = "scene_nurec.ply"
+# PLY ngay trước vòng Fixer của train.nurec_refine; eval.ncore chấm cả bản này (so trước/sau Fixer)
+BEFORE_FIXER_PLY = "scene_nurec.before_fixer.ply"
 FRAMES_PER_CHUNK = 18  # n_frames_per_sample của các model phát hành (instant_nurec/pretrained.py)
 # NuRec cắt clip thành đoạn dài max_frame_gap (0,75 s) × FRAMES_PER_CHUNK = 13,5 s
 # (instant_nurec/datasets/samplers.py), tính theo thời gian chứ không theo số khung.

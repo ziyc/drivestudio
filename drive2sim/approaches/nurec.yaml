@@ -127,6 +127,11 @@ preset_help:
   dynamic: "PA multiview, dựng cả vật chuyển động."
   dense: "PA multiview, 1 triệu Gaussian mỗi đoạn."
 
+constraints:
+  - when: {refine_iters: 0}
+    forbid: {fixer: true}
+    reason: "Vòng Fixer chạy sau bước tối ưu tiếp: chọn Tối ưu tiếp trước"
+
 stages:
   - stage: prep.ncore
     params:

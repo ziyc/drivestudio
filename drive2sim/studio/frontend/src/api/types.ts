@@ -135,12 +135,33 @@ export interface RunAssets {
   sky?: boolean;
 }
 
+export interface FixerMetrics {
+  psnr: number | null;
+  ssim: number | null;
+  lpips: number | null;
+}
+
+export interface FixerSide {
+  overall: FixerMetrics;
+  per_camera: Record<string, FixerMetrics>;
+  /** Camera chỉ để chấm (góc chưa thấy khi train), gần với góc nhìn mới nhất. */
+  shifted: FixerMetrics | null;
+}
+
+export interface FixerCompare {
+  before: FixerSide;
+  after: FixerSide;
+  delta: { overall: FixerMetrics | null; per_camera: Record<string, FixerMetrics | null>; shifted: FixerMetrics | null };
+}
+
 export interface RunDetail extends RunRecord {
   /** Trạng thái phía Kaggle khi run chưa tải về (runStatus.ts); ``null`` với run khác. */
   remote?: { pushed: boolean; status: string | null; checked_utc: string | null } | null;
   /** Tham số stage train khác mặc định (``report.train_params``), ví dụ ``{"refine_interval": 50}``. */
   train_params?: Record<string, unknown>;
   summary: Summary | null;
+  /** Số đo trước/sau vòng Fixer (eval.ncore, fixer_compare.json); ``null`` khi run không có Fixer. */
+  fixer_compare?: FixerCompare | null;
   env: EnvRecord | null;
   /** Lịch densify hiệu lực từ ``config.yaml`` của stage train (engine/densify_info.py); ``null`` khi train chưa bắt đầu. */
   densify?: DensifyInfo | null;

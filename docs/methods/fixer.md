@@ -35,6 +35,9 @@ Khi `fixer: true`, sau lần tối ưu tiếp thường (`iters` bước):
 `refine.json` có thêm mục `fixer` (số ảnh, thời gian render, vá, tối ưu), `fixer.json` ghi riêng.
 Chỉ chạy trên một GPU (`gpus` > 1 vẫn dùng cho lần tối ưu đầu).
 
+Khi có vòng Fixer, `eval.ncore` chấm cả PLY trước và sau: ảnh, số đo trước nằm ở `before_fixer/`,
+bảng so sánh ở `fixer_compare.json` (trang run của Studio hiện bảng này).
+
 Approach `nurec` có lựa chọn **Fixer (thử nghiệm)** ở nhóm "Chi tiết" (`--set fixer=true`).
 
 ## Đo trên KITTI-360 drive_0006 (máy lab, 30/11/2026)
@@ -103,3 +106,12 @@ mới từ chối giải nén sdist vì trong tar có thư mục tên `pytorch:2
 - Weights theo NVIDIA Open Model License; mã Fixer Apache-2.0.
 
 `keep_frames` (CLI `--keep-frames`, 04/12/2026) giữ `fixer_frames/` sau vòng Fixer để `scripts/novel_metrics.py` đo; `chase_distance_m`, `chase_elevation_deg`, `chase_shift_right_m` (CLI `--chase-distance --chase-elevation --chase-shift-right`) đổi rig chase mặc định. Số đo trên F1, C3 và NuRec: `docs/experiments/long_drive_fullopt_results.md` mục 6. Fixer làm giảm độ sắc |Laplace| của F1 (6,73 → 5,23) và C3 (12,73 → 7,41) nhưng tăng ở NuRec N2 (1,84 → 2,51, ảnh chưa vá rất nhoè).
+
+## Video đánh dấu chỗ thiếu trên mặt đường
+
+`python -m drive2sim.sim.fixer_marks --dir <stage>/render.nurec_video/<name>` ghi
+`novel_fixer_marks.mp4` từ `fixer_frames/` có sẵn (render chase với `fixer=true`,
+`keep_frames=true`); không chạy lại Fixer, không cần GPU. Ô trái là ảnh trước Fixer, tô hồng chỗ mặt
+đường trống (alpha < 0,5) và cam chỗ phủ mỏng (alpha < 0,9). Ô phải thay cả mặt đường bằng ảnh
+Fixer, phần còn lại giữ ảnh render. "Mặt đường" là mặt phẳng đường trong 40 m, nên gồm cả vỉa hè, cỏ
+và vật che phía trước; màu cho biết chỗ thiếu Gaussian, không phải từng pixel Fixer đã đổi.

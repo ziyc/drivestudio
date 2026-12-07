@@ -11,6 +11,7 @@ import { MachineInfo } from "../components/RunInfo";
 import { RunConfig, RunProgress } from "../components/RunLive";
 import { NovelRenderDialog, NovelRenders } from "../components/NovelRenders";
 import { StageRoad } from "../components/StageRoad";
+import { FixerCompare } from "../components/FixerCompare";
 import { ago, Confirm, count, duration, Empty, ErrorBox, fixed, InfoTip, Loading, Note, PageHead, Status, Tabs, useToast } from "../components/ui";
 import { ConfigText, paramsLabel, useApproaches } from "../components/ConfigText";
 import { SpeedupText } from "../components/SpeedupText";
@@ -98,7 +99,9 @@ export function RunPage({ runId }: { runId: string }) {
   const [logStage, setLogStage] = useState("__engine__");
   const [deleting, setDeleting] = useState(false);
   // Hộp "Tối ưu tiếp" (stage train.nurec_refine): số bước và cách thêm Gaussian.
-  const [refine, setRefine] = useState<{ iters: number; strategy: string } | null>(null);
+  const [refine, setRefine] = useState<{ iters: number; strategy: string; fixer: boolean } | null>(null);
+  // video đi dọc đường của run NuRec: dựng lại theo xe (chase), có thể ghép trời và vá bằng Fixer
+  const [chase, setChase] = useState<{ sky: boolean; fixer: boolean; fixer_mode: "full" | "holes" } | null>(null);
   // Hộp "Chạy trong CARLA" (stage render.carla): lựa chọn lần trước được nhớ trong trình duyệt.
   const [carla, setCarlaState] = useState<CarlaSettings | null>(null);
   const setCarla = (next: CarlaSettings | null) => {
@@ -166,6 +169,8 @@ export function RunPage({ runId }: { runId: string }) {
     (data.stages?.some((s) => s.stage_id === "train.nurec") ?? false) &&
     !(data.stages?.some((s) => s.stage_id === "train.nurec_full") ?? false);
   const status = live.statuses.__run__ ?? data.status;
+  // bước tối ưu tiếp đã chạy (iters > 0): nút "Vòng Fixer" làm lại bước này kèm Fixer
+  const refineStage = data.stages?.find((s) => s.stage_id === "train.nurec_refine" && Number(s.params?.iters ?? 0) > 0);
   const shownStatus = runStatus(data, live.statuses.__run__);
   const active = status === "running" || status === "pending";
   const localActive = active && data.executor === "local";
@@ -290,9 +295,27 @@ export function RunPage({ runId }: { runId: string }) {
                   </button>
                 )}
                 {isNurec && data.executor === "local" && !data.stages?.some((s) => s.stage_id === "train.nurec_refine" && Number(s.params?.iters ?? 0) > 0) && (
-                  <button className="btn" onClick={() => setRefine({ iters: 30000, strategy: "none" })} title={t("run.action.refine_help")}>
+                  <button className="btn" onClick={() => setRefine({ iters: 30000, strategy: "none", fixer: false })} title={t("run.action.refine_help")}>
                     <Sparkles size={19} />
                     {t("run.action.refine")}
+                  </button>
+                )}
+                {/* run đã tối ưu tiếp mà chưa có vòng Fixer: tối ưu lại kèm vòng Fixer (giữ PLY trước
+                    vòng, chấm cả hai để so trước/sau) */}
+                {isNurec && status === "succeeded" && data.executor === "local" && refineStage && !refineStage.params?.fixer && (
+                  <button
+                    className="btn"
+                    onClick={() => setRefine({ iters: Number(refineStage.params?.iters ?? 30000), strategy: String(refineStage.params?.strategy ?? "none"), fixer: true })}
+                    title={t("run.action.fixer_help")}
+                  >
+                    <Sparkles size={19} />
+                    {t("run.action.fixer")}
+                  </button>
+                )}
+                {isNurec && status === "succeeded" && data.executor === "local" && (
+                  <button className="btn" onClick={() => setChase({ sky: true, fixer: false, fixer_mode: "full" })} title={t("run.action.chase_help")}>
+                    <Film size={19} />
+                    {t("run.action.chase")}
                   </button>
                 )}
                 {canCarla && (
@@ -545,6 +568,7 @@ export function RunPage({ runId }: { runId: string }) {
                     </table>
                   </div>
                 )}
+                {data.fixer_compare && <FixerCompare data={data.fixer_compare} />}
               </div>
             )}
               {!active && <RunDownloads runId={runId} nurec={isNurec} />}
@@ -793,13 +817,62 @@ export function RunPage({ runId }: { runId: string }) {
                   ))}
                 </select>
               </label>
+              <label className="row" style={{ gap: 8, alignItems: "center" }}>
+                <input type="checkbox" checked={refine.fixer} onChange={(e) => setRefine({ ...refine, fixer: e.target.checked })} />
+                <span>{t("run.refine.fixer")}</span>
+              </label>
+              {refine.fixer && <p className="small muted">{t("run.refine.fixer_hint")}</p>}
             </div>
           }
           confirmLabel={t("run.refine.start")}
           onClose={() => setRefine(null)}
           onConfirm={async () => {
-            await post(`${base}/export`, { kind: "refine", params: { iters: refine.iters, strategy: refine.strategy } });
+            await post(`${base}/export`, { kind: "refine", params: { iters: refine.iters, strategy: refine.strategy, fixer: refine.fixer } });
             toast({ kind: "ok", title: t("run.toast.export", { kind: "refine" }) });
+            live.restart();
+            refresh();
+          }}
+        />
+      )}
+
+      {chase && (
+        <Confirm
+          title={t("run.chase.title")}
+          body={
+            <div className="stack" style={{ gap: 12 }}>
+              <p>{t("run.chase.body")}</p>
+              <label className="row" style={{ gap: 8, alignItems: "center" }}>
+                <input type="checkbox" checked={chase.sky} onChange={(e) => setChase({ ...chase, sky: e.target.checked })} />
+                <span>{t("run.chase.sky")}</span>
+              </label>
+              <label className="row" style={{ gap: 8, alignItems: "center" }}>
+                <input type="checkbox" checked={chase.fixer} onChange={(e) => setChase({ ...chase, fixer: e.target.checked })} />
+                <span>{t("run.chase.fixer")}</span>
+              </label>
+              {chase.fixer && (
+                <>
+                  <p className="small muted">{t("run.chase.fixer_hint")}</p>
+                  <label className="field">
+                    <span>{t("run.novel.fixer_mode")}</span>
+                    <select value={chase.fixer_mode} onChange={(e) => setChase({ ...chase, fixer_mode: e.target.value as "full" | "holes" })}>
+                      <option value="full">{t("run.novel.fixer_mode.full")}</option>
+                      <option value="holes">{t("run.novel.fixer_mode.holes")}</option>
+                    </select>
+                  </label>
+                </>
+              )}
+            </div>
+          }
+          confirmLabel={t("run.chase.start")}
+          onClose={() => setChase(null)}
+          onConfirm={async () => {
+            const params: Record<string, unknown> = { preset: "chase", sky: chase.sky };
+            if (chase.fixer) {
+              params.fixer = true;
+              params.fixer_mode = chase.fixer_mode;
+            }
+            await post(`${base}/export`, { kind: "video", params });
+            toast({ kind: "ok", title: t("run.toast.export", { kind: "video" }) });
             live.restart();
             refresh();
           }}

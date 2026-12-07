@@ -42,7 +42,7 @@ from drive2sim.external import fixer, nurec
 from drive2sim.stages.commands import LOG_FILE, run_logged
 from drive2sim.stages.eval.ncore import clip_test_indices, clip_test_views
 from drive2sim.stages.prep.ncore import CLIP_FILE
-from drive2sim.stages.train.nurec import MERGED_PLY, STATS_FILE
+from drive2sim.stages.train.nurec import BEFORE_FIXER_PLY, MERGED_PLY, STATS_FILE
 
 VIEWS_FILE = "train_views.npz"
 REFINE_FILE = "refine.json"
@@ -151,7 +151,7 @@ class TrainNurecRefineStage(Stage):
 
     # 0.2.0 (lọc cặp khung–camera train) và 0.3.0 (refine nhiều GPU) tách nhánh từ 0.1.0; bản
     # gộp cả hai là hành vi mới.
-    version: ClassVar[str] = "0.5.0"
+    version: ClassVar[str] = "0.6.0"  # 0.6.0: giữ PLY trước vòng Fixer (BEFORE_FIXER_PLY)
     cacheable: ClassVar[bool] = False
     uses_lidar: ClassVar[bool] = False
     inputs: ClassVar[dict[str, str]] = {"model": "model", "clip": "ncore_clip", "split": "split"}
@@ -231,7 +231,10 @@ class TrainNurecRefineStage(Stage):
                 log,
                 should_stop=ctx.should_stop,
             )
-            fixer_stats = self._fixer_round(ctx, params, views, log) if params.fixer else None
+            fixer_stats = None
+            if params.fixer:
+                shutil.copy2(out / MERGED_PLY, out / BEFORE_FIXER_PLY)
+                fixer_stats = self._fixer_round(ctx, params, views, log)
         finally:
             views.unlink(missing_ok=True)  # ảnh mọi khung train: hàng chục GB, đã có trong cảnh
         refine = json.loads((out / REFINE_FILE).read_text(encoding="utf-8"))
@@ -261,7 +264,8 @@ class TrainNurecRefineStage(Stage):
     ) -> dict:
         """Vòng Fixer: render góc lệch làn, vá bằng Fixer, tối ưu thêm trên ảnh train + ảnh vá.
 
-        Ghi đè ``scene_nurec.ply``; ``refine.json`` giữ thống kê của lần tối ưu đầu, thống kê
+        Ghi đè ``scene_nurec.ply`` (bản trước vòng nằm ở ``BEFORE_FIXER_PLY``); ``refine.json``
+        giữ thống kê của lần tối ưu đầu, thống kê
         của vòng thêm nằm trong ``fixer.json``. Ảnh render và ảnh vá (``fixer_views/``) giữ lại
         để xem.
 
