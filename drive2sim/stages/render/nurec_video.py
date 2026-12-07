@@ -59,6 +59,7 @@ from drive2sim.stages.train.nurec import MERGED_PLY
 VIDEO_FILE = "flythrough.mp4"
 VIEWS_FILE = "views_all.npz"
 DENSE_GT_FILE = "gt_dense.npz"
+CHASE_SKY_FILE = "chase_sky.npz"
 CHASE_CAMERA = "image_00"  # camera nguồn của chase: camera trước pinhole của KITTI-360
 CHASE_SIZE = (1024, 576)  # cỡ làm việc của Fixer, như ``render.novel`` ``preset: chase``
 
@@ -227,7 +228,7 @@ def build_chase_commands(
     if params.sky:
         if sky_file is None:
             raise ValueError("sky: true cần file *.sky.npz của train.nurec")
-        chase_views, chase_sky = render_dir / "chase_views.npz", render_dir / "chase_sky.npz"
+        chase_views, chase_sky = render_dir / "chase_views.npz", render_dir / CHASE_SKY_FILE
         steps += [
             [*render, "--export-views", str(chase_views)],
             [
@@ -370,6 +371,7 @@ class RenderNurecVideoStage(Stage):
                 run_logged(command, log, should_stop=ctx.should_stop)
         finally:
             views.unlink(missing_ok=True)
+            (render_dir / CHASE_SKY_FILE).unlink(missing_ok=True)  # ảnh trời float: cỡ 3 GB
         if not (render_dir / CHASE_VIDEO_FILE).is_file():
             raise RuntimeError(f"ncore_render_chase.py xong nhưng không có {CHASE_VIDEO_FILE}")
         if params.fixer:
