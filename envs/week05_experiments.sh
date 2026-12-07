@@ -15,6 +15,7 @@
 #              chase có Fixer                                     [cần envs/install_fixer.sh]
 #   fixvideo   video chase có Fixer (vá từng khung, không train lại) cho run của bước refine
 #   refine81k  như refine, 81.000 bước (như N2 cũ)            [tuỳ chọn, không trong mặc định]
+#   refine2m   Instant NuRec 2 triệu Gaussian + Refinement 81.000 bước (mặc định chỉ 500 nghìn)
 #   long       OmniRe cả cảnh, lịch dài 81.000 bước (như F1)  [tuỳ chọn, không trong mặc định]
 #
 # Chạy TRÊN MÁY THUÊ, ở gốc repo, env drive2sim đã bật (envs/vast.sh exec bật sẵn):
@@ -50,7 +51,7 @@ hours_of() {
   case "$1" in
     instant|dynamic) echo 3 ;;
     refine) echo 4 ;;
-    refine81k) echo 8 ;;
+    refine81k|refine2m) echo 8 ;;
     fixer) echo 5 ;;
     fixvideo) echo 2 ;;
     full) echo 10 ;;
@@ -121,13 +122,13 @@ start_or_resume() {  # <khoá> <đối số d2s run start...>: chạy mới, ho�
   finish_run "$run_id"
 }
 
-chase_sky() {  # <khoá>: video chase có trời cho run Instant NuRec / + Refinement, một lần
+chase_sky() {  # <khoá> [keep_frames=true|false]: video chase có trời cho run NuRec, một lần
   local run_id
   run_id="$(run_of "$1")"
   [ -n "$run_id" ] && [ "$(status_of "$run_id")" = succeeded ] || return 0
   local marker="$LOGS/week05_chase_$run_id.done"
   [ -f "$marker" ] && return 0
-  d2s export video "$run_id" --set preset=chase --set sky=true --set keep_frames=true \
+  d2s export video "$run_id" --set preset=chase --set sky=true --set "keep_frames=${2:-true}" \
     && touch "$marker" || log "$1: video chase lỗi"
 }
 
@@ -175,6 +176,9 @@ run_step() {  # <biến thể>:<bước>
     instant) nurec_step "$key" nurec && chase_sky "$key" ;;
     refine) nurec_step "$key" nurec_hybrid && chase_sky "$key" ;;
     refine81k) nurec_step "$key" nurec_hybrid --set train.nurec_refine.iters=81000 && chase_sky "$key" ;;
+    refine2m)
+      nurec_step "$key" nurec_hybrid --set n_gaussians=2000000 --set refine_iters=81000 \
+        && chase_sky "$key" false ;;  # khung rời ~3,5 GB mỗi run
     dynamic) nurec_step "$key" nurec --set include_dynamic=true ;;
     fixer) nurec_step "$key" nurec_hybrid --set fixer=true && fixer_video "$key" ;;
     fixvideo) fixer_video "${key%%:*}:refine" ;;
@@ -211,5 +215,5 @@ case "${1:-}" in
     exit "$failed"
     ;;
   status) status ;;
-  *) sed -n '2,33p' "$0"; exit 2 ;;
+  *) sed -n '2,34p' "$0"; exit 2 ;;
 esac

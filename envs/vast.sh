@@ -10,7 +10,7 @@
 #   bash envs/vast.sh run <đối số của d2s run start>   # chạy nền, ví dụ: run omnire --scene ... --split ...
 #   bash envs/vast.sh status                # log mới nhất và nvidia-smi
 #   bash envs/vast.sh pull [<run_id>]       # kéo runs/ và cache/ về; chạy giữa chừng được
-#   bash envs/vast.sh pull-run <run_id>     # chỉ một run, không kéo cache/ (D2S_PULL_LIGHT=1: bỏ *.pth, scene.ply)
+#   bash envs/vast.sh pull-run <run_id>     # chỉ một run, không kéo cache/ (D2S_PULL_LIGHT=1: bỏ *.pth, file > 200 MB)
 #   bash envs/vast.sh exec <lệnh>           # chạy lệnh bất kỳ trong thư mục làm việc trên máy thuê
 #   bash envs/vast.sh setup-extra           # cài thêm MCGS-SLAM và Instant NuRec (nền, có log)
 #   bash envs/vast.sh wave <1|2|3> [tuỳ chọn của setup_benchmark_week04 queue]
@@ -62,7 +62,7 @@ sync_to() {  # rsync <nguồn> <đích trên máy thuê> [tuỳ chọn rsync...]
 sync_from() {  # rsync <nguồn trên máy thuê> <đích> [tuỳ chọn rsync...]
   local src="$1" dst="$2"; shift 2
   if [ "$DRY" = 1 ]; then echo "rsync -az $* $VAST_HOST:$src $dst"; return 0; fi
-  rsync -az --info=progress2 "$@" -e "ssh ${SSH_OPTS[*]}" "$VAST_HOST:$src" "$dst"
+  rsync -az --partial --info=progress2 "$@" -e "ssh ${SSH_OPTS[*]}" "$VAST_HOST:$src" "$dst"
 }
 
 cmd_check() {
@@ -129,11 +129,11 @@ cmd_pull() {
   if [ -n "$run_id" ]; then
     # run_id đi vào đường dẫn, nên chỉ nhận đúng định dạng (như engine/workdir.py::find_run)
     [[ "$run_id" =~ ^[0-9]{8}-[0-9]{6}-[a-z][a-z0-9_]*-[0-9a-f]{4}$ ]] || { echo "run_id không hợp lệ"; exit 2; }
-    # D2S_PULL_LIGHT=1: bỏ checkpoint (*.pth) và scene.ply (hàng trăm MB, ở mạng chậm mất hàng giờ);
+    # D2S_PULL_LIGHT=1: bỏ checkpoint (*.pth) và file trên 200 MB (ở mạng chậm mất hàng giờ);
     # kéo lại không đặt biến này để lấy nốt. Bộ lọc rsync khớp theo thứ tự nên loại trừ đặt trước.
     local light=()
-    # file trung gian lớn (npz, itar) chỉ ở máy thuê và ổ ngoài
-    if [ "${D2S_PULL_LIGHT:-0}" = 1 ]; then light=(--exclude '*.pth' --exclude 'scene.ply' --max-size=200M); fi
+    # file lớn (npz, itar, PLY OmniRe) chỉ ở máy thuê và ổ ngoài; scene.ply của NuRec (~37 MB) vẫn kéo, Xem 3D cần
+    if [ "${D2S_PULL_LIGHT:-0}" = 1 ]; then light=(--exclude '*.pth' --max-size=200M); fi
     sync_from "$VAST_DIR/runs/" "$LOCAL_WORKDIR/runs/" "${light[@]}" --include "*/" --include "*/*/$run_id/***" --exclude "*"
   else
     sync_from "$VAST_DIR/runs/" "$LOCAL_WORKDIR/runs/"

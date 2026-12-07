@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Canh máy vast.ai đang thuê, chạy trên máy mình (không cần phiên Claude mở). Cứ INTERVAL giây:
 #   - run nào xong (logs/week05_runs.txt trên máy thuê): kéo bản nhẹ của run đó về ngay
-#     (bỏ *.pth, scene.ply; không kéo cache/), chỉ khi ổ máy mình còn trên MIN_FREE_GB
+#     (bỏ *.pth và file trên 200 MB; không kéo cache/), chỉ khi ổ máy mình còn trên MIN_FREE_GB;
+#     kéo ở nền, một lượt mỗi lúc (khoá logs/watchdog.lock), nên mạng chậm không chặn việc canh
 #   - xong đợt (logs/week05.done trên máy thuê): kéo nốt rồi DỪNG máy, thoát
 #   - treo: không file nào trong runs/, cache/, logs/, data/, setup.log đổi trong STALL_MIN phút
 #     và GPU dưới 5% (cả lúc đang cài đặt): DỪNG máy, thoát
@@ -29,12 +30,14 @@ STALL_MIN="${STALL_MIN:-45}"
 INTERVAL="${INTERVAL:-600}"
 MIN_FREE_GB="${MIN_FREE_GB:-3}"
 PULLED="$REPO/logs/watchdog.pulled"  # run_id đã kéo bản nhẹ
-touch "$PULLED"
 STATE="$REPO/logs/watchdog.state"   # một dòng tóm tắt mới nhất, để đọc nhanh
+LOCK="$REPO/logs/watchdog.lock"     # giữ khi đang kéo, kể cả khi bộ canh bị tắt mà rsync còn chạy
 mkdir -p "$REPO/logs"
+touch "$PULLED"
 
 log() { echo "[$(date '+%m-%d %H:%M')] $*"; echo "[$(date '+%m-%d %H:%M')] $*" > "$STATE"; }
-remote() { bash "$REPO/envs/vast.sh" exec "$1" 2> /dev/null; }
+# < /dev/null: ssh đọc stdin, trong vòng while read nó nuốt mất các dòng còn lại
+remote() { bash "$REPO/envs/vast.sh" exec "$1" 2> /dev/null < /dev/null; }
 
 spent() {  # tiền đã tốn: (bây giờ - lúc bắt đầu) x giá/giờ, theo vastai
   # Không có start_date thì lấy lúc thuê (lúc rent ghi .vast.env); không có giá thì báo lỗi (?)
@@ -56,13 +59,17 @@ pull_finished() {  # kéo bản nhẹ của các run đã xong mà chưa kéo; d
       log "ổ máy mình còn $(free_gb) GB (< $MIN_FREE_GB): không kéo $key ($run_id), run vẫn trên máy thuê"
       return
     fi
-    if D2S_PULL_LIGHT=1 bash "$REPO/envs/vast.sh" pull-run "$run_id" >> "$REPO/logs/watchdog_pull.log" 2>&1; then
+    if D2S_PULL_LIGHT=1 bash "$REPO/envs/vast.sh" pull-run "$run_id" \
+      >> "$REPO/logs/watchdog_pull.log" 2>&1 < /dev/null; then
       echo "$run_id" >> "$PULLED"; log "đã kéo bản nhẹ $key ($run_id)"
     else
       log "kéo $key ($run_id) lỗi, thử lại lần sau (logs/watchdog_pull.log)"
     fi
   done < <(remote 'cat logs/week05_runs.txt 2>/dev/null')
 }
+
+pull_idle() { (flock -n 9) 9> "$LOCK"; }  # không có lượt kéo nào đang chạy
+pull_async() { (flock -n 9 || exit 0; pull_finished) 9> "$LOCK" & }
 
 stop_machine() {
   log "DỪNG máy $VAST_INSTANCE_ID: $1"
@@ -72,6 +79,7 @@ stop_machine() {
 }
 
 ssh_fail=0
+final_pull=0  # 1: đã bắt đầu lượt kéo cuối (sau khi đợt xong)
 while true; do
   cost="$(spent || echo '?')"
   # một lần SSH: đã xong?, số phút từ lần cuối có file đổi trong runs/, % GPU
@@ -88,12 +96,6 @@ while true; do
   fresh="$(sed -n 's/^FRESH=//p' <<< "$probe")"
   gpu="$(sed -n 's/^GPU=//p' <<< "$probe")"
   log "đã tốn ~$cost USD; GPU ${gpu:-?}%; file đổi trong $STALL_MIN phút: ${fresh:-?}"
-  if grep -q '^DONE' <<< "$probe"; then
-    log "đợt chạy xong: kéo nốt run về"
-    pull_finished
-    stop_machine "xong đợt"; exit 0
-  fi
-  pull_finished
   if grep -q '^FAILED' <<< "$probe"; then
     stop_machine "hỏng lúc chuẩn bị (logs/week05.failed trên máy thuê)"; exit 5
   fi
@@ -103,6 +105,16 @@ while true; do
   if [ "$cost" != '?' ] && python3 -c "import sys; sys.exit(0 if $cost >= $WARN_USD else 1)"; then
     log "CẢNH BÁO: đã tốn ~$cost USD (trần $BUDGET_USD)"
   fi
+  if grep -q '^DONE' <<< "$probe"; then  # kéo nốt ở nền rồi dừng; trần tiền ở trên vẫn có hiệu lực
+    if pull_idle; then
+      if [ "$final_pull" = 1 ]; then stop_machine "xong đợt"; exit 0; fi
+      log "đợt chạy xong: kéo nốt run về"
+      final_pull=1; pull_async
+    fi
+    sleep 60; continue
+  fi
+  final_pull=0
+  pull_async
   if [ "${fresh:-1}" = 0 ] && [ "${gpu:-100}" -lt 5 ] 2> /dev/null; then
     stop_machine "treo: không file nào đổi trong $STALL_MIN phút, GPU ${gpu}%"; exit 4
   fi
