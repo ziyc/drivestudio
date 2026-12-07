@@ -796,6 +796,8 @@
   "viewer.mode.ply": "Cảnh tĩnh",
   "viewer.mode.ply.sub": "scene.ply, nền đứng yên",
   "viewer.mode.ply.missing": "Run chưa có scene.ply",
+  "viewer.mode.chunks": "Gộp các chunk",
+  "viewer.mode.chunks.sub": "Cả đoạn đường, chỉ nền tĩnh; lần đầu mất khoảng 20 giây",
   "viewer.mode.video": "Video",
   "viewer.mode.video.sub": "Video đã render theo camera gốc",
   "viewer.mode.video.missing": "Run chưa có video",

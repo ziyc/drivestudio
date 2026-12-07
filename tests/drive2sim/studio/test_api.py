@@ -328,6 +328,7 @@ def test_run_lifecycle(client: TestClient) -> None:
         "preview": None,
         "ply": None,
         "cameras": None,
+        "chunk_group": None,
         "gpu": True,
     }
     preview_dir = (

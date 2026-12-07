@@ -50,8 +50,8 @@ function defaultCamera(cameras: SceneCamera[]): number {
 type CameraPath = "free" | "camera" | "novel" | "rendered";
 
 const ACCEPT = ".ply,.spz,.splat,.ksplat,.sog,.zip";
-type Source = "preview" | "ply" | "video" | "gpu" | "file";
-const SPLAT_SOURCES: Source[] = ["preview", "ply", "file"];
+type Source = "preview" | "ply" | "chunks" | "video" | "gpu" | "file";
+const SPLAT_SOURCES: Source[] = ["preview", "ply", "chunks", "file"];
 // Tốc độ phát, khung dữ liệu mỗi giây: nuScenes trong DriveStudio khoảng 10 khung mỗi giây.
 const PLAYBACK_FPS = 10;
 /** Phiên bản gói xem trước mà code xuất hiện tại ghi (``export_preview.SCHEMA_VERSION``). */
@@ -236,13 +236,22 @@ export function ViewerPage({ runId }: { runId?: string }) {
       let actorIds: string[] = [];
       let loadedPoses: ActorPoses | null = null;
       let loadedCameras: SceneCamera[] | null = null;
-      if (source !== "file" && splats.data?.cameras) {
-        loadedCameras = await api<{ cameras: SceneCamera[] }>(splats.data.cameras)
+      // Gộp chunk: lần đầu server ghép các scene.ply (khoảng 20 giây), lần sau trả ngay.
+      const merged =
+        source === "chunks" && splats.data?.chunk_group
+          ? await post<{ ply: string; cameras: string }>(`/api/chunk-groups/${seg(splats.data.chunk_group)}/merge`)
+          : null;
+      if (!alive) return;
+      const camerasUrl = merged?.cameras ?? splats.data?.cameras;
+      if (source !== "file" && camerasUrl) {
+        loadedCameras = await api<{ cameras: SceneCamera[] }>(camerasUrl)
           .then((data) => data.cameras)
           .catch(() => null);
       }
       if (source === "file" && file) {
         sources = [{ name: file.name, bytes: await file.arrayBuffer() }];
+      } else if (merged) {
+        sources = [{ name: "scene.ply", url: merged.ply }];
       } else if (source === "ply" && splats.data?.ply) {
         sources = [{ name: "scene.ply", url: splats.data.ply }];
       } else if (source === "preview" && splats.data?.preview) {
@@ -893,6 +902,7 @@ export function ViewerPage({ runId }: { runId?: string }) {
                     [
                       ["preview", !!splats.data.preview],
                       ["ply", !!splats.data.ply],
+                      ...(splats.data.chunk_group ? [["chunks", true]] : []),
                       ["video", videoItems.length > 0],
                       ["gpu", splats.data.gpu !== false],
                     ] as [Source, boolean][]

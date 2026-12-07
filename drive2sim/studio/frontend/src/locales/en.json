@@ -796,6 +796,8 @@
   "viewer.mode.ply": "Static scene",
   "viewer.mode.ply.sub": "scene.ply, background only",
   "viewer.mode.ply.missing": "The run has no scene.ply",
+  "viewer.mode.chunks": "All chunks merged",
+  "viewer.mode.chunks.sub": "Whole drive, static background only; first load takes about 20 s",
   "viewer.mode.video": "Video",
   "viewer.mode.video.sub": "Videos rendered along the original cameras",
   "viewer.mode.video.missing": "The run has no videos",
