@@ -406,3 +406,14 @@ sang world của run và kiểm nhập CARLA thật còn cần nghiệm thu. Chi
 Trang Môi trường phải bao phủ MCGS, SAM2, SLAM, autolabel và file SMPL ngoài các môi trường
 train. Quét lại bỏ cache checker; cài xong phải kiểm lại trước khi báo thành công. Mục cần
 chuẩn bị riêng ghi hướng dẫn ngay tại trang. Trạng thái thư viện không thay thế nghiệm thu GPU.
+
+### Kết nối viewer GPU và cài NuRec đầy đủ (08/12/2026)
+
+Studio phục vụ trang và websocket của viewer GPU qua cùng cổng Studio, để người dùng trên máy
+khác không phải mở riêng cổng viewer. Địa chỉ upstream lấy từ tiến trình do Studio quản lý;
+viewer có thể nghe trên loopback, mọi interface hoặc một IP mạng riêng cụ thể. Frame server
+ở chế độ Kết hợp không được nhúng như viewer.
+
+Khi Instant NuRec đã sẵn sàng nhưng thiếu NuRec đầy đủ, nút cài phải chạy đúng bộ cài NuRec đầy
+đủ. Công cụ kiểm Docker daemon và quyền truy cập trước khi bắt đầu; trạng thái hoàn thành của
+một môi trường không được hiển thị như kết quả cài môi trường khác.
