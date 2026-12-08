@@ -415,5 +415,7 @@ viewer có thể nghe trên loopback, mọi interface hoặc một IP mạng ri�
 ở chế độ Kết hợp không được nhúng như viewer.
 
 Khi Instant NuRec đã sẵn sàng nhưng thiếu NuRec đầy đủ, nút cài phải chạy đúng bộ cài NuRec đầy
-đủ. Công cụ kiểm Docker daemon và quyền truy cập trước khi bắt đầu; trạng thái hoàn thành của
+đủ. Công cụ kiểm Docker daemon và quyền truy cập trước khi bắt đầu; tài khoản không dùng được
+Docker (máy dùng chung không có sudo) thì cài và chạy bằng Apptainer không cần root
+(ARCHITECTURE mục 2.23), chỉ từ chối khi cả hai đều không được. Trạng thái hoàn thành của
 một môi trường không được hiển thị như kết quả cài môi trường khác.

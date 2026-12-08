@@ -85,6 +85,11 @@ def disabled_env_reason(env: str) -> Optional[str]:
     return "; ".join(f"approach {a.approach_id} đã tắt ({a.disabled})" for a in users)
 
 
+# Dung lượng trống cần khi dựng NuRec bằng Apptainer: image nền tải về (11 GB), nurec_deps.sif
+# (11 GB), nurec_dev.sif (12 GB), cộng cache build (đo trên máy lab, 07/12/2026).
+APPTAINER_BUILD_FREE_BYTES = 40 * 1024**3
+
+
 class InstallFlow:
     """Chạy ``envs/install_<env>.sh`` ở nền và giữ trạng thái: bước, log cuối, kết quả.
 
@@ -184,13 +189,25 @@ class InstallFlow:
         if env in {"nurec", "depth", "sam2"} and shutil.which("uv") is None:
             raise ValueError("cần cài uv trước (mục uv trong trang Môi trường)")
         if env == "nurec_full":
-            # Bước 2 của script build image Docker: không có quyền Docker thì báo ngay, không để
-            # script tải mã nguồn xong mới lỗi.
+            # Bước 2 của script dựng container: Docker, hoặc Apptainer không cần root khi tài khoản
+            # không vào được Docker daemon. Cả hai đều không được thì báo ngay, không để script tải
+            # mã nguồn xong mới lỗi. Nhánh Apptainer giữ tới khoảng 40 GB lúc dựng (image nền,
+            # hai file .sif), nên kiểm ổ đĩa trước.
             from drive2sim.external.nurec import full
 
             docker = full.docker_problem()
             if docker:
-                raise ValueError(f"không cài được NuRec đầy đủ: {docker}")
+                apptainer = full.apptainer_problem()
+                if apptainer:
+                    raise ValueError(f"không cài được NuRec đầy đủ: {docker}; {apptainer}")
+                target = full.apptainer_dir()
+                while not target.exists():
+                    target = target.parent
+                if shutil.disk_usage(target).free < APPTAINER_BUILD_FREE_BYTES:
+                    raise ValueError(
+                        "không cài được NuRec đầy đủ bằng Apptainer: cần khoảng 40 GB trống ở "
+                        f"{target} khi dựng image"
+                    )
         # Giữ khoảng trống tối thiểu cho file tạm; kích thước đầy đủ ghi ở từng mục.
         if shutil.disk_usage(Path.home()).free < 2 * 1024**3:
             raise ValueError("ổ đĩa thư mục người dùng còn dưới 2 GB; cần dọn trước khi cài")

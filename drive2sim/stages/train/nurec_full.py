@@ -8,7 +8,11 @@ cảnh. Các bước, đều chạy trong container NuRec (``drive2sim/external/
    liệu phụ ghi cạnh manifest mà không sửa cache của ``prep.ncore``.
 2. ``nurec_tools ncore-aux-data``: segmentation, LiDAR theo camera cho các camera của split.
 3. ``mode=train`` với preset ``car2sim_6cam``,
-   ``+model.layers.background.initialization.path=<scene_nurec.ply của train.nurec>``.
+   ``+model.layers.background.initialization.path=<scene_nurec.ply của train.nurec>``. Clip có
+   LiDAR nhưng không có thông số cấu tạo LiDAR (converter KITTI-360 không ghi) dùng preset tia đo
+   được ``car2sim_6cam_unstructured_lidar`` với góc nhìn dọc của Velodyne HDL-64E và tắt mẫu bắn
+   tia khi xuất USDZ (``full.model_free_lidar_overrides``); preset ``car2sim_6cam`` dừng ngay
+   bước đầu với "lidar model parameters are mandatory" (chạy thật 08/12/2026).
 
 Khung test của split không vào train: sampler ``holdout`` của NuRec loại chúng khỏi train và
 ``mode=val`` chấm đúng chúng (``full.holdout_overrides``); SSIM, LPIPS được bật. Khung test phải
@@ -39,6 +43,9 @@ from drive2sim.stages.prep.ncore import CLIP_FILE
 from drive2sim.stages.train.nurec import MERGED_PLY, STATS_FILE
 
 LIDAR_ID = "lidar_velodyne"  # tools/kitti360_to_ncore.py
+# Góc nhìn dọc của Velodyne HDL-64E (LiDAR của KITTI-360) theo datasheet: +2,0° đến −24,8°. Chưa
+# kiểm với tài liệu gốc của KITTI-360. Converter không ghi mô hình LiDAR nên NuRec cần giá trị này.
+LIDAR_FOV_VERT_DEG = (-24.8, 2.0)
 DATA_DIR = "data"
 OUTPUTS_DIR = "outputs"
 RUN_LINK = "nurec_run"
@@ -85,7 +92,8 @@ def link_clip(clip_dir: Path, data_dir: Path, manifest_name: str) -> Path:
 class TrainNurecFullStage(Stage):
     """Train NuRec trên clip NCore, khởi tạo từ PLY của Instant NuRec."""
 
-    version: ClassVar[str] = "0.1.0"
+    # 0.2.0: LiDAR không có mô hình cảm biến dùng preset tia đo được (chạy được trên KITTI-360)
+    version: ClassVar[str] = "0.2.0"
     cacheable: ClassVar[bool] = False
     uses_lidar: ClassVar[bool] = True
     inputs: ClassVar[dict[str, str]] = {"model": "model", "clip": "ncore_clip", "split": "split"}
@@ -133,6 +141,10 @@ class TrainNurecFullStage(Stage):
             full.aux_command(manifest, out / DATA_DIR, cameras), log, should_stop=ctx.should_stop
         )
         lidars = [LIDAR_ID] if params.use_lidar and clip.get("lidar") else []
+        config, lidar_extra = full.TRAIN_CONFIG, []
+        if lidars:
+            config = full.TRAIN_CONFIG_MODEL_FREE_LIDAR
+            lidar_extra = full.model_free_lidar_overrides(LIDAR_FOV_VERT_DEG)
         ctx.progress(0.1, f"train NuRec {params.max_epochs} epoch, khởi tạo từ Instant NuRec")
         run_logged(
             full.train_command(
@@ -143,7 +155,12 @@ class TrainNurecFullStage(Stage):
                 init_ply,
                 params.max_epochs,
                 val_cameras=() if params.val_front_only else cameras,
-                extra=[*full.holdout_overrides(start, step), *full.metric_overrides()],
+                extra=[
+                    *full.holdout_overrides(start, step),
+                    *full.metric_overrides(),
+                    *lidar_extra,
+                ],
+                config=config,
             ),
             log,
             should_stop=ctx.should_stop,
@@ -166,6 +183,8 @@ class TrainNurecFullStage(Stage):
                 "max_epochs": params.max_epochs,
                 "cameras": cameras,
                 "lidars": lidars,
+                "config": config,
+                "runtime": full.container_runtime(),
                 "run_dir": run_dir.relative_to(out).as_posix(),
                 "holdout": {"start": start, "step": step},
                 "test_frames_in_training": False,

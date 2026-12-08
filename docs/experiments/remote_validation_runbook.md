@@ -104,11 +104,13 @@ Mang về: bảng kết quả từng mục (ghi vào tài liệu), log cài củ
 
 Mục đích: chạy lần đầu nhánh `nurec_hybrid_full`. Instant NuRec dựng PLY gộp, rồi NuRec
 (github.com/NVIDIA/NuRec, `release/26.10`) khởi tạo lớp nền từ PLY đó và train theo cảnh. Code viết
-theo tài liệu NVIDIA, chưa chạy thật.
+theo tài liệu NVIDIA; đã chạy thật một lần bằng Apptainer (kết quả cuối mục).
 
-Cần: GPU > 24 GB (khuyến nghị 48 GB: A100, L40S, H100…), driver R580+, Docker 23.0.1+ có Buildx,
-NVIDIA Container Toolkit 1.13.5+, môi trường Instant NuRec (mục B). Build NuRec lần đầu khoảng 25
-phút trên 16 nhân.
+Cần: GPU > 24 GB (khuyến nghị 48 GB: A100, L40S, H100…), driver R580+, môi trường Instant NuRec
+(mục B), và một trong hai: Docker 23.0.1+ có Buildx và NVIDIA Container Toolkit 1.13.5+ mà tài
+khoản dùng được, hoặc user namespace không đặc quyền để cài Apptainer không cần root (ARCHITECTURE
+mục 2.23; bộ cài tự chọn, cần khoảng 40 GB trống khi dựng). Build NuRec lần đầu khoảng 25 phút
+trên 16 nhân.
 
 ```bash
 bash envs/install_nurec_full.sh
@@ -140,6 +142,29 @@ còn khác `eval.ncore` ở vùng chấm và cách tính LPIPS.
 Mang về: log của ba stage (`train.nurec_full`, `eval.nurec_full`, `render.nurec_full_video`),
 `train_stats.json`, `nurec_metrics.json`, `nurec_run/config/parsed.yaml`, video, manifest. USDZ và
 checkpoint chỉ mang về nếu cần render lại.
+
+**Lần chạy đầu (08/12/2026, máy lab RTX 6000 Ada 48 GB, Apptainer, không có quyền Docker).** Run
+`20261208-044557-nurec_hybrid_full-3ed6`, KITTI-360 `2013_05_28_drive_0002_sync`, split
+`every8_mixed4` (4 camera, 584 khung, holdout bắt đầu khung 8, bước 8), 1 epoch: đi trọn
+`prep.ncore` → `train.nurec` → `train.nurec_full` → `eval.nurec_full` → `render.nurec_full_video`
+trong 41 phút (Instant NuRec 56 s; `ncore-aux-data` khoảng 6 phút; train và val phần còn lại).
+Điểm `nurec-val` trên khung test chưa thấy: PSNR 16,50 dB, SSIM 0,635, LPIPS 0,569. So tham khảo,
+khác giao thức nên không so thẳng: run `nurec_hybrid` `4baa` cùng cảnh, cùng split (Instant NuRec
++ tinh chỉnh của drive2sim, chấm bằng `eval.ncore`) 15,05 dB. Trả lời các mục trên:
+
+1. Clip của `prep.ncore` dùng được sau khi ghi pose float32 (`prep.ncore` 0.3.2); clip float64 làm
+   train dừng ở "expected scalar type Float but found Double".
+2. `lidar_velodyne` và tên camera được nhận.
+3. `car2sim_6cam.yaml` không dùng được khi có LiDAR: clip không có thông số cấu tạo LiDAR. Dùng
+   `car2sim_6cam_unstructured_lidar.yaml`, góc nhìn dọc −24,8°…+2,0°, tắt `firing_patterns` khi
+   xuất USDZ (`train.nurec_full` 0.2.0).
+4. Khoá thật: `aggregated_metrics/test/psnr/value` (và `ssim`, `lpips`, các biến thể `_max`,
+   `_min`, `_std`, `_var`, `cpsnr/<lớp>`); `eval.nurec_full` 0.1.1 đọc được. Run `3ed6` chạy với
+   0.1.0 nên `summary.json` của nó được ghi sau bằng chính `read_metrics`/`make_summary` 0.1.1.
+5. `render --export-video` ghi một video mỗi camera vào thư mục stage.
+6. `parsed.yaml` có sampler `holdout` khớp `train_stats.json`; chưa đối chiếu mốc thời gian ảnh val
+   với khung test.
+7. Chưa làm.
 
 ## Code liên quan
 

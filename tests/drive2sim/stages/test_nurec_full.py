@@ -2,6 +2,7 @@
 
 import os
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -46,6 +47,22 @@ def test_read_metrics_flattens_nested_yaml() -> None:
     text = "test:\n  psnr: 24.5\n  ssim: 0.8\nrender_time_ms: 12\nname: run\n"
     assert read_metrics(text) == {"test/psnr": 24.5, "test/ssim": 0.8, "render_time_ms": 12.0}
     assert read_metrics("test/psnr: 21.0\n") == {"test/psnr": 21.0}
+
+
+def test_read_metrics_unwraps_release_26_10_aggregates() -> None:
+    # Dạng metrics.yaml thật của NuRec release/26.10 (run 3ed6, KITTI-360 0002, 08/12/2026).
+    text = (
+        "aggregated_metrics:\n"
+        "  test/psnr:\n    aggregation_method: mean\n    value: 16.5\n"
+        "  test/psnr_max:\n    aggregation_method: max\n    value: 23.9\n"
+        "  test/ssim:\n    aggregation_method: mean\n    value: 0.63\n"
+        "  test/lpips:\n    aggregation_method: mean\n    value: 0.57\n"
+        "schema_version: 5\n"
+    )
+    metrics = read_metrics(text)
+    assert metrics["test/psnr"] == 16.5 and metrics["test/psnr_max"] == 23.9
+    summary = make_summary(metrics, "every8", {})
+    assert summary is not None and summary.overall.lpips == 0.57
 
 
 def test_summary_only_when_all_three_metrics_exist() -> None:
@@ -157,13 +174,138 @@ def test_docker_problem_explains_missing_docker_group(monkeypatch: pytest.Monkey
     assert full.docker_problem() is None
 
 
-def test_install_full_nurec_refused_without_docker(
+def test_install_full_nurec_refused_without_docker_or_apptainer(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from drive2sim.engine import env_install
 
     monkeypatch.setattr(env_install.sys, "platform", "linux")
     monkeypatch.setattr(full, "docker_problem", lambda: "chưa thuộc nhóm docker")
+    monkeypatch.setattr(full, "apptainer_problem", lambda: "nhân Linux tắt user namespace")
     flow = env_install.InstallFlow(tmp_path, gpus=lambda: [("RTX", 49140, "580")])
-    with pytest.raises(ValueError, match="nhóm docker"):
+    with pytest.raises(ValueError, match="nhóm docker.*user namespace"):
         flow.preflight("nurec_full")
+
+
+def test_install_full_nurec_falls_back_to_apptainer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from drive2sim.engine import env_install
+
+    monkeypatch.setenv(full.NUREC_FULL_DIR_ENV, str(tmp_path / "nurec"))
+    monkeypatch.setattr(env_install.sys, "platform", "linux")
+    monkeypatch.setattr(full, "docker_problem", lambda: "chưa thuộc nhóm docker")
+    monkeypatch.setattr(full, "apptainer_problem", lambda: None)
+    flow = env_install.InstallFlow(tmp_path, gpus=lambda: [("RTX", 49140, "580")])
+    free = {"bytes": 100 * 1024**3}
+    usage = env_install.shutil.disk_usage
+
+    def fake_usage(path: object) -> object:
+        return usage(path)._replace(free=free["bytes"])
+
+    monkeypatch.setattr(env_install.shutil, "disk_usage", fake_usage)
+    assert flow.preflight("nurec_full").name == "install_nurec_full.sh"
+    free["bytes"] = 10 * 1024**3
+    with pytest.raises(ValueError, match="40 GB"):
+        flow.preflight("nurec_full")
+
+
+def _fake_apptainer_install(root: Path) -> Path:
+    """Dựng bản cài giả: mã nguồn NuRec, apptainer không cần root, nurec_dev.sif."""
+    (root / "nurec" / "deps" / "docker").mkdir(parents=True)
+    binary = root / "nurec-apptainer" / "apptainer" / "bin" / "apptainer"
+    binary.parent.mkdir(parents=True)
+    binary.write_text("#!/bin/sh\n")
+    (root / "nurec-apptainer" / full.SIF_NAME).write_text("sif")
+    return binary
+
+
+def test_container_runtime_prefers_docker_then_apptainer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(full.NUREC_FULL_DIR_ENV, str(tmp_path / "nurec"))
+    monkeypatch.setattr(full.shutil, "which", lambda name: None)
+    monkeypatch.setattr(full, "docker_problem", lambda: "chưa thuộc nhóm docker")
+    assert full.container_runtime() is None
+    problems = full.environment_problems()
+    assert any("nhóm docker" in p for p in problems)
+    assert any(full.SIF_NAME in p and "Apptainer" in p for p in problems)
+    binary = _fake_apptainer_install(tmp_path)
+    assert full.apptainer_dir() == tmp_path / "nurec-apptainer"
+    assert full.apptainer_binary() == binary
+    assert full.container_runtime() == "apptainer"
+    assert full.environment_problems() == []
+    monkeypatch.setattr(full, "docker_problem", lambda: None)
+    monkeypatch.setattr(full, "_docker_image_exists", lambda: True)
+    assert full.container_runtime() == "docker"
+
+
+def test_dev_command_passes_runtime_and_clip_link_targets(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(full.NUREC_FULL_DIR_ENV, str(tmp_path / "nurec"))
+    monkeypatch.setattr(full, "container_runtime", lambda: "apptainer")
+    cache = tmp_path / "cache" / "prep.ncore"
+    cache.mkdir(parents=True)
+    (cache / "seq.json").write_text("x")
+    (cache / "seq.zarr.itar").write_text("x")
+    manifest = link_clip(cache, tmp_path / "stage" / "data", "seq.json")
+    command = full.aux_command(manifest, manifest.parent, ["c1"])
+    env = dict(item.split("=", 1) for item in command[1 : command.index("bash")])
+    assert env["NUREC_RUNTIME"] == "apptainer"
+    assert env["NUREC_SIF"] == str(tmp_path / "nurec-apptainer" / full.SIF_NAME)
+    assert env["NUREC_NVENC"] == str(tmp_path / "nurec-apptainer" / full.NVENC_DIR)
+    # Liên kết trong data/ trỏ vào cache: container phải thấy cả thư mục cache.
+    assert str(cache.resolve()) in env["NUREC_MOUNTS"].split(":")
+
+
+def test_model_free_lidar_uses_unstructured_preset(tmp_path: Path) -> None:
+    extra = full.model_free_lidar_overrides((-24.8, 2.0))
+    assert extra == [
+        "++dataset.lidar_unstructured_fov_vert_deg=[-24.8,2.0]",
+        "++checkpoint.artifact.firing_patterns.enabled=false",
+    ]
+    command = full.train_command(
+        tmp_path / "c.json",
+        tmp_path / "o",
+        ["c1"],
+        ["lidar_velodyne"],
+        tmp_path / "p.ply",
+        1,
+        extra=extra,
+        config=full.TRAIN_CONFIG_MODEL_FREE_LIDAR,
+    )
+    assert f"--config-name={full.TRAIN_CONFIG_MODEL_FREE_LIDAR}" in command
+    assert extra[0] in command and extra[1] in command
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="cần bash của Linux")
+def test_nurec_dev_script_runs_apptainer_with_writable_ccache(tmp_path: Path) -> None:
+    fake = tmp_path / "apptainer"
+    fake.write_text('#!/usr/bin/env bash\nprintf "%s\\n" "$@" > "$(dirname "$0")/args.txt"\n')
+    fake.chmod(0o755)
+    nvenc = tmp_path / "nvenc"
+    nvenc.mkdir()
+    base = tmp_path / "bazel"
+    env = {
+        **os.environ,
+        "NUREC_SRC": str(tmp_path / "src"),
+        "NUREC_MOUNTS": str(tmp_path / "data"),
+        "NUREC_RUNTIME": "apptainer",
+        "NUREC_SIF": str(tmp_path / "nurec_dev.sif"),
+        "NUREC_APPTAINER": str(fake),
+        "NUREC_NVENC": str(nvenc),
+        "NUREC_OUTPUT_BASE": str(base),
+    }
+    env.pop("CCACHE_DIR", None)
+    subprocess.run(
+        ["bash", str(full.DEV_SCRIPT), "bazelisk", "build", "//:run"], env=env, check=True
+    )
+    args = (tmp_path / "args.txt").read_text().splitlines()
+    assert args[:2] == ["exec", "--nv"]
+    assert str(tmp_path / "data") in args and str(nvenc) in args
+    assert (tmp_path / "data").is_dir()  # Apptainer không gắn được thư mục chưa có
+    assert args[args.index("bazelisk") + 3] == "--max_idle_secs=10"
+    assert args[-2:] == ["build", "//:run"]
+    rc = (base / "nurec.bazelrc").read_text()
+    assert f'--sandbox_writable_path="{base / "ccache"}"' in rc
