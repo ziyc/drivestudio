@@ -49,7 +49,7 @@ PVG train riêng cho cảnh cũng chỉ đạt khoảng 14 dB, nên PSNR thấp 
 
 ## Cảnh Waymo (04/12/2026, thí nghiệm ngoài stage)
 
-`prep.ncore` vẫn chỉ nhận KITTI-360. Để thử NuRec trên Waymo, `envs/waymo_nurec/convert_waymo_ncore.sh` chuyển một tfrecord sang clip NCore V4 bằng converter chính thức của NCore v18.7.0 (venv Python 3.11 riêng có TensorFlow; chi tiết và các chỗ phải sửa trong script), rồi `run.sh` (held-out, chấm toàn ảnh) và `full.sh` (full data: context và refine mọi khung trừ khung cuối) chạy trên máy thuê. Kết quả: `docs/experiments/long_drive_fullopt_results.md` mục 5. Chưa nối vào stage: cần quyết định cách chọn khung test và mặt nạ thân xe cho Waymo (clip Waymo không có mặt nạ).
+`prep.ncore` vẫn chỉ nhận KITTI-360. Để thử NuRec trên Waymo, `envs/waymo_nurec/convert_waymo_ncore.sh` chuyển một tfrecord sang clip NCore V4 bằng converter chính thức của NCore v18.7.0 (venv Python 3.11 riêng có TensorFlow; chi tiết và các chỗ phải sửa trong script), rồi `run.sh` (held-out, chấm toàn ảnh) và `full.sh` (full data: context và refine mọi khung trừ khung cuối) chạy trên máy thuê. Kết quả: `docs/experiments/SUMMARY.md` mục 7.5. Chưa nối vào stage: cần quyết định cách chọn khung test và mặt nạ thân xe cho Waymo (clip Waymo không có mặt nạ).
 
 ## Hybrid (06/12/2026)
 

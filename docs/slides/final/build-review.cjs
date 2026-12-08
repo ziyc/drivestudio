@@ -353,7 +353,7 @@ async function main(){
     const s=part(B,'Kết luận: nhanh, nhưng chưa đủ chất lượng để dùng trực tiếp',4,4);
     conclude(s,['Tạo cảnh trong vài giây, không cần tối ưu.','Gaussian xuất ra làm điểm khởi đầu cho hybrid.'],['PSNR 9–10 dB; thiếu trời và xe đang chạy.','Run cũ còn ảnh test trong đầu vào; cần đo lại.'],['Xem nhanh, chọn cảnh trước khi tối ưu.','Khởi tạo cho hướng hybrid.'],'Instant NuRec hữu ích để khởi tạo nhanh, chưa đủ chất lượng để làm ảnh cảm biến.');
     source(s,'Nguồn: tuần 04 §5.4, docs/methods/nurec.md, kiểm tra ảnh đầu vào ngày 30/11.');
-    note(s,55,'Ưu điểm chính là tốc độ. Chất lượng phụ thuộc loại cảnh và camera ngữ cảnh; số lịch sử chưa phải đánh giá trên ảnh chưa thấy. Use case hiện tại là khởi tạo và sàng lọc dữ liệu.',W4+' §5.4; docs/experiments/local/laptop_completion_20261130.md §3');
+    note(s,55,'Ưu điểm chính là tốc độ. Chất lượng phụ thuộc loại cảnh và camera ngữ cảnh; số lịch sử chưa phải đánh giá trên ảnh chưa thấy. Use case hiện tại là khởi tạo và sàng lọc dữ liệu.',W4+' §5.4; docs/experiments/SUMMARY.md mục 9');
   }
 
   // 15 · Hybrid: ý tưởng + method
@@ -401,7 +401,7 @@ async function main(){
     const s=part(H,'Kết luận: cải thiện rõ so với feed-forward, chi phí thêm vài phút',4,4);
     conclude(s,['PSNR tăng 4,2–5,9 dB; độ phủ ảnh 77–90%.','Dùng lại khởi tạo, không train từ đầu.'],['Thêm 126–422 s tối ưu mỗi cảnh.','Chất lượng còn thấp hơn per-scene; vật thể động còn sai.'],['Cải thiện cảnh do Instant NuRec tạo.','Cần cảnh nhanh hơn per-scene, chấp nhận chất lượng thấp hơn.'],'Hybrid đáng tiếp tục, nhưng phải chạy lại với ảnh test tách riêng trước khi so với per-scene.');
     source(s,'Nguồn: tuần 04 §5.4; kiểm tra ảnh đầu vào ngày 30/11.');
-    note(s,55,'Hybrid có gain quan sát được. Các mức 126–422 giây thuộc ba cấu hình đã đo, không phải bảo đảm runtime cho mọi cảnh. So với per-scene chưa công bằng vì khác dataset, độ phân giải và còn ảnh test trong đầu vào.',W4+' §5.4; docs/experiments/local/laptop_completion_20261130.md §3');
+    note(s,55,'Hybrid có gain quan sát được. Các mức 126–422 giây thuộc ba cấu hình đã đo, không phải bảo đảm runtime cho mọi cảnh. So với per-scene chưa công bằng vì khác dataset, độ phân giải và còn ảnh test trong đầu vào.',W4+' §5.4; docs/experiments/SUMMARY.md mục 9');
   }
 
   // 19 · SLAM: ý tưởng + method

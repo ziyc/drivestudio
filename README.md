@@ -74,7 +74,7 @@ The split determines which images enter a run:
 
 A run containing fisheye images must select `renderer=3dgut` or `renderer=3dgeer`; `3dgs` currently accepts only pinhole cameras. To compare these three camera selections, create three splits and train three separate runs, each with its own scene model.
 
-**Validation status:** KITTI-360 ingestion, camera calibration and projection have been checked on real data. The three OmniRe experiments using pinhole only, fisheye only and both together have not been completed. Joint training is implemented, but its quality benefit has not yet been established by those experiments. See the [KITTI-360 guide](docs/datasets/kitti360.md) and [experiment plan](docs/experiments/run_plan.md).
+**Validation status:** KITTI-360 ingestion, camera calibration and projection have been checked on real data. The three OmniRe experiments using pinhole only, fisheye only and both together have not been completed. Joint training is implemented, but its quality benefit has not yet been established by those experiments. See the [KITTI-360 guide](docs/datasets/kitti360.md) and [experiment plan](docs/experiments/SUMMARY.md).
 
 ## Installation and first use
 
@@ -182,7 +182,7 @@ These runs all use nuScenes `scene-0061`, the three front cameras, 30,000 traini
 | `60e5` | OmniRe | 3DGUT | FastGS, Faster-GS | 23.99 | 2 h 26 min | 3463 |
 | `a8a9` | OmniRe | 3DGEER | FastGS, Faster-GS, refinement every 50 steps | 21.77 | 2 h 43 min | 4257 |
 
-PSNR measures how closely a rendered image matches its held-out reference; higher is better when comparing the same image set. VRAM is GPU memory, reported here in MiB (1024 MiB = 1 GiB). Other scenes may require more memory depending on image count, resolution and settings. Each row is one run. The complete results and comparison limits are in [run_plan.md](docs/experiments/run_plan.md).
+PSNR measures how closely a rendered image matches its held-out reference; higher is better when comparing the same image set. VRAM is GPU memory, reported here in MiB (1024 MiB = 1 GiB). Other scenes may require more memory depending on image count, resolution and settings. Each row is one run. The complete results and comparison limits are in [SUMMARY.md](docs/experiments/SUMMARY.md).
 
 nuScenes has completed the full path from raw data to results. KITTI-360 ingestion and camera geometry have been checked, while the OmniRe comparisons above remain pending. Waymo, Argoverse 2, PandaSet, nuPlan, KITTI and PhysicalAI have ingestion/loading paths based on DriveStudio, but this project has not validated them with end-to-end training on real data. Kaggle has completed real runs; the Colab integration has not yet been validated with a real GPU run.
 

@@ -79,7 +79,7 @@ Bạn chọn nhóm ảnh đưa vào một run thông qua split:
 
 Run có ảnh mắt cá cần chọn `renderer=3dgut` hoặc `renderer=3dgeer`; lựa chọn `3dgs` hiện chỉ nhận pinhole. Nếu muốn so sánh ba nhóm camera trên, bạn tạo ba split và chạy ba run riêng, mỗi run học một mô hình cảnh của nó.
 
-**Mức kiểm chứng hiện tại:** code nạp dữ liệu, thông số camera và phép chiếu KITTI-360 đã được kiểm tra trên dữ liệu thật. Ba thực nghiệm OmniRe gồm chỉ pinhole, chỉ fisheye và kết hợp cả hai chưa hoàn tất. Do đó, README mô tả khả năng dùng chung trong code; chưa có kết quả thực nghiệm để kết luận thêm ảnh mắt cá cải thiện chất lượng bao nhiêu. Xem [hướng dẫn KITTI-360](docs/datasets/kitti360.md) và [kế hoạch thực nghiệm](docs/experiments/run_plan.md).
+**Mức kiểm chứng hiện tại:** code nạp dữ liệu, thông số camera và phép chiếu KITTI-360 đã được kiểm tra trên dữ liệu thật. Ba thực nghiệm OmniRe gồm chỉ pinhole, chỉ fisheye và kết hợp cả hai chưa hoàn tất. Do đó, README mô tả khả năng dùng chung trong code; chưa có kết quả thực nghiệm để kết luận thêm ảnh mắt cá cải thiện chất lượng bao nhiêu. Xem [hướng dẫn KITTI-360](docs/datasets/kitti360.md) và [kế hoạch thực nghiệm](docs/experiments/SUMMARY.md).
 
 ## Cài đặt và bắt đầu sử dụng
 
@@ -186,7 +186,7 @@ Các dòng sau đều dùng nuScenes `scene-0061`, ba camera phía trước, 30.
 | `60e5` | OmniRe | 3DGUT | FastGS, Faster-GS | 23,99 | 2 giờ 26 phút | 3463 |
 | `a8a9` | OmniRe | 3DGEER | FastGS, Faster-GS, thêm/bớt Gaussian mỗi 50 bước | 21,77 | 2 giờ 43 phút | 4257 |
 
-PSNR đo mức khớp giữa ảnh render và ảnh kiểm tra; giá trị cao hơn là tốt hơn khi so trên cùng tập ảnh. VRAM là bộ nhớ GPU, ở đây ghi theo MiB (1024 MiB = 1 GiB). Dung lượng cần cho cảnh khác còn phụ thuộc số ảnh, độ phân giải và cấu hình. Mỗi dòng là một lần chạy; danh sách đầy đủ và các giới hạn so sánh nằm trong [run_plan.md](docs/experiments/run_plan.md).
+PSNR đo mức khớp giữa ảnh render và ảnh kiểm tra; giá trị cao hơn là tốt hơn khi so trên cùng tập ảnh. VRAM là bộ nhớ GPU, ở đây ghi theo MiB (1024 MiB = 1 GiB). Dung lượng cần cho cảnh khác còn phụ thuộc số ảnh, độ phân giải và cấu hình. Mỗi dòng là một lần chạy; danh sách đầy đủ và các giới hạn so sánh nằm trong [SUMMARY.md](docs/experiments/SUMMARY.md).
 
 nuScenes đã chạy trọn đường từ dữ liệu tới kết quả. KITTI-360 đã được kiểm tra phần nạp và hình học camera, còn các run OmniRe đối chứng nói trên đang chờ thực nghiệm. Waymo, Argoverse 2, PandaSet, nuPlan, KITTI và PhysicalAI có đường nạp/đọc dựa trên DriveStudio nhưng chưa được dự án này kiểm chứng bằng train end-to-end trên dữ liệu thật. Kaggle đã có run hoàn tất; tích hợp Colab hiện chưa được kiểm chứng bằng một run GPU thật.
 
