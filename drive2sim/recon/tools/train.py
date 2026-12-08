@@ -130,7 +130,7 @@ def intermediate_eval_steps(cfg, num_iters: int) -> set:
     """drive2sim: steps for a mid-training test evaluation.
 
     ``logging.eval_at`` (list of steps; empty list turns it off); not set: half way, the step the
-    17/11/2026 study evaluated from kept checkpoints (docs/experiments/run_plan.md).
+    17/11/2026 study evaluated from kept checkpoints (docs/experiments/SUMMARY.md).
     """
     steps = cfg.logging.get("eval_at", None)
     if steps is None:

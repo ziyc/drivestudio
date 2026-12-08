@@ -18,7 +18,7 @@ cùng PyTorch; thiếu thì để ``None``.
 
 Chưa có thư mục ảnh render từ ``eval.standard`` hay ``eval.ncore``: hai stage này chưa ghi ảnh
 render của khung test (``eval.ncore`` còn xoá ``views.npz``), nên cần bước xuất ảnh riêng trên máy
-thuê trước khi chạy script này; xem báo cáo của ``docs/experiments/long_drive_fullopt_vast.md``.
+thuê trước khi chạy script này; xem báo cáo của ``docs/experiments/SUMMARY.md mục 7 và 12.4``.
 Dùng ở mục 6 của kế hoạch đó. Cần numpy, opencv.
 """
 

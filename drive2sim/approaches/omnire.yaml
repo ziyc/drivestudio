@@ -79,7 +79,7 @@ options:
     default: default
     group: core
     label: "Lịch train"
-    help: "Số bước train và mốc dừng densify, reset alpha, tăng bậc SH (docs/experiments/long_drive_fullopt_vast.md mục 2.1)."
+    help: "Số bước train và mốc dừng densify, reset alpha, tăng bậc SH (docs/experiments/SUMMARY.md mục 7.3)."
     labels: ["Thường (30.000 bước)", "Dài (81.000 bước)"]
     descriptions:
       - "Lịch của config DriveStudio: 30.000 bước."

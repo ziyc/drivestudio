@@ -20,7 +20,7 @@ Dòng lệnh:
 Không có ``ground/`` thì mặt đất xấp xỉ bằng nửa dưới của ảnh và ghi rõ trong kết quả.
 ``render.novel`` xoá ``fixer_frames/`` khi vòng Fixer xong nên với F0, F1, C3 cần giữ khung
 (chưa có tham số cho việc đó; xem báo cáo). Chỉ cần numpy và imageio. Dùng ở mục 5 của
-``docs/experiments/long_drive_fullopt_vast.md``.
+``docs/experiments/SUMMARY.md mục 7 và 12.4``.
 """
 
 import argparse

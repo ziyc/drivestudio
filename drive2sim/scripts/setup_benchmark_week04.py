@@ -1,6 +1,6 @@
 """Chuẩn bị benchmark tuần 04 (Waymo W1, KITTI-360 chuỗi 0003): split, lệnh chạy, file định nghĩa.
 
-Ma trận chạy và lý do chọn scene: ``docs/experiments/benchmark_week04.md``. Script chỉ đọc, ghi
+Ma trận chạy và lý do chọn scene: ``docs/experiments/SUMMARY.md mục 6``. Script chỉ đọc, ghi
 file trong thư mục làm việc (``D2S_WORKDIR``, mặc định gốc repo), không chạy GPU:
 
     python -m drive2sim.scripts.setup_benchmark_week04 splits [--dry-run]
@@ -22,7 +22,7 @@ file trong thư mục làm việc (``D2S_WORKDIR``, mặc định gốc repo), k
 - ``queue``: ghi hàng đợi run của một đợt cho ``envs/bench_queue.sh`` (mỗi GPU một worker),
   mỗi dòng ``<số run><tab><tham số của d2s run start>``, run dài trước. Run thắng A-L, A-LB lấy
   theo ``--al-winner``, ``--alb-winner`` (mặc định là run thắng đã chốt 27/11). Kế hoạch chạy:
-  ``docs/experiments/benchmark_week04.md``.
+  ``docs/experiments/SUMMARY.md mục 6``.
 - ``waymo-stats``: quãng đường, tốc độ, độ đổi hướng và số vật thể (xe, người, vật chạy) của các
   cảnh Waymo ứng viên cho W1 đã ingest, xếp quãng đường dài trước, để chọn ``D2S_W1_INDEX``.
 """

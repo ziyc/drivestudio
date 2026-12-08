@@ -19,7 +19,7 @@ Dòng lệnh:
 ``plan`` in đoạn khung ``--frames`` của từng chunk để chạy ``d2s render novel <run_id> --preset
 chase --frames <đầu>,<cuối>``; ``concat`` nối các video đã render (``novel.mp4`` hoặc
 ``novel_fixer.mp4``) theo thứ tự chunk và ghi ``seams.json`` cạnh video. Dùng ở mục 5 của
-``docs/experiments/long_drive_fullopt_vast.md``; cần checkpoint ``checkpoint_final.pth`` của cả ba
+``docs/experiments/SUMMARY.md mục 7 và 12.4``; cần checkpoint ``checkpoint_final.pth`` của cả ba
 chunk để render.
 """
 

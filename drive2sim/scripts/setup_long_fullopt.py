@@ -14,7 +14,7 @@ Dòng lệnh (``D2S_WORKDIR`` hoặc ``--workdir`` chọn thư mục làm việc
         [--run <run_id> ...] [--out benchmarks/long_fullopt.yaml]
 
 Dùng ở bước 3.5 (tạo split trên máy thuê) và mục 6 (ghi file định nghĩa) của
-``docs/experiments/long_drive_fullopt_vast.md``. Không sửa ``week05.yaml``.
+``docs/experiments/SUMMARY.md mục 7 và 12.4``. Không sửa ``week05.yaml``.
 """
 
 import argparse

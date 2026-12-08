@@ -64,7 +64,7 @@ EQUAL_PLY_PSNR_DB = 0.3
 # DeformableGS chưa qua mạng biến dạng. ``.ply`` của chúng không phải nền tĩnh của cảnh đã train,
 # nên R3 báo kèm nhưng không dùng để phân xử, tới khi có cách xuất nền tĩnh riêng. PVG đã có
 # (export_ply.py chỉ giữ Gaussian sống lâu, recon/tools/time_varying_export.py) nhưng chưa kiểm
-# trên run thật; bỏ "pvg" khỏi tập này sau khi kiểm (docs/experiments/benchmark_week04.md).
+# trên run thật; bỏ "pvg" khỏi tập này sau khi kiểm (docs/experiments/SUMMARY.md mục 6).
 TIME_VARYING_METHODS = frozenset({"pvg", "deformablegs"})
 # Các protocol của eval.standard đo PSNR, SSIM, LPIPS trên camera đã train theo cùng một cách
 # (CONTRACTS 6.3), nên xếp hạng chung được; protocol khác (ví dụ ncore-0.3) thì không.

@@ -1,4 +1,4 @@
-"""Đếm Gaussian bị cull theo từng lý do để ghi log (kế hoạch long_drive_fullopt_vast.md).
+"""Đếm Gaussian bị cull theo từng lý do để ghi log (docs/experiments/SUMMARY.md mục 7.2).
 
 File này chứa:
 - ``CULL_REASONS``: các lý do cull theo thứ tự ưu tiên (opacity, ra ngoài box, quá lớn, quá lớn

@@ -10,7 +10,7 @@ File này chứa:
 - ``main``: dòng lệnh ``python -m drive2sim.scripts.pseudoview_finetune {prep,fixer,finetune}``.
 
 Đây là bản của ``dir345.py`` (notebook 19, KITTI-360) cho cảnh bất kỳ của DriveStudio, dùng ở
-Q5 của ``docs/experiments/overnight_rerun_vast.md`` trên Waymo 83. Khác ``dir345.py``: bỏ biến thể
+Q5 của ``docs/experiments/SUMMARY.md mục 8`` trên Waymo 83. Khác ``dir345.py``: bỏ biến thể
 ``roadflat`` và ``difix``; camera trước chọn theo tên trong ``cameras.json`` (không cố định chỉ
 số 0); checkpoint và đường dẫn dữ liệu lấy qua ``model_files.prepare`` như ``render.novel``; ảnh vá
 dùng ``external.fixer.fixer_command``. Topology Gaussian giữ nguyên (không densify), nên chỗ trống

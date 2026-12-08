@@ -9,7 +9,7 @@ File này chứa:
 - ``main``: dòng lệnh ``python -m drive2sim.scripts.export_test_frames``.
 
 ``eval.standard`` chỉ ghi số đo, không ghi ảnh render của khung test, nên chấm chung nhiều model
-trên cùng ảnh (``compare_long.py``, mục 6 của ``docs/experiments/long_drive_fullopt_vast.md``) cần
+trên cùng ảnh (``compare_long.py``, mục 7.1 của ``docs/experiments/SUMMARY.md``) cần
 bước xuất này, chạy trên máy có GPU và checkpoint. Với model chia chunk, chạy một lần cho mỗi
 chunk vào cùng thư mục đích với ``--owned <đầu> <cuối>`` (đoạn khung chunk sở hữu, tính bằng
 ``engine.chunked.owner_ranges``) để ghép các chunk thành một model. Ảnh lưu ở độ phân giải của

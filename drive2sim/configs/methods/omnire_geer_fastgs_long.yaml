@@ -1,5 +1,5 @@
 # OmniRe 3DGEER FastGS với lịch train dài 81.000 bước (2,7 lần lịch 30.000 bước), cho run tối ưu
-# đầy đủ cảnh dài KITTI-360 (docs/experiments/long_drive_fullopt_vast.md mục 2.1). Mọi mốc của lịch
+# đầy đủ cảnh dài KITTI-360 (docs/experiments/SUMMARY.md mục 7.3). Mọi mốc của lịch
 # ngắn (dừng split, dừng cull theo màn hình, reset alpha, tăng bậc SH, DeformGS, FastGS prune, ...)
 # nhân 2,7 để cùng chiếm một phần của quá trình train. Chưa chạy thật.
 # Kế thừa omnire_geer_fastgs.yaml bằng extends (CONTRACTS mục 10.5).

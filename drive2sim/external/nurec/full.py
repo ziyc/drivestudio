@@ -27,7 +27,7 @@ khỏi train), NVIDIA dùng nó trong ``configs/experimental/simuli/pandaset_nvs
 - ``environment_problems``: những gì còn thiếu để chạy (mã nguồn, Docker, image).
 
 Chưa chạy thật lần nào (cần GPU > 24 GB): các lệnh theo tài liệu và mã nguồn, xem
-``docs/experiments/remote_validation_runbook.md`` mục E.
+``docs/experiments/SUMMARY.md`` mục 13E.
 """
 
 import os

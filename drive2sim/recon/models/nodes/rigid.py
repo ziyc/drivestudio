@@ -252,7 +252,7 @@ class RigidNodes(VanillaGaussians):
             if self.ctrl_cfg.get("clamp_out_of_bound", False):
                 # drive2sim: kẹp vị trí vào box thay vì xoá. Điểm LiDAR của xe nằm sát mặt box nên
                 # chỉ cần trôi vài cm là ra ngoài và bị cull (KITTI-360: ~43% Gaussian xe mất ở
-                # lần cull đầu); xem docs/experiments/long_drive_fullopt_vast.md mục 4.1.
+                # lần cull đầu); xem docs/experiments/SUMMARY.md mục 7.2.
                 self.clamp_to_boxes()
                 out_of_bound = None
             else:
