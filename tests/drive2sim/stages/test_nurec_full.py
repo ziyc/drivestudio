@@ -1,6 +1,7 @@
 """Kiểm tra nhánh Hybrid "Instant NuRec + NuRec": lệnh NuRec, đọc metrics, gom clip, tìm run."""
 
 import os
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -142,3 +143,115 @@ def test_nurec_runs_have_no_gpu_frame_server(tmp_path: Path, stages: list[str]) 
     assert not gpu_render_supported(tmp_path)
     (tmp_path / "d2s" / "stages" / "train.drivestudio").mkdir()
     assert gpu_render_supported(tmp_path)
+
+
+def test_docker_problem_explains_missing_docker_group(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(full.shutil, "which", lambda name: "/usr/bin/docker")
+    denied = subprocess.CompletedProcess(
+        [], 1, "", "permission denied while trying to connect to the docker API"
+    )
+    monkeypatch.setattr(full.subprocess, "run", lambda *args, **kwargs: denied)
+    assert "nhóm docker" in full.docker_problem()
+    ok = subprocess.CompletedProcess([], 0, "29.3.0\n", "")
+    monkeypatch.setattr(full.subprocess, "run", lambda *args, **kwargs: ok)
+    assert full.docker_problem() is None
+
+
+def test_install_full_nurec_refused_without_docker(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from drive2sim.engine import env_install
+
+    monkeypatch.setattr(env_install.sys, "platform", "linux")
+    monkeypatch.setattr(full, "docker_problem", lambda: "chưa thuộc nhóm docker")
+    flow = env_install.InstallFlow(tmp_path, gpus=lambda: [("RTX", 49140, "580")])
+    with pytest.raises(ValueError, match="nhóm docker"):
+        flow.preflight("nurec_full")
+
+
+@pytest.fixture
+def lidar_export_case(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple:
+    """Dựng clip KITTI-360 giả; không gọi Docker hay huấn luyện thật."""
+    import json
+    from types import SimpleNamespace
+
+    from drive2sim.stages.train import nurec_full
+
+    clip = tmp_path / "clip"
+    model = tmp_path / "instant"
+    out = tmp_path / "output"
+    for directory in (clip, model, out):
+        directory.mkdir()
+    (clip / "clip.json").write_text(
+        json.dumps(
+            {
+                "clip": "seq.json",
+                "frame_ids": list(range(16)),
+                "scene_frame_ids": list(range(16)),
+                "scene_frames": [0, 15],
+                "sensors": {"image_00": "camera_front"},
+                "lidar": True,
+            }
+        )
+    )
+    (clip / "seq.json").write_text("{}")
+    (model / "scene_nurec.ply").write_bytes(b"PLY init")
+    ctx = SimpleNamespace(
+        output_dir=out,
+        scene=SimpleNamespace(
+            manifest=SimpleNamespace(source=SimpleNamespace(dataset="kitti360"))
+        ),
+        split=SimpleNamespace(
+            cameras=["image_00"], test_only_cameras=[], test=[(0, "image_00"), (8, "image_00")]
+        ),
+        progress=lambda *args: None,
+        should_stop=lambda: False,
+    )
+    commands = []
+
+    def fake_run(command: list[str], *args: object, **kwargs: object) -> None:
+        commands.append(command)
+        if "mode=train" in command:
+            artifact = out / "outputs" / "run" / "artifacts" / "last.usdz"
+            artifact.parent.mkdir(parents=True)
+            artifact.write_bytes(b"fake output")
+
+    monkeypatch.setattr(full, "environment_problems", lambda: [])
+    monkeypatch.setattr(nurec_full, "run_logged", fake_run)
+    return ctx, {"clip": clip, "model": model}, commands
+
+
+def test_kitti_returns_only_fails_before_aux_and_training(lidar_export_case: tuple) -> None:
+    from drive2sim.stages.train.nurec_full import NurecFullParams, TrainNurecFullStage
+
+    ctx, inputs, commands = lidar_export_case
+    with pytest.raises(RuntimeError, match="export_lidar_firing_patterns=false"):
+        TrainNurecFullStage().run(ctx, inputs, NurecFullParams())
+    assert commands == []
+
+
+def test_camera_export_keeps_lidar_training_and_records_capability(
+    lidar_export_case: tuple,
+) -> None:
+    import json
+
+    from drive2sim.stages.train.nurec_full import NurecFullParams, TrainNurecFullStage
+
+    ctx, inputs, commands = lidar_export_case
+    TrainNurecFullStage().run(ctx, inputs, NurecFullParams(export_lidar_firing_patterns=False))
+    training = next(command for command in commands if "mode=train" in command)
+    assert "dataset.lidar_ids=[lidar_velodyne]" in training
+    assert "++checkpoint.artifact.firing_patterns.enabled=false" in training
+    stats = json.loads((ctx.output_dir / "train_stats.json").read_text())
+    assert stats["export_lidar_firing_patterns"] is False
+    assert stats["lidars"] == ["lidar_velodyne"]
+
+
+def test_no_lidar_training_does_not_require_firing_pattern(lidar_export_case: tuple) -> None:
+    from drive2sim.stages.train.nurec_full import NurecFullParams, TrainNurecFullStage
+
+    ctx, inputs, commands = lidar_export_case
+    TrainNurecFullStage().run(ctx, inputs, NurecFullParams(use_lidar=False))
+    training = next(command for command in commands if "mode=train" in command)
+    assert "dataset.lidar_ids=[]" in training
+    assert "++checkpoint.artifact.firing_patterns.enabled=false" not in training

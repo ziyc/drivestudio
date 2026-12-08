@@ -651,6 +651,9 @@ interface EnvironmentCheck {
   env: string | null;
   file: string | null;
   install: string | null;
+  /** Môi trường mà nút cài chạy (``envs/install_<install_env>.sh``); ``nurec_full`` khi chỉ còn
+   *  thiếu NuRec đầy đủ, khác ``env`` (``nurec``). */
+  install_env?: string | null;
   level: "ok" | "warn" | "missing";
   checks: { id: string; level: "ok" | "warn" | "missing"; found: string | null; expected: string | null }[];
 }
@@ -685,6 +688,7 @@ function LocalEnvironment({ approachId, stages }: { approachId: string; stages: 
   if (!env.data) return <p className="small muted">{t("workspace.checking")}</p>;
   if (!env.data.env) return null;
   const data = env.data;
+  const installEnv = data.install_env ?? data.env;
   // chỉ thiếu file SMPL: script cài không sửa được, nói đúng nguyên nhân và chỗ đặt file
   const notOk = data.checks.filter((c) => c.level !== "ok");
   const smplOnly = notOk.length > 0 && notOk.every((c) => c.id === "smpl_model");
@@ -747,10 +751,10 @@ function LocalEnvironment({ approachId, stages }: { approachId: string; stages: 
         ) : (
         <span className="small">
           {t("new.env.install")} <code>{data.install}</code>
-          <InfoTip>{t(data.env === "nurec" || data.env === "xsim" ? `new.env.install_hint_${data.env}` : "new.env.install_hint", { file: data.file ?? "" })}</InfoTip>
+          <InfoTip>{t(installEnv === "nurec" || installEnv === "xsim" || installEnv === "nurec_full" ? `new.env.install_hint_${installEnv}` : "new.env.install_hint", { file: data.file ?? "" })}</InfoTip>
         </span>
         )}
-        {data.env === "nurec" && (
+        {installEnv === "nurec" && (
           <span className="small">
             {t("new.env.nurec_notebook")}{" "}
             <a href="/api/environment/nurec/notebook/colab" download>
@@ -767,7 +771,7 @@ function LocalEnvironment({ approachId, stages }: { approachId: string; stages: 
         {data.env &&
           !data.checks.some((c) => c.id === "gpu" && c.level === "missing") &&
           data.checks.some((c) => c.level !== "ok" && c.id !== "gpu" && c.id !== "smpl_model") && (
-          <EnvInstall env={data.env} onDone={env.reload} />
+          <EnvInstall env={installEnv ?? data.env} onDone={env.reload} />
         )}
       </div>
     </Note>

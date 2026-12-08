@@ -879,6 +879,7 @@ Chạy script bằng `python -m`, ví dụ `python -m drive2sim.recon.tools.trai
 | Đọc cảm biến chuẩn hoá cho stage `prep.*` / `init.*` (LiDAR đa cột, 4 mô hình camera) | `drive2sim/core/sensors.py` | `CanonicalSensorReader`, `LidarFrame`, `CameraCalibration` | Các stage G1–G4 đọc trực tiếp từ `manifest.yaml` qua lớp này, không rẽ nhánh theo tên dataset |
 | Chạy stage làm giàu cấp cảnh độc lập (dùng chung cache với run) | `drive2sim/engine/enrich.py` | `SceneEnricher`, `EnrichmentResult` | Trang Cảnh, CLI và luồng mô phỏng gọi trực tiếp; dùng chung `CacheStore` và khoá cache với `engine/run.py` |
 | HD map của dataset (làn, đoạn nối) cho CARLA | `drive2sim/ingest/maps/` | `<dataset>.py` có `write_scene_map` ghi `map/lanes.json` (CONTRACTS mục 2.3); định dạng dùng chung `geopackage.py`, `projection.py` | Gọi từ converter của dataset khi ingest và từ `d2s scene map`; dataset mới có world khác pose xe ở khung đầu thì thêm cách đổi vào `sim/road_map.py` |
+| Chuyển tiếp HTTP/websocket của viewer GPU | `drive2sim/studio/api/viewer_proxy.py` | `fetch_http`, `bridge_websocket`; route lấy địa chỉ từ `GpuViewers` | `studio/api/app.py`, mode Render GPU của Studio |
 | Đánh giá độ sẵn sàng theo từng method | `drive2sim/engine/readiness.py` | `assess_scene_readiness`, `assess_probe_readiness` | `d2s scene validate/show/ingest`, `d2s source inspect`, `GET /api/scenes/{scene_id}` |
 | Quỹ đạo dựng sẵn và số đo cho render L2 (chỉ numpy) | `drive2sim/sim/` | `chase.py` (preset `chase`), `coverage.py` (vùng trống); quỹ đạo dựng sẵn mới thêm hàm vào `chase.py` hoặc file `<tên>.py` cùng chỗ | Giá trị mới của `NovelParams.preset`, nhánh trong `render_video.py`; CONTRACTS mục 8.1 |
 | Phát quỹ đạo đã render trong viewer trình duyệt | `drive2sim/studio/frontend/src/viewer/` | `renderedTrajectory.ts`: đọc pose, nội tham số, ánh xạ bước phát sang khung cảnh | `ViewerPage.tsx`; API danh sách render cung cấp `trajectory_url` (CONTRACTS mục 11.1) |
@@ -1083,7 +1084,7 @@ Studio hoặc executor. Không đổi khai báo mức approach chỉ vì gói h�
 
 - `api/`: FastAPI phục vụ REST cho cảnh, approach, run, metric; SSE cho tiến độ và log; file tĩnh của frontend, video, ảnh, gói xem trước. Chỉ nghe trên `127.0.0.1`. Hợp đồng ở CONTRACTS mục 11.
 - `frontend/`: Vite + React theo luồng sử dụng ở SPEC mục 5; màn hình chọn approach có preset, mục cấu hình, lựa chọn bị khoá kèm lý do, và danh sách stage sẽ chạy (stage nào dùng lại cache); video là thẻ `<video>` MP4 H.264, phát đồng bộ nhiều camera; nút của mức approach không đạt thì ẩn.
-- Viewer chế độ chính: hiện là `drive2sim/recon/tools/viewer.py` (viser + nerfview) chạy thành tiến trình con trong môi trường GPU, nghe `127.0.0.1` ở một cổng trống; `studio/api/gpu_viewer.py` bật, tắt nó và trang Xem 3D nhúng bằng iframe (CONTRACTS mục 11.1, `/api/gpu-viewer`). Thiết kế đích (worker render giữ model, viser trong tiến trình Studio ở `studio/viz/`, ảnh và depth đẩy lên bằng `set_background_image`) chưa làm; `studio/viz/` còn trống. Hai chế độ:
+- Viewer chế độ chính: hiện là `drive2sim/recon/tools/viewer.py` (viser + nerfview) chạy thành tiến trình con trong môi trường GPU, nghe `127.0.0.1` ở một cổng trống; `studio/api/gpu_viewer.py` bật, tắt nó và trang Xem 3D nhúng bằng iframe qua Studio (`studio/api/viewer_proxy.py`, route `/api/gpu-viewer/proxy`, CONTRACTS mục 11.1). **Vì sao chuyển tiếp qua Studio (07/12/2026):** trước đây iframe trỏ thẳng `127.0.0.1:<cổng>`; mở Studio từ máy khác (server lab qua Tailscale chạy userspace-networking, chỉ chuyển một cổng về Studio) thì trình duyệt không tới được cổng đó, báo "refused to connect". Ưu: chỉ cần vào được cổng Studio, không mở thêm cổng, không phải cấu hình chuyển cổng cho mỗi máy. Nhược: thêm một chặng chuyển tin (websocket ảnh JPEG của viser đi qua Studio), Studio cần `websockets` (đã có cùng viser và uvicorn). Phương án khác: cố định `--viewer-port` rồi mở cổng đó qua Tailscale hoặc SSH (cấu hình ngoài repo, mỗi máy một lần) hoặc cho Studio nghe `0.0.0.0` (lộ Studio không đăng nhập ra LAN); không chọn. Thiết kế đích (worker render giữ model, viser trong tiến trình Studio ở `studio/viz/`, ảnh và depth đẩy lên bằng `set_background_image`) chưa làm; `studio/viz/` còn trống. Hai chế độ:
 
 | | Chế độ chính | Chế độ xem trước |
 |---|---|---|
@@ -1208,7 +1209,7 @@ KITTI-360 và PHENIKAA đã dùng chung `StandardPixelSource`; có ánh xạ tê
 | Stage `prep.masks_segformer`, `prep.smpl` (cache, thư mục cảnh ảo); đầu vào tuỳ chọn của stage; approach `omnire`, `streetgs` có stage prep | `prep.masks_segformer` chạy thật trên máy (nuScenes `scene-0061`, 1146 ảnh, ~58 phút trên T2000; cache dùng lại được). `prep.smpl`: đã cài phụ thuộc (bước 8) và trỏ SMPL vào cache của PHALP, 4D-Humans; chạy tới bước tải weight 4D-Humans (2,6 GB, quá chậm trên máy này), **chưa ra `smpl.pkl`** | `3ab565b` |
 | Tầng dữ liệu: `source inspect`; `scene ingest` cho nuScenes (gọi script có sẵn, sinh manifest); kiểm tra cấu trúc | Chạy thật với nuScenes v1.0-mini `scene-0061` (191 khung, 6 camera, 0 lỗi, ~2 phút) | |
 | Stage `export.preview` (`recon/tools/export_preview.py`: nền, từng xe, pose theo khung) | Xong trong code; test với lệnh giả; **chưa chạy thật** (cần checkpoint và PyTorch) | |
-| Viewer chính (mục 2.12) trong Studio: trang Xem 3D, mode Render GPU kiểm tra máy rồi bật `tools/viewer.py --host 127.0.0.1` cho một run và nhúng vào trang (`studio/api/gpu_viewer.py`) | Xong trong code; test với viewer giả; **chưa chạy thật** (cần checkpoint thật) | |
+| Viewer chính (mục 2.12) trong Studio: trang Xem 3D, mode Render GPU kiểm tra máy rồi bật `tools/viewer.py --host 127.0.0.1` cho một run và nhúng vào trang qua route chuyển tiếp `/api/gpu-viewer/proxy` (`studio/api/gpu_viewer.py`, `studio/api/viewer_proxy.py`) | Xong; test với viewer giả và server giả giống viser (`test_viewer_proxy.py`); chuyển tiếp đã chạy thật trên server lab (07/12/2026): viewer run `a6cd` (KITTI-360) hiện qua cổng Studio trong Chrome, websocket `viser-v1.0.30` nối được | |
 | Xem 3D đúng hệ toạ độ (mục 2.13): PLY của tool ghi trục lên trong header, file ngoài tự đoán trục lên, khung nhìn bao phần lõi cảnh, mở ở pose camera gốc từ `cameras.json` | Xong; đã thử trong trình duyệt với một `scene.ply` thật từ nơi khác (đoán ra Z−, cảnh đứng thẳng) và run mẫu; `cameras.json` do `train.py` ghi **chưa chạy thật** (cần GPU), nên chỉ run train sau thay đổi này mới có góc camera gốc | |
 | Bộ kiểm tra: chiếu LiDAR lên ảnh (`recon/tools/lidar_overlay.py`, `ingest/reports.py`, `projection_checks` trong `ingest/validate.py`, `d2s scene lidar-check`, `GET/POST /api/scenes/{id}/lidar`, `components/LidarOverlay.tsx` ở tab Kiểm tra; CONTRACTS mục 3.4): ảnh LiDAR chồng lên ảnh camera (3 khung) để người xem, không phải bước duyệt; kiểm tra thô tự động: camera gần như không có điểm (`projection.camera_sparse`), độ sâu vô lý (`projection.depth_range`), camera nghiêng bất thường so với các camera khác (`projection.camera_tilt`, từ `tilt_deg` của `rig.json`) | Xong; test cả ba cảnh báo; thử làm hỏng calib bản sao `kitti360_0003_local`: đổi vị trí camera sang mm bị bắt (`camera_sparse`), xoay `image_03` 100 độ bị bắt (`camera_tilt`; kiểm mật độ không bắt được vì camera mắt cá vẫn thấy nửa số điểm). Trên bản sao `nuscenes_scene-0061` (calib mỗi khung một file): `CAM_FRONT_LEFT` xoay 100 độ bị bắt (`camera_sparse` và `camera_tilt`), vị trí gắn ghi theo mm bị bắt (`camera_sparse`); calib `CAM_FRONT_LEFT` và `CAM_FRONT_RIGHT` đổi chỗ cho nhau **không** bị bắt (số liệu bình thường), chỉ thấy trên ảnh chồng (vạch LiDAR không khớp cây, toà nhà). Bốn cảnh thật không có cảnh báo (camera nghiêng dưới 5 độ). **Lệch nhỏ vài pixel không đo tự động:** đã thử tỉ số gradient ảnh tại mép độ sâu và cách của Levinson & Thrun (2013) trên ảnh, cả hai không tìm lại được độ lệch (4, −3) px cố ý đưa vào nuScenes, KITTI-360 (đỉnh luôn ở biên vùng tìm); muốn đo cần thứ tự vòng quét của LiDAR như `scripts/check_kitti360_projection.py` | |
 | `scene ingest` cho Waymo, Argoverse 2, KITTI, nuPlan, PandaSet, PhysicalAI (converter chung, nhận dạng từng dataset) | Xong trong code; có test với dữ liệu giả; **chưa chạy thật** (cần dữ liệu và devkit của từng dataset) | |
@@ -1296,6 +1297,7 @@ XSIM và xsimgs dùng Apache-2.0. Checkout XSIM giữ THIRD_PARTY_LICENSES.md ch
 - Weights SegFormer của NVIDIA dùng trong `drive2sim/recon/preprocess/masks/segformer_hf.py` chỉ cho dùng phi thương mại.
 - NCore, proto `SensorsimService`: Apache-2.0; giữ nguyên ghi chú bản quyền khi đưa vào repo.
 - viser, nerfview, Spark: MIT.
+- websockets (BSD-3-Clause): Studio dùng để chuyển websocket của viewer GPU (`studio/api/viewer_proxy.py`); đã là phụ thuộc của viser và uvicorn.
 - BezierGS (LogosIntelligenceLab/BezierGS, commit `6df0a36`): MIT; `recon/models/nodes/bezier_math.py`, `bezier.py` và `recon/trainers/bezier.py` port thuật toán của nó, ghi nguồn ở docstring đầu file.
 - Dữ liệu (Waymo, nuScenes...) không nằm trong repo; dataset upload lên Kaggle luôn để private; cảnh upload lên Colab chỉ nằm trên VM của người dùng. KITTI-360: CC BY-NC-SA 3.0.
 - google-colab-cli (Apache-2.0) chỉ được gọi như lệnh ngoài, không đi kèm repo.
@@ -1570,3 +1572,63 @@ hay vạch kẻ. **Đánh đổi.** Không có HD-map chuẩn, chỉ có kiểm 
 topology; căn world CARLA phải do caller cung cấp. Phương án giữ tuyến hai làn giả định chỉ còn
 là fallback được đánh dấu. **Tiến độ 7.1.** Backend, schema, BEV, map writer và kiểm CPU thật
 đã có (ROAD_DATA.md); nhập CARLA và depth metric ngoài trời chưa nghiệm thu.
+
+### Tích hợp proxy viewer và sửa lựa chọn bộ cài NuRec (08/12/2026)
+
+**Quyết định.** Giữ địa chỉ bind của viewer hiện có, nhưng proxy HTTP/websocket kết nối tới
+`host` và `port` từ trạng thái `GpuViewers`. Địa chỉ wildcard được đổi thành loopback tương ứng;
+IP cụ thể được giữ lại. HTTP upstream bỏ proxy môi trường để không gửi lưu lượng nội bộ qua
+proxy bên ngoài. Không lấy địa chỉ upstream từ tham số trình duyệt.
+
+**Lý do.** Chỉ kết nối `127.0.0.1` không tới được viewer khi `--host` là một IP cụ thể. Đổi tất
+cả viewer về loopback sẽ làm thay đổi cách dùng địa chỉ/cổng đã hỗ trợ, nên giữ cấu hình bind
+và sửa nơi kết nối. Kiểm Host/Origin của websocket giữ cùng chính sách với Studio.
+
+**Ưu điểm.** Máy khách chỉ cần truy cập cổng Studio; vẫn giữ chế độ bind và phân biệt viewer với
+frame server. Lựa chọn `install_env` hướng nút cài tới đúng phần NuRec còn thiếu, tránh cài lại
+Instant NuRec mà không giải quyết lỗi.
+
+**Nhược điểm.** Studio phải chuyển tiếp lưu lượng viewer và cần thư viện `websockets>=13`.
+Kiểm thử proxy dùng server HTTP/websocket giả; chưa nghiệm thu render GPU hoặc kết nối qua
+Tailscale/SSH thực tế. Không chạy build image Docker hay huấn luyện NuRec trong đợt tích hợp.
+
+**Cấu trúc và tiến độ.** Module `studio/api/viewer_proxy.py` đảm nhiệm transport; route trong
+`studio/api/app.py` lấy địa chỉ viewer từ trạng thái. `engine/environment.py` chọn bộ cài,
+`engine/env_install.py` kiểm điều kiện và `external/nurec/full.py` kiểm Docker. Các phần này đã
+được tích hợp vào nhánh review, kèm test hồi quy và frontend build chung cho hai bản sửa.
+
+### Chặn lỗi xuất LiDAR của NuRec trước huấn luyện (08/12/2026)
+
+**Nguyên nhân.** Converter KITTI-360 ghi `model_element=None`, khoảng cách đều dương và bỏ điểm
+gần cảm biến; dữ liệu không chứa tia đã phát nhưng không có phản hồi. NuRec commit
+`ffce3667841691c7fe2ca763c5c10e2949c8ca0e` mặc định xuất firing patterns;
+`nurec/utils/lidar_pattern_recovery.py` từ chối bản ghi chỉ có phản hồi khi xuất artifact.
+
+**Quyết định.** Giữ kiểm tra của NVIDIA và mặc định yêu cầu mẫu tia đầy đủ. Stage kiểm sớm nguồn
+KITTI-360 đã biết không đáp ứng; thêm lựa chọn tường minh bỏ firing-pattern export khi người
+dùng chỉ cần artifact camera. Không sửa converter để bịa tia hoặc khai mô hình LiDAR ước lượng
+như calibration thật.
+
+**Ưu điểm.** Tránh tốn cả lượt train rồi mới phát hiện lỗi; có đường thử xuất camera mà vẫn dùng
+LiDAR để train. **Đánh đổi.** Bỏ export firing pattern làm artifact không render được model-free
+LiDAR, nên chỉ được bật theo lựa chọn người dùng. Muốn giữ năng lực đó phải có nguồn chứa đủ tia
+phát hoặc mô hình cảm biến được xác thực.
+
+**Chỗ đặt code.** Kiểm nguồn ở `stages/train/nurec_full.py`; option ở
+`approaches/nurec_hybrid_full.yaml`; câu lệnh Hydra vẫn do `external/nurec/full.py` dựng. Không
+thêm module hoặc đổi định dạng cache. **Tiến độ.** Sửa đường gọi và thêm test local; chưa chạy
+lại Docker/NuRec trên GPU để xác nhận xuất artifact thật.
+
+### Chỉnh bố cục chi tiết cảnh (08/12/2026)
+
+`ScenePage.tsx` giữ các tab, API và state hiện tại; `ScenePreparation.tsx` dùng Panel, field và
+Note chung, chia hai nhóm công việc trong details/summary gốc của trình duyệt. Chuẩn bị được
+thu gọn ban đầu để ưu tiên xem dữ liệu; người dùng mở lại ngay trên trang. CSS giới hạn trong
+trang cảnh và component chuẩn bị ở `appearance.css`, dùng token của Classic/Workspace và
+sáng/tối. Ưu điểm là giảm dồn trường và giữ ảnh đúng tỷ lệ; cái giá là thêm một thao tác mở
+phần chuẩn bị. Không thêm module, thư viện, API hoặc định dạng lưu trữ.
+
+Hướng dẫn chuẩn bị dùng InfoTip chung cho từng trường và đoạn mô tả nhìn thấy ngay cho từng
+nhóm. Cảnh thiếu ảnh/LiDAR được nhắc dựa trên check_id hiện có, không suy từ manifest. Sau
+validate chuyển tới tab báo cáo để tránh chỉ hiện một thông báo tổng số. Không đổi backend
+kiểm tra hoặc tự khôi phục file. Tên lựa chọn cache được rút gọn, value vẫn là khoá gốc.

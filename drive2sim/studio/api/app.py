@@ -18,7 +18,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Optional
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, WebSocket
 from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response
@@ -67,6 +67,7 @@ from drive2sim.studio.api.routes import (
     sources,
 )
 from drive2sim.studio.api.state import StudioState
+from drive2sim.studio.api.viewer_proxy import bridge_websocket, fetch_http
 
 FRONTEND_DIST = Path(__file__).resolve().parents[1] / "frontend" / "dist"
 
@@ -75,6 +76,8 @@ FRONTEND_DIST = Path(__file__).resolve().parents[1] / "frontend" / "dist"
 # forward, trình duyệt vẫn gọi localhost). Vite ở chế độ dev chuyển tiếp nguyên Host của nó.
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "[::1]"}
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+# Mã đóng websocket 1008 (RFC 6455): vi phạm chính sách, dùng khi Host/Origin không được phép.
+WS_POLICY_VIOLATION = 1008
 
 
 def _hostname(value: str) -> str:
@@ -303,6 +306,7 @@ def create_app(
         workdir, broker, RunQueue(workdir, broker, registry), registry, BackgroundJobs(workdir)
     )
     gpu_viewers = GpuViewers(workdir, host=viewer_host, viewer_port=viewer_port)
+    app.state.gpu_viewers = gpu_viewers  # route chuyển tiếp đọc cổng từ đây; test thay được
     # Viewer chạy trong nhóm tiến trình riêng nên không chết theo Studio: Ctrl+C lần hai (bỏ qua
     # bước dọn dẹp của lifespan) vẫn phải tắt nó, nếu không nó giữ VRAM và cổng.
     atexit.register(gpu_viewers.stop)
@@ -440,6 +444,59 @@ def create_app(
         if kind is None or gpu_viewers.status()["kind"] == kind:
             gpu_viewers.stop()
         return gpu_viewers.status()
+
+    def running_viewer_target() -> tuple[str, Optional[int]]:
+        """Lấy địa chỉ kết nối nội bộ của viewer, giữ IP cụ thể đã chọn khi bật Studio.
+
+        Returns:
+            Cặp địa chỉ và cổng; cổng là ``None`` khi viewer chưa chạy. Địa chỉ nghe mọi
+            interface được đổi về loopback tương ứng; IP mạng riêng giữ nguyên.
+        """
+        status = app.state.gpu_viewers.status()
+        host = status.get("host") or "127.0.0.1"
+        host = {"0.0.0.0": "127.0.0.1", "::": "::1"}.get(host, host)
+        if status["kind"] == "viewer" and status["state"] == "running":
+            return host, status["port"]
+        return host, None
+
+    @app.get("/api/gpu-viewer/proxy/{path:path}")
+    async def proxy_gpu_viewer(path: str, request: Request) -> Response:
+        """Trả trang, file tĩnh của viewer GPU qua cổng Studio (mode Render GPU nhúng đường này).
+
+        Returns:
+            Nguyên thân và ``Content-Type`` của viewer; ``409`` nếu viewer chưa chạy hoặc không
+            trả lời.
+        """
+        host, port = running_viewer_target()
+        if port is None:
+            raise HTTPException(409, "viewer GPU chưa chạy")
+        try:
+            status, body, content_type = await run_in_threadpool(
+                fetch_http, port, path, request.url.query, host
+            )
+        except OSError as error:
+            raise HTTPException(409, f"viewer GPU không trả lời: {error}") from None
+        return Response(body, status_code=status, media_type=content_type)
+
+    @app.websocket("/api/gpu-viewer/proxy")
+    @app.websocket("/api/gpu-viewer/proxy/{path:path}")
+    async def proxy_gpu_viewer_socket(websocket: WebSocket, path: str = "") -> None:
+        """Nối websocket của trang viewer GPU với viser (``viewer_proxy.bridge_websocket``).
+
+        Middleware ``local_only`` chỉ chạy cho HTTP, nên kiểm tra ``Host`` và ``Origin`` ở đây;
+        websocket được coi như lệnh ghi (``Origin`` phải là máy được phép), vì trình duyệt mở
+        websocket chéo trang mà không hỏi trước.
+        """
+        if not is_local_request(
+            websocket.headers.get("host"),
+            websocket.headers.get("origin"),
+            "WEBSOCKET",
+            allowed_hosts,
+        ):
+            await websocket.close(code=WS_POLICY_VIOLATION)
+            return
+        host, port = running_viewer_target()
+        await bridge_websocket(websocket, port, host)
 
     @app.get("/api/studio")
     def studio_info() -> dict:

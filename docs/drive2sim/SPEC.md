@@ -406,3 +406,34 @@ sang world của run và kiểm nhập CARLA thật còn cần nghiệm thu. Chi
 Trang Môi trường phải bao phủ MCGS, SAM2, SLAM, autolabel và file SMPL ngoài các môi trường
 train. Quét lại bỏ cache checker; cài xong phải kiểm lại trước khi báo thành công. Mục cần
 chuẩn bị riêng ghi hướng dẫn ngay tại trang. Trạng thái thư viện không thay thế nghiệm thu GPU.
+
+### Kết nối viewer GPU và cài NuRec đầy đủ (08/12/2026)
+
+Studio phục vụ trang và websocket của viewer GPU qua cùng cổng Studio, để người dùng trên máy
+khác không phải mở riêng cổng viewer. Địa chỉ upstream lấy từ tiến trình do Studio quản lý;
+viewer có thể nghe trên loopback, mọi interface hoặc một IP mạng riêng cụ thể. Frame server
+ở chế độ Kết hợp không được nhúng như viewer.
+
+Khi Instant NuRec đã sẵn sàng nhưng thiếu NuRec đầy đủ, nút cài phải chạy đúng bộ cài NuRec đầy
+đủ. Công cụ kiểm Docker daemon và quyền truy cập trước khi bắt đầu; trạng thái hoàn thành của
+một môi trường không được hiển thị như kết quả cài môi trường khác.
+
+### Xuất mẫu tia LiDAR của NuRec đầy đủ (08/12/2026)
+
+`nurec_hybrid_full` có lựa chọn `export_lidar_firing_patterns`, mặc định bật. Converter KITTI-360
+hiện chỉ giữ điểm có phản hồi, không có mẫu phát tia đầy đủ hoặc mô hình cảm biến LiDAR. Với đầu
+vào này, tool phải báo lỗi trước bước sinh dữ liệu phụ và huấn luyện NuRec, thay vì chạy hết rồi
+lỗi khi xuất. Người dùng có thể chủ động tắt lựa chọn để thử xuất cảnh camera; LiDAR vẫn có thể
+dùng làm dữ liệu huấn luyện, nhưng artifact không phục vụ render LiDAR model-free. Không tự tạo
+tia không phản hồi hoặc âm thầm tắt khả năng LiDAR.
+
+### Trang chi tiết cảnh (08/12/2026)
+
+Trang cảnh hiển thị nguồn, số khung và camera dưới tên cảnh. Phần chuẩn bị cảnh có thể mở/thu
+gọn; bên trong tách gán nhãn đối tượng và dựng lớp đường, nêu rõ dữ liệu sẵn có. Thanh phát,
+split và công cụ kiểm tra có khu vực riêng; ảnh camera giữ đầy đủ tỷ lệ và xếp hai cột trên
+màn rộng, một cột trên màn hẹp. Các tab và hành động hiện có được giữ nguyên.
+
+Phần chuẩn bị nêu rõ đây là bước bổ sung tuỳ nhu cầu, không phải nạp lại dữ liệu hay train
+Gaussian. Có hướng dẫn cho mô hình gán nhãn, nhãn dựng đường, hình học và phạm vi lớp đường.
+Kiểm tra lại mở tab Kiểm tra; báo cáo giải thích số mục lỗi và số khung bị ảnh hưởng.

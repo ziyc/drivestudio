@@ -125,3 +125,127 @@ tuan:
       - {id: HOAN-TAT-TON-DONG, viec: "Hoàn thiện các công việc còn lại từ bốn tuần trước", ket_qua: "Hoàn thành các phần còn dang dở của tuần 01–04, kiểm tra kết quả và cập nhật trạng thái từng việc"}
       - {id: HOAN-THIEN-TOOL, viec: "Hoàn thiện công cụ drive2sim", ket_qua: "Hoàn chỉnh các chức năng còn dang dở, sửa lỗi và kiểm tra lại các luồng sử dụng chính"}
       - {id: BAO-CAO-CUOI-KY, viec: "Chuẩn bị báo cáo cuối kỳ", ket_qua: "Tổng hợp công việc, kết quả thực nghiệm và hạn chế của nhóm thành bản báo cáo cuối kỳ"}
+
+    lo_trinh:
+      M0: xong
+      M1: xong
+      M2: xong
+      M3: xong
+      M4: dang-lam
+      M5: xong
+      A: xong
+      B: xong
+      C: xong
+    cong_viec:
+    - id: HOAN-TAT-TON-DONG
+      viec: Hoàn thiện các công việc còn lại từ bốn tuần trước
+      ghi_chu: Đã bổ sung kết quả cảnh dài, NuRec và CARLA; đã xác định các hướng dừng và các phép thử chuyển sang tuần
+        sau.
+      trang_thai: xong
+    - id: HOAN-THIEN-TOOL
+      viec: Hoàn thiện công cụ drive2sim
+      ghi_chu: Đã chuẩn hoá lệnh, giao diện, lưu kết quả và chuẩn bị cảnh; bổ sung chỉnh sửa vật, sửa lỗi và kiểm thử.
+      trang_thai: xong
+    - id: BAO-CAO-CUOI-KY
+      viec: Chuẩn bị báo cáo cuối kỳ
+      ghi_chu: Đã tổng hợp công việc, kết quả và hạn chế vào báo cáo kỹ thuật, chuẩn bị tài liệu trình bày.
+      trang_thai: xong
+    - id: BENCHMARK-TOOL
+      viec: Dựng bộ đo và bảng benchmark
+      ghi_chu: Đã có bộ đo, bảng so sánh, kiểm chất lượng gói cảnh và vùng nối giữa các đoạn.
+      trang_thai: xong
+    - id: BENCHMARK-CHAY
+      viec: Chạy benchmark theo ma trận
+      ghi_chu: Đã chạy thêm các cấu hình KITTI-360 và Waymo; cần đo lặp các cấu hình chính.
+      trang_thai: xong
+    - id: DATA-PHENIKAA
+      viec: Đánh giá PHENIKAA cho dựng cảnh
+      ghi_chu: Đã chuẩn bị dữ liệu; chưa có benchmark tái dựng, chưa đưa vào bảng kết quả chính.
+      trang_thai: dung
+    - id: INSTANT-NUREC
+      viec: Đánh giá Instant NuRec bằng bộ đo chung
+      ghi_chu: Đã dựng cảnh, tối ưu tiếp và chấm điểm; chuyển đổi camera giúp cấu hình 2 triệu Gaussian đạt 21,64 dB.
+      trang_thai: xong
+    - id: SPLATAD
+      viec: Đưa SplatAD/IDsplat vào công cụ
+      ghi_chu: Chưa có kết quả hoàn tất để đưa vào bảng so sánh; tạm dừng trong kỳ này.
+      trang_thai: dung
+    - id: REPORT-CHUNG
+      viec: Dựng báo cáo kỹ thuật chung
+      ghi_chu: Đã tổng hợp kiến trúc, khảo sát phương pháp, thực nghiệm và tích hợp CARLA vào báo cáo chung.
+      trang_thai: xong
+    - id: CARLA-KHA-THI
+      viec: Đưa cảnh tái dựng vào CARLA
+      ghi_chu: Đã đưa OmniRe, Street GS, PVG qua gói cảnh chung vào CARLA và thử mạng làn nuPlan; chưa đánh giá hệ thống
+        lái tự động.
+      trang_thai: xong
+    - id: DANH-GIA-HOLDOUT
+      viec: Đánh giá trên đoạn đường giữ lại liền mạch
+      ghi_chu: Chưa thực hiện phép thử giữ lại một đoạn đường liên tục; đã đánh giá ảnh test, góc nhìn mới và vùng nối.
+      trang_thai: dung
+    - id: XSIM
+      viec: Tích hợp và thử XSIM cho camera và LiDAR
+      ghi_chu: Đã tích hợp và thử huấn luyện; T4 hết bộ nhớ nên chưa có kết quả cuối. Tạm dừng tới khi có GPU phù hợp.
+      trang_thai: dung
+    - id: STUDY-DO-NHAY
+      viec: Đánh giá khả năng mở rộng và độ nhạy camera
+      ghi_chu: Đã thử chuyển đổi camera và góc nhìn lùi sau xe; còn thiếu các phép thử thay số camera và sai lệch calibration.
+      trang_thai: dang-lam
+    - id: BENCHMARK-CHUNK
+      viec: Thử cảnh dài và chia đoạn
+      ghi_chu: Đã so dựng một khối với chia đoạn; C3 đạt 25,16 dB trên 464 khung. Phần còn lại của cảnh được chuyển
+        sang thử nghiệm tiếp.
+      trang_thai: xong
+    - id: SCENE-PREP
+      viec: Chuẩn hoá tiếp nhận và chuẩn bị cảnh
+      ghi_chu: Đã có kiểm đầu vào, tự gán nhãn, lớp đường, khởi tạo độ sâu và pose COLMAP; đã chạy thử từng phần và
+        ghi lại giới hạn chất lượng.
+      trang_thai: xong
+    - id: ACTOR-EDIT
+      viec: Chỉnh sửa vật và lưu phiên bản trong Studio
+      ghi_chu: Đã có chọn, ẩn/xoá, kéo vật, chỉnh vị trí/hướng theo mốc quỹ đạo, lưu phiên bản và xuất video; quỹ đạo
+        camera đã chọn và phát lại được trong Studio.
+      trang_thai: xong
+    - id: HYBRID
+      viec: Tách hai pipeline hybrid
+      ghi_chu: 'Cập nhật 06–07/12: đã tích hợp Instant NuRec + Refinement và Instant NuRec + NuRec; hai nhánh đã chạy,
+        nhánh NVIDIA NuRec đang tổng hợp kết quả.'
+      trang_thai: xong
+    - id: BEZIERGS-HOAN-THIEN
+      viec: Hoàn thiện cấu hình và xuất cảnh BezierGS
+      ghi_chu: Đã thêm lựa chọn renderer, FastGS và xuất chuyển động; cấu hình mắt cá còn giới hạn chất lượng.
+      trang_thai: xong
+    - id: GIAM-RAM
+      viec: Giảm RAM khi nạp ảnh, đánh giá và xuất video
+      ghi_chu: Đã giữ ảnh bằng uint8, giải phóng ảnh sau đánh giá và giới hạn bộ đệm video; có kiểm thử hồi quy.
+      trang_thai: xong
+    - id: TAI-LAP-CHUNK
+      viec: Tự động chia đoạn và lưu thông tin chạy lại
+      ghi_chu: Đã tạo nhóm chunk qua Studio/CLI, xem gộp cảnh và lưu cấu hình, code, GPU, dữ liệu, lệnh tái hiện.
+      trang_thai: xong
+    - id: CAI-DAT-BAN-GIAO
+      viec: Cập nhật bộ cài và kiểm tra bản phát hành
+      ghi_chu: Đã bổ sung Fixer, CARLA trong quản lý thư viện; sửa Colab/Waymo, kiểm Python, GPU và frontend theo đợt
+        phát hành.
+      trang_thai: xong
+
+  - so: 6
+    bat_dau: 2026-12-06
+    ket_thuc: 2026-12-12
+    ke_hoach:
+    - id: BENCHMARK-CHAY
+      viec: Kiểm chứng lại benchmark
+      ket_qua: Chạy lặp với cấu hình densify đã sửa, cùng split, vùng chấm và ngân sách; lưu log và artifact.
+    - id: INSTANT-NUREC
+      viec: Kiểm chứng NuRec và hai nhánh hybrid
+      ket_qua: 'Tổng hợp kết quả hai nhánh hybrid: chỉ số chất lượng, thời gian, GPU và ảnh dựng; kiểm context train-only,
+        camera và vùng chấm trước khi so sánh.'
+    - id: CARLA-KHA-THI
+      viec: Nghiệm thu cảnh mô phỏng
+      ket_qua: Kiểm ảnh, actor, road logic trên cảnh đã train; phân biệt phát lại với đánh giá điều khiển vòng kín.
+    - id: HOAN-THIEN-TOOL
+      viec: Hoàn thiện và bàn giao công cụ
+      ket_qua: Kiểm các luồng dữ liệu, chạy, chỉnh sửa, xem cảnh dài và lấy kết quả trên bản chung.
+    - id: BAO-CAO-CUOI-KY
+      viec: Chốt báo cáo và chuẩn bị trình bày
+      ket_qua: Thống nhất số liệu, điều kiện so sánh, đóng góp và giới hạn giữa báo cáo và trình bày.

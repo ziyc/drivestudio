@@ -1017,6 +1017,45 @@ def test_runs_include_assets_reports_local_viewer_and_drive_files(client: TestCl
     assert with_sky["assets"]["sky"] is True
 
 
+def test_nurec_run_is_drivable_with_its_ply(client: TestClient) -> None:
+    """Run Instant NuRec lái thử được khi có PLY đúng tên stage ``train.nurec`` ghi ra.
+
+    Trước đây Studio tìm ``merged.ply`` trong khi stage ghi ``scene_nurec.ply`` (``MERGED_PLY``),
+    nên mọi run Instant NuRec, Hybrid đều báo không chạy được trong CARLA.
+    """
+    from drive2sim.stages.train.nurec import MERGED_PLY
+
+    split_id = create_split(client)
+    workdir = client.app.state.studio.workdir
+    run_id = "20261208-040513-nurec-496b"
+    run_dir = workdir.run_dir(SCENE, "nurec", run_id)
+    record = RunRecord.model_validate(
+        {
+            "schema_version": "d2s-run/0.4",
+            "run_id": run_id,
+            "scene_id": SCENE,
+            "split_id": split_id,
+            "approach": {"approach_id": "nurec", "version": "0.1.0", "options": {}},
+            "level": "L1",
+            "executor": "local",
+            "status": "succeeded",
+            "stages": [{"stage_id": "train.nurec", "status": "succeeded", "params": {}}],
+        }
+    )
+    files.dump(record, run_dir / D2S_DIR / RUN_FILE)
+
+    def drivable() -> bool:
+        items = client.get("/api/runs", params={"include_assets": "1"}).json()["items"]
+        return next(i for i in items if i["run_id"] == run_id)["assets"]["drivable"]
+
+    assert drivable() is False
+    stage_dir = run_dir / D2S_DIR / "stages" / "train.nurec"
+    stage_dir.mkdir(parents=True)
+    (stage_dir / MERGED_PLY).write_bytes(b"ply")
+    assert drivable() is True
+    assert client.get(f"/api/runs/{run_id}").json()["drivable"] is True
+
+
 def test_l1_run_with_03_package_is_drivable(client: TestClient) -> None:
     """Run L1 (như PVG) không có Renderer nhưng có gói xem trước 0.3 thì lái thử được qua gói."""
     split_id = create_split(client)
