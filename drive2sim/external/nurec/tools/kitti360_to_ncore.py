@@ -492,20 +492,26 @@ def convert(args) -> Path:
         sequence_timestamp_interval_us=interval,
         generic_meta_data={
             "source": "KITTI-360", "source_sequence": seq, "frame_ids": fids,
-            "converter": "fisheye-fusion-lab/tools/kitti360_to_ncore.py", "converter_version": "0.2.0",
+            "converter": "fisheye-fusion-lab/tools/kitti360_to_ncore.py", "converter_version": "0.2.1",
             "timestamps": "synthetic 10 Hz from frame id",
         },
         store_type="itar",
     )
 
     # ---- poses
+    # sensor->rig and rig->world are float32, only world->world_global is float64 (dtype rule of
+    # NVIDIA's NCore template converter, skills/nurec-onboard/ncore_template in NuRec). NuRec
+    # multiplies float32 LiDAR points by these poses and fails on float64 ("expected scalar type
+    # Float but found Double"). world = first rig pose, so float32 keeps sub-mm precision here.
     pw = writer.register_component_writer(PosesComponent.Writer, "default")
     for c in cams:
-        pw.store_static_pose(sensor_id(c), "rig", cam_to_rig[c])
+        pw.store_static_pose(sensor_id(c), "rig", cam_to_rig[c].astype(np.float32))
     if args.lidar:
-        pw.store_static_pose(LIDAR_ID, "rig", lidar_to_rig)
-    pw.store_static_pose("world", "world_global", np.eye(4))
-    pw.store_dynamic_pose("rig", "world", rig_to_world, np.array([t_us[f] for f in fids], dtype=np.uint64))
+        pw.store_static_pose(LIDAR_ID, "rig", lidar_to_rig.astype(np.float32))
+    pw.store_static_pose("world", "world_global", np.eye(4, dtype=np.float64))
+    pw.store_dynamic_pose(
+        "rig", "world", rig_to_world.astype(np.float32), np.array([t_us[f] for f in fids], dtype=np.uint64)
+    )
 
     # ---- cameras
     iw = writer.register_component_writer(IntrinsicsComponent.Writer, "default")

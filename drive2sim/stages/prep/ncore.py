@@ -191,7 +191,9 @@ class PrepNcoreStage(Stage):
     """Chuyển đoạn khung của split sang clip NCore V4 (Instant NuRec đọc)."""
 
     # 0.3.0: rig nằm ngang theo hệ pose GPS/IMU (``rig_frame``); clip cũ có world nghiêng
-    version: ClassVar[str] = "0.3.1"
+    # 0.3.2: pose sensor->rig, rig->world ghi float32 như NCore mẫu của NVIDIA; NuRec đầy đủ
+    # lỗi với clip float64 (``train.nurec_full``), Instant NuRec đọc được cả hai
+    version: ClassVar[str] = "0.3.2"
     cacheable: ClassVar[bool] = True
     uses_lidar: ClassVar[bool] = False
     inputs: ClassVar[dict[str, str]] = {"scene": "scene", "split": "split"}
