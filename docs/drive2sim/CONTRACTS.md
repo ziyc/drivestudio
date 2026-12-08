@@ -1677,3 +1677,15 @@ HTTP và websocket `/api/gpu-viewer/proxy` kết nối tới địa chỉ trong 
 `GpuViewers`, không nhận host/cổng upstream từ trình duyệt. `0.0.0.0` được đổi thành
 `127.0.0.1`, `::` thành `::1`; IP cụ thể được giữ nguyên. Chỉ trạng thái
 `kind=viewer, state=running` được chuyển tiếp. Frame server không phải trang viewer.
+
+### Tham số xuất mẫu tia LiDAR của `train.nurec_full` (08/12/2026)
+
+- `export_lidar_firing_patterns: bool = true`: yêu cầu ghi mẫu tia LiDAR trong artifact. Với
+  KITTI-360 qua converter hiện tại, `use_lidar=true` và clip có LiDAR thì từ chối trước khi
+  chạy NuRec vì nguồn chỉ giữ điểm có phản hồi.
+- Đặt `false` tường minh qua option cùng tên của `nurec_hybrid_full` hoặc tham số stage sẽ
+  truyền `++checkpoint.artifact.firing_patterns.enabled=false` tới NuRec. `use_lidar` và
+  danh sách LiDAR train không bị thay đổi. Artifact này không render được LiDAR không có mô
+  hình cảm biến. Phạm vi được lưu trong `train_stats.json`.
+- Chỉ áp kiểm tra sớm cho nguồn KITTI-360 mà converter của repo đã xác định là returns-only;
+  nguồn khác vẫn cần kiểm chứng hợp đồng LiDAR của NVIDIA. Run cũ và cache không bị sửa.

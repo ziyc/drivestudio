@@ -51,6 +51,8 @@ class NurecFullParams(BaseModel):
         max_epochs: Số epoch (preset NVIDIA: 1 epoch = 30.000 mẫu).
         use_lidar: Đưa LiDAR của clip vào train (``dataset.lidar_ids``).
         val_front_only: Chỉ chấm camera trước như preset NVIDIA; tắt thì chấm mọi camera đã train.
+        export_lidar_firing_patterns: Ghi mẫu tia cho LiDAR không có mô hình cảm biến. Tắt chỉ
+            khi chủ động xuất cảnh camera; không thay đổi việc dùng LiDAR để train.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -58,6 +60,7 @@ class NurecFullParams(BaseModel):
     max_epochs: int = Field(default=1, ge=1, le=20)
     use_lidar: bool = True
     val_front_only: bool = False
+    export_lidar_firing_patterns: bool = True
 
 
 def find_run_dir(outputs: Path) -> Optional[Path]:
@@ -85,7 +88,7 @@ def link_clip(clip_dir: Path, data_dir: Path, manifest_name: str) -> Path:
 class TrainNurecFullStage(Stage):
     """Train NuRec trên clip NCore, khởi tạo từ PLY của Instant NuRec."""
 
-    version: ClassVar[str] = "0.1.0"
+    version: ClassVar[str] = "0.1.1"
     cacheable: ClassVar[bool] = False
     uses_lidar: ClassVar[bool] = True
     inputs: ClassVar[dict[str, str]] = {"model": "model", "clip": "ncore_clip", "split": "split"}
@@ -102,9 +105,25 @@ class TrainNurecFullStage(Stage):
 
         Raises:
             RuntimeError: Thiếu môi trường NuRec, không có PLY khởi tạo, hoặc NuRec không ghi
-                ``last.usdz``.
+                ``last.usdz``, hoặc nguồn KITTI-360 không đủ mẫu tia LiDAR cho export.
         """
         assert isinstance(params, NurecFullParams)
+        clip = json.loads((inputs["clip"] / CLIP_FILE).read_text(encoding="utf-8"))
+        # Converter KITTI-360 chỉ ghi điểm có phản hồi, model_element=None. NuRec đòi
+        # mẫu tia có cả non-return emissions khi export, nên chặn trước aux-data và train.
+        if (
+            ctx.scene.manifest.source.dataset == "kitti360"
+            and clip.get("lidar")
+            and params.use_lidar
+            and params.export_lidar_firing_patterns
+        ):
+            raise RuntimeError(
+                "không thể xuất mẫu tia LiDAR từ clip KITTI-360 hiện tại: converter chỉ giữ "
+                "điểm có phản hồi, thiếu tia đã phát nhưng không có phản hồi. Cần dữ liệu đủ "
+                "mẫu tia hoặc mô hình cảm biến đã xác thực. Nếu chỉ cần cảnh camera, đặt "
+                "export_lidar_firing_patterns=false tường minh; artifact sẽ không render "
+                "được LiDAR model-free, nhưng LiDAR vẫn dùng để train."
+            )
         problems = full.environment_problems()
         if problems:
             raise RuntimeError("thiếu môi trường NuRec: " + "; ".join(problems))
@@ -112,7 +131,6 @@ class TrainNurecFullStage(Stage):
         init_ply = inputs["model"] / MERGED_PLY
         if not init_ply.is_file():
             raise RuntimeError(f"không có PLY khởi tạo của Instant NuRec: {init_ply}")
-        clip = json.loads((inputs["clip"] / CLIP_FILE).read_text(encoding="utf-8"))
         cameras = [
             clip["sensors"][c]
             for c in ctx.split.cameras
@@ -143,7 +161,15 @@ class TrainNurecFullStage(Stage):
                 init_ply,
                 params.max_epochs,
                 val_cameras=() if params.val_front_only else cameras,
-                extra=[*full.holdout_overrides(start, step), *full.metric_overrides()],
+                extra=[
+                    *full.holdout_overrides(start, step),
+                    *full.metric_overrides(),
+                    *(
+                        []
+                        if params.export_lidar_firing_patterns
+                        else ["++checkpoint.artifact.firing_patterns.enabled=false"]
+                    ),
+                ],
             ),
             log,
             should_stop=ctx.should_stop,
@@ -166,6 +192,7 @@ class TrainNurecFullStage(Stage):
                 "max_epochs": params.max_epochs,
                 "cameras": cameras,
                 "lidars": lidars,
+                "export_lidar_firing_patterns": params.export_lidar_firing_patterns,
                 "run_dir": run_dir.relative_to(out).as_posix(),
                 "holdout": {"start": start, "step": step},
                 "test_frames_in_training": False,
