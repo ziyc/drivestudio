@@ -1,0 +1,43 @@
+\chapter{Tóm tắt}\label{ch:tom-tat}
+
+Sau năm tuần (01/11–05/12/2026) và các lần chạy bổ sung đêm 06--07/12, nhóm đã xây công cụ drive2sim để dựng lại cảnh lái xe thật thành cảnh 3D Gaussian, so sánh nhiều phương pháp trên cùng dữ liệu và cùng cách đo, rồi đưa cảnh đã dựng vào trình mô phỏng CARLA. Báo cáo này gom kết quả của cả năm tuần thành một mạch: bài toán, phương pháp, dữ liệu, công cụ, benchmark, kết quả theo từng track, tích hợp CARLA và các quyết định.
+
+\section{Kết quả chính}
+
+Các kết quả dưới đây đều đo bằng cùng một bộ đo của drive2sim, trừ khi ghi khác. Phần lớn cấu hình chỉ chạy một lần, nên chênh lệch dưới 0,3 dB được coi là ngang nhau (\muc{sec:xep-hang}{Quy tắc xếp hạng}). Các kết quả then chốt đã được chạy lặp: OmniRe và PVG trên W1 hai seed (lệch $\le$ 0,05 dB), BezierGS hai seed (0,14 dB), NuRec có rectify trên cảnh dài bốn lần ($\pm$0,02 dB).
+
+\begin{itemize}
+\item \textbf{Công cụ drive2sim:} một môi trường chạy được bảy phương pháp dựng cảnh (OmniRe, Street GS, PVG, DeformableGS, BezierGS, MCGS-SLAM, Instant NuRec) với ba bộ dựng ảnh (3DGS, 3DGUT, 3DGEER). Công cụ có bộ chuyển đổi cho tám bộ dữ liệu, một bộ đo chung cho mọi phương pháp và giao diện web Studio; bản phát hành mới nhất là v0.6.1 (03/12).
+\item \textbf{Dựng từng cảnh (track A):} khi có LiDAR và hộp bao 3D, OmniRe + FastGS là lựa chọn tốt nhất: 25,92 dB trên cảnh cao tốc Waymo, hơn PVG 1,9 dB toàn ảnh và 8,7 dB ở vùng xe, chỉ mất 18,7 phút và 2,8 GiB trên RTX 4090. Không có hộp bao thì dùng PVG; bỏ cả LiDAR thì ảnh vẫn giống nhưng độ sâu sai hẳn (AbsRel từ 3,05 lên 18,1).
+\item \textbf{Camera mắt cá:} 3DGUT là bộ dựng ảnh mặc định, hơn 3DGEER khoảng 1,0 dB trên ảnh mắt cá. Cả hai không vẽ được tia lệch quá 90°, nên nhóm chỉ dùng phần ảnh trong 88° của từng camera.
+\item \textbf{Quãng đường dài (track B):} bộ nhớ không phải giới hạn (1,29 km chỉ cần 2,7 GiB); giới hạn là số bước tối ưu chia cho mỗi ảnh. Chia cảnh thành ba đoạn nhỏ đạt 25,16 dB, hơn dựng một khối 81.000 bước khoảng 2,8 dB trên cùng đoạn khung, đổi lại 153 phút huấn luyện mà mới phủ nửa đầu cảnh. Vì vậy nhóm chọn \textbf{hướng lai NuRec + rectify làm mặc định cho cảnh dài} (xem track C), giữ chia đoạn cho đoạn cần chất lượng cao nhất. MCGS-SLAM sau khi sửa hai lỗi của nhóm đạt 19,72 dB, ATE 3,59 m, nhưng thang đo vẫn nhỏ hơn thật 5,4 lần.
+\item \textbf{Dựng tức thì (track C):} Instant NuRec dùng một mình chỉ đạt 9,3--10,2 dB khi chấm cả vùng chưa dựng. Tối ưu tiếp (refine) 30.000 bước nâng lên 13,5--16,0 dB trên ba cảnh KITTI-360 ở tuần 04 và 18,34 dB trên cảnh dài 0003 ở tuần 05. Bước mới ở tuần 05 là đưa ảnh camera trước về đúng loại camera mà NVIDIA dùng khi huấn luyện mạng (rectify): PSNR tăng 3,2 dB, từ 18,39 lên 21,62 dB (trung bình các lần lặp, lệch $\pm$0,02 dB), ngang mô hình dựng từng cảnh một khối (21,66 dB) mà bước tối ưu tiếp chỉ 5--6 phút so với 90 phút, rẻ hơn khoảng 15 lần.
+\item \textbf{Góc nhìn mới:} dời camera ngang 2 m gần như không lộ lỗ trống. Góc nhìn Reality View phía sau xe bị nhoè ở mọi phương pháp. Fixer dọn vệt nhoè nhưng tự vẽ lại vạch sơn; tối ưu tiếp với ảnh giả ở góc này đã qua Fixer giảm vùng mặt đất mỏng ở góc chưa thấy trên cả hai cảnh đã thử (KITTI-360: 6,70\% → 4,79\%; Waymo: 22,5\% → 18,1\%) mà không mất PSNR; trên Waymo ảnh có thêm hoa văn ô lưới.
+\item \textbf{CARLA:} từ phân tích trên giấy ở tuần 01, nhóm đã có server dựng ảnh thay container của NVIDIA, chạy hết quỹ đạo 11.615 khung với 348 vật có va chạm (tuần 04). Tuần 05, mọi phương pháp xuất được gói cảnh chung (OmniRe, Street GS, PVG) đều vào được CARLA: ảnh từ gói khớp ảnh của mô hình gốc 42,3--50,0 dB, mỗi ảnh 3,8--7,3 ms; xe trong ảnh đi theo đúng vị trí vật lý CARLA đặt; bản đồ nhiều làn từ HD map cho phép xe của CARLA đổi làn. Chưa có bộ điều khiển lái tự động chạy vòng kín.
+\end{itemize}
+
+\section{Trạng thái sản phẩm bàn giao}
+
+Ở tuần 01 nhóm đề xuất sáu sản phẩm bàn giao kèm điều kiện nghiệm thu. Bảng dưới đối chiếu từng sản phẩm với trạng thái hiện tại.
+
+\begin{table}[H]
+\centering\small
+\caption{Sản phẩm bàn giao và trạng thái đến 08/12/2026}\label{tab:san-pham}
+\ghichu{điều kiện nghiệm thu lấy từ báo cáo tuần 01; cột cuối ghi bằng chứng và phần còn thiếu.}
+\begin{tabularx}{\linewidth}{@{}P{3.2cm}P{4.0cm}P{1.6cm}L@{}}
+\toprule
+\textbf{Sản phẩm} & \textbf{Điều kiện nghiệm thu} & \textbf{Trạng thái} & \textbf{Bằng chứng, phần còn thiếu} \\
+\midrule
+Công cụ thử nghiệm pipeline & Đổi được phương pháp, chạy lại được & Xong & drive2sim v0.6.1: 7 phương pháp, 3 bộ dựng ảnh, chạy trên máy, Kaggle, Colab (\chuong{ch:drive2sim}{Công cụ drive2sim}) \\
+Pipeline tái dựng & Chạy được từ dữ liệu tới ảnh dựng & Xong & Mỗi phương pháp là một chuỗi bước khai báo sẵn, từ chuẩn bị dữ liệu tới xuất PLY và chấm điểm \\
+Cảnh demo & Dựng được đoạn đường đã chọn & Xong & Các lần chạy benchmark trên Waymo, KITTI-360, nuScenes; cảnh dài 1,29 km; video đặt ảnh dựng cạnh ảnh thật \\
+Bảng benchmark & Cùng dữ liệu, cùng cách đo & Một phần & Có bảng cho track A, B, C (\chuong{ch:track-a}{Track A}–\ref{ch:track-c}); kết quả then chốt đã chạy lặp 2--4 lần, các cấu hình khác một lần; thiếu phép thử lệch làn đầy đủ \\
+Nghiên cứu khả thi CARLA & Có bảng khả thi, nêu hạn chế & Xong (mức 3/4) & Server dựng ảnh, gói cảnh chung, bản đồ làn; chưa chạy vòng kín với bộ điều khiển thật (\chuong{ch:carla}{Tích hợp CARLA}) \\
+Báo cáo kỹ thuật & Đủ chương, mentor đánh giá & Đang làm & Báo cáo này và năm báo cáo tuần \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Cách đọc báo cáo}
+
+Chương~\ref{ch:bai-toan} đến \ref{ch:benchmark} trình bày nền tảng: bài toán, phương pháp và bộ dựng ảnh, dữ liệu, công cụ và thiết kế benchmark. Chương~\ref{ch:track-a} đến \ref{ch:goc-nhin-moi} là kết quả thực nghiệm, mỗi chương ứng với một track hoặc một loại góc nhìn; mỗi mục kết quả mở đầu bằng kết luận kèm con số, rồi tới thiết lập, bảng và nhận xét. Chương~\ref{ch:carla} trình bày tích hợp CARLA từ tuần 01 tới tuần 05. Chương~\ref{ch:tong-hop} gom các kết luận thành cấu hình khuyến nghị và quyết định; chương~\ref{ch:han-che} nêu hạn chế và hướng tiếp theo.

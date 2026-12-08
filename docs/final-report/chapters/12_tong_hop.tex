@@ -1,0 +1,122 @@
+\chapter{Tổng hợp kết quả và khuyến nghị}\label{ch:tong-hop}
+
+Các chương trước trình bày kết quả theo từng track. Chương này gom lại thành bốn phần để người đọc dùng ngay: so sánh bốn hướng tiếp cận, cấu hình khuyến nghị theo trường hợp, các quyết định chính trong năm tuần và các lỗi đã tìm ra. Cuối chương là câu trả lời cho bốn câu hỏi nghiên cứu đặt ra ở \chuong{ch:bai-toan}{Bài toán và lộ trình}.
+
+\section{So sánh bốn hướng tiếp cận}
+
+Bốn hướng không xếp chung một bảng điểm được vì điều kiện chạy khác nhau (\muc{sec:xep-hang}{Quy tắc xếp hạng}). Bảng dưới so theo mức phù hợp với mô phỏng; số liệu lấy từ lần chạy tốt nhất của mỗi hướng.
+
+\begin{table}[H]
+\centering\small
+\caption{Bốn hướng tiếp cận sau năm tuần}\label{tab:so-sanh-huong}
+\begin{tabularx}{\linewidth}{@{}P{2.3cm}P{3.0cm}LL@{}}
+\toprule
+\textbf{Hướng} & \textbf{Kết quả tốt nhất} & \textbf{Điểm mạnh} & \textbf{Điểm yếu} \\
+\midrule
+Dựng từng cảnh (OmniRe) & 25,92 dB trên W1 cao tốc; 33,37 dB trên W1 cũ; 18,7 phút, 2,8 GiB & Chất lượng cao nhất; tách được xe và người; vào được CARLA & Cần LiDAR và hộp bao 3D; mỗi đoạn khoảng 200 khung \\
+Dựng từng cảnh chia đoạn (OmniRe) & 25,16 dB trên 464 khung cảnh dài, 153 phút & Chất lượng giữ được trên quãng dài; chỗ nối không rơi & Chưa ghép thành một cảnh liên tục; PLY 34 MB mỗi 100 m \\
+Dựng tức thì + tối ưu tiếp (NuRec) & 21,62 dB trên cả cảnh dài 1,29 km khi rectify (4 lần, $\pm$0,02), tối ưu tiếp 5--6 phút & Ngang dựng một khối, rẻ hơn khoảng 15 lần; chỉ cần ảnh & Một mình chỉ 8--11 dB; mới dùng lớp tĩnh, chưa có xe chạy; trời lơ lửng ở góc mới \\
+Gaussian SLAM (MCGS-SLAM) & 19,72 dB, ATE 3,59 m trên W1 & Không cần vị trí camera & Thang đo nhỏ hơn thật 5,4 lần; không có xe động \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Từ bảng trên, nhóm rút ra các nhận xét sau:
+
+\begin{itemize}
+\item \textbf{Dựng từng cảnh vẫn là hướng chính cho đoạn ngắn} khi dữ liệu có LiDAR, hộp bao và vị trí xe tốt; chia đoạn cho chất lượng cao nhất trên quãng dài nhưng đắt.
+\item \textbf{Hướng lai là lựa chọn mặc định cho cảnh dài} (quyết định 08/12): 5--6 phút tối ưu tiếp so với 90--153 phút, chất lượng ngang dựng một khối. Cần thêm lớp vật động thì mới thay được dựng từng cảnh ở mọi trường hợp.
+\item \textbf{SLAM chỉ dành cho dữ liệu không có vị trí xe}, và phải neo thang đo bằng nguồn ngoài.
+\end{itemize}
+
+\section{Cấu hình khuyến nghị}\label{sec:khuyen-nghi}
+
+Bảng sau là cấu hình nhóm khuyên dùng hiện tại cho từng trường hợp dữ liệu. Mỗi dòng ghi kèm bằng chứng và đánh đổi để người dùng tự cân nhắc khi điều kiện khác.
+
+\begin{table}[H]
+\centering\small
+\caption{Cấu hình khuyến nghị theo trường hợp}\label{tab:khuyen-nghi}
+\begin{tabularx}{\linewidth}{@{}P{2.3cm}P{3.0cm}LP{2.6cm}P{1.6cm}@{}}
+\toprule
+\textbf{Trường hợp} & \textbf{Cấu hình} & \textbf{Vì sao} & \textbf{Đánh đổi} & \textbf{Nguồn} \\
+\midrule
+Camera thường, có LiDAR và hộp bao & OmniRe + 3DGS + FastGS + Faster-GS & Thắng ô A-LB; FastGS giảm Gaussian 2,8 lần, kém dưới 0,2 dB & Kém bản không FastGS khoảng 0,2 dB & Tuần 03--04 \\
+Có người đi bộ & Thêm SMPL & Chỉ OmniRe + SMPL dựng được người đang đi & Thêm thời gian chuẩn bị tư thế người & Tuần 04 \\
+Có camera mắt cá & 3DGUT, che từ 88° & Hơn 3DGEER khoảng 1 dB trên mắt cá; vành 86--88° tăng 4,5--8,1 dB & Không dựng được phần ngoài 90° & Tuần 03--04 \\
+Chỉ có LiDAR, không hộp bao & PVG & Ngang DeformableGS, nhanh hơn 2,8 lần, VRAM ít hơn 3,6 lần & Xe đang chạy nhoè; PLY chưa tách nền & Tuần 04 \\
+Quãng đường từ 1 km & NuRec 2 triệu Gaussian + rectify + tối ưu tiếp 30.000 bước & 21,62 dB trên cả 1,29 km, ngang một khối, rẻ hơn khoảng 15 lần & Chưa có xe chạy; trời lơ lửng ở góc mới & Tuần 05--06 \\
+Đoạn dài cần chất lượng cao nhất & OmniRe chia đoạn 150--230 m, chồng 32 khung & Hơn một khối 2,8 dB trên cùng khung (chấm chung 26,07 so với 23,41) & 153 phút cho nửa cảnh; chưa ghép đoạn & Tuần 04--06 \\
+Cần cảnh nhanh & NuRec 2 triệu Gaussian + rectify + tối ưu tiếp 30.000 bước & 21,62 dB, tối ưu tiếp 5--6 phút (cộng 2,5 phút rectify) & Chưa có vật động; cần GPU Ampere trở lên & Tuần 05--06 \\
+Không có vị trí xe & MCGS-SLAM, có neo thang đo & Không cần vị trí camera & Kém OmniRe khoảng 6 dB; thang đo sai nếu không neo & Tuần 05 \\
+Góc nhìn xa quỹ đạo & Tối ưu tiếp bằng ảnh góc giả qua Fixer & Mặt đất mỏng 6,70\% → 4,79\% (KITTI-360), 22,5\% → 18,1\% (Waymo), không mất PSNR & Mỗi cảnh một seed; hoa văn ô lưới trên Waymo & Tuần 05--06 \\
+Đưa vào CARLA & Gói cảnh \texttt{d2s-preview/0.3} & Khớp mô hình 37--50 dB; nhanh hơn 4--5 lần & Mới có Street GS, OmniRe, PVG & Tuần 05 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Các quyết định chính}
+
+Trong năm tuần, nhóm đã đưa ra một số quyết định định hướng cho các bước sau. Bảng dưới ghi lại quyết định, lý do và nơi có bằng chứng, để khi điều kiện đổi có thể xem lại.
+
+\begin{table}[H]
+\centering\small
+\caption{Các quyết định chính trong năm tuần}\label{tab:quyet-dinh}
+\begin{tabularx}{\linewidth}{@{}P{4.0cm}LP{2.6cm}@{}}
+\toprule
+\textbf{Quyết định} & \textbf{Lý do, bằng chứng} & \textbf{Nguồn} \\
+\midrule
+Xây một công cụ chung (drive2sim) thay vì chạy từng repo & Các repo khác nhau về dữ liệu và cách chấm, kết quả không so được & \chuong{ch:drive2sim}{Công cụ drive2sim} \\
+Chia benchmark thành ba track, không so chéo & Điều kiện chạy của các hướng quá khác nhau & \muc{sec:xep-hang}{Quy tắc xếp hạng} \\
+Ngưỡng hoà 0,3 dB & Hai seed BezierGS chênh 0,14 dB & \muc{sec:xep-hang}{Quy tắc xếp hạng} \\
+FastGS bật mặc định; gỡ MCMC & FastGS gần như không mất PSNR; MCMC làm vùng xe tụt 4,2 dB & \muc{sec:cau-hinh-nuscenes}{Chọn cấu hình trên camera thường} \\
+3DGUT cho camera mắt cá, che 88° & Hơn 3DGEER trên mắt cá; vành ảnh tốt lên rõ & \muc{sec:mat-ca}{Camera mắt cá} \\
+Loại KiloGS-SLAM, giữ MCGS-SLAM & KiloGS một camera, khoảng 22 dB, không có vật động & \muc{sec:mcgs}{MCGS-SLAM} \\
+Chọn Instant NuRec cho track C & Phương pháp duy nhất có trọng số và xuất được một PLY cho cả cảnh & \chuong{ch:track-c}{Kết quả track C} \\
+NuRec chỉ nhận ảnh huấn luyện & Ảnh đánh giá lọt vào đầu vào làm điểm không sạch & \muc{sec:nurec-bo-do}{NuRec qua bộ đo chung} \\
+Chọn gói cảnh chung thay vì PLY & Ảnh từ PLY kém ảnh của mô hình 2,9--4,2 dB và PLY không chứa vật động, trời & \muc{sec:goi-canh}{Gói cảnh chung} \\
+Giữ SPZ, ngưỡng khớp 37 dB & Bản không nén lớn gấp khoảng 10 lần, ảnh không phân biệt bằng mắt & \muc{sec:goi-canh}{Gói cảnh chung} \\
+Không bù trễ 0,21 m của xe trong CARLA & Vị trí CARLA là chỗ vật lý đặt xe; bù về bản ghi sẽ lệch vật lý & \chuong{ch:carla}{Tích hợp với CARLA} \\
+Rectify camera trước mặc định cho NuRec & +3,2 dB, lặp 4 lần lệch $\pm$0,02 dB & \muc{sec:rectify}{Rectify camera} \\
+NuRec + rectify làm mặc định cho cảnh dài; chia đoạn cho đoạn cần chất lượng cao nhất (08/12) & Ngang dựng một khối, rẻ hơn khoảng 15 lần; chia đoạn hơn 2,8 dB nhưng 153 phút cho nửa cảnh & \chuong{ch:track-b}{Kết quả track B} \\
+Chưa đưa tối ưu tiếp bằng ảnh Fixer thành hướng chính & Có hiệu quả trên hai cảnh nhưng mỗi cảnh một seed, Waymo có hoa văn ô lưới & \chuong{ch:goc-nhin-moi}{Góc nhìn mới} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Các lỗi đã tìm ra}\label{sec:loi}
+
+Một phần lớn công sức của năm tuần là tìm lỗi trong pipeline, vì nhiều kết quả xấu ban đầu đến từ lỗi của nhóm chứ không phải giới hạn của phương pháp. Bảng dưới liệt kê các lỗi đã ảnh hưởng tới kết luận.
+
+\begin{table}[H]
+\centering\small
+\caption{Các lỗi đã tìm ra và ảnh hưởng}\label{tab:loi}
+\begin{tabularx}{\linewidth}{@{}LP{4.8cm}P{3.3cm}@{}}
+\toprule
+\textbf{Lỗi} & \textbf{Ảnh hưởng} & \textbf{Trạng thái} \\
+\midrule
+FastGS xoá Gaussian của xe đứng yên & Cảnh dài mất xe đỗ & Đã sửa; số Gaussian xe vẫn giảm chưa rõ lý do \\
+MCGS-SLAM: sai trục camera và căn quỹ đạo chỉ bằng vị trí & PSNR thấp 6,5 dB, ATE 78,6 m thay vì 3,59 m & Đã sửa \\
+3DGEER bỏ qua điểm chính của camera thường & Trống khoảng 25 hàng và 18 cột; kém 3DGS 3,2 dB & Đã sửa \\
+Ảnh xuất qua PLY kém ảnh của mô hình & Kém 2,9--4,2 dB (W1, A2); camera thường của A2 kém 6,9--8,3 dB & Thay bằng gói cảnh \\
+PVG xuất nền đứng yên ở vị trí gốc & Ảnh trong CARLA chỉ khoảng 20 dB so với mô hình & Đã sửa trong gói 0.3 \\
+PSNR vùng người xếp ngược thứ tự nhìn thấy & Không dùng được để chọn phương pháp cho người & Cần thêm SSIM, LPIPS theo vùng \\
+Che camera mắt cá từ 83° & Vành 83--90° không được học & Đổi sang 88° \\
+Luật densify MCMC & Vùng xe tụt 4,2 dB & Gỡ khỏi mặc định \\
+PVG + 3DGEER & Chỉ 19,24 dB, PSNR lúc huấn luyện 8--9 dB & Chưa tìm ra; không khuyến nghị \\
+CARLA treo khi làn 0 thiếu \texttt{roadMark} & Bản đồ nhiều làn không nạp được & Đã sửa \\
+NuRec nhận ảnh camera thường thay cho camera F-theta mạng đã học & Sau tối ưu tiếp chỉ 18,4 dB, cỏ và lá thành vệt chéo & Đã sửa bằng rectify: 21,62 dB \\
+Tối ưu tiếp NuRec không có vùng che trời & Trời lơ lửng, vùng tối ở góc Reality View & Chưa sửa; đã có hai cách sửa \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Trả lời các câu hỏi nghiên cứu}
+
+Bốn câu hỏi đặt ra ở \chuong{ch:bai-toan}{Bài toán, mục tiêu và lộ trình} nay có câu trả lời ở mức sau.
+
+\begin{enumerate}
+\item \textbf{Phương pháp nào tốt nhất cho từng tổ hợp đầu vào?} Có LiDAR và hộp bao: OmniRe + FastGS, thêm SMPL khi có người; camera mắt cá dùng 3DGUT, che từ 88°. Chỉ có LiDAR: PVG, tạm thời. Chỉ có camera: chưa có lựa chọn đạt, vì ảnh vẫn giống nhưng hình học sai. Trường hợp đầu đã chắc; hai trường hợp sau mới dựa trên hai cảnh Waymo.
+\item \textbf{Có mở rộng lên quãng đường trên 1 km được không?} Có, bằng cách chia đoạn nhỏ với OmniRe: 25,16 dB trên 464 khung, chỗ nối không rơi chất lượng. Chưa ghép thành một cảnh liên tục và chưa phủ hết 1,29 km. Hướng lai NuRec + rectify + tối ưu tiếp đạt mức dựng một khối (21,62 dB trên cả 1,29 km) với chi phí thấp hơn khoảng 15 lần, nên là lựa chọn mặc định cho cảnh dài; SLAM chưa dùng được vì sai thang đo.
+\item \textbf{Cảnh có chạy song song với CARLA được không?} Có, ở mức chạy cùng CARLA: cảnh dài 11.615 khung, xe theo vật lý CARLA, bản đồ nhiều làn, và mọi phương pháp dòng DriveStudio có gói cảnh vào được server. Vòng kín với phần lái tự động chưa làm, và dựng 5 camera còn vượt ngân sách 50 ms mỗi bước.
+\item \textbf{Làm sao biết một cảnh đủ tốt và hỏng ở đoạn nào?} Benchmark tám yêu cầu trả lời phần lớn: PSNR, SSIM, LPIPS theo camera và theo vùng xe; ảnh camera giữ lại cho lệch quỹ đạo; độ sâu so với LiDAR; và đoạn hỏng là từ 5 khung test liền nhau kém trung vị quá 2 dB. Ở góc nhìn không có ảnh thật, nhóm dùng độ phủ mặt đất. Còn thiếu một thước đo tin được cho vùng người và cho góc nhìn xa quỹ đạo.
+\end{enumerate}

@@ -1,0 +1,97 @@
+\chapter{Bảng tổng hợp công việc}\label{app:cong-viec}
+
+Phụ lục này ghi trạng thái cuối tuần của từng việc trong năm tuần, theo bảng công việc chung của các báo cáo tuần. Màu ô: \colorbox{xanhla}{Xong}, \colorbox{vang}{Đang làm}, \colorbox{do}{Dừng} (bị chặn hoặc bỏ), \colorbox{xam}{Kế hoạch}. Việc kéo dài nhiều tuần xuất hiện lại ở mỗi tuần với trạng thái của tuần đó.
+
+\newcommand{\bangcv}[2]{%
+\begin{table}[H]\centering\footnotesize
+\caption{#1}
+\begin{tabularx}{\linewidth}{@{}P{5.2cm}LP{1.5cm}@{}}
+\toprule
+\textbf{Việc} & \textbf{Ghi chú} & \textbf{Trạng thái} \\
+\midrule
+#2
+\bottomrule
+\end{tabularx}
+\end{table}}
+
+\bangcv{Tuần 01 (01/11--07/11)}{
+Đặc tả yêu cầu, sản phẩm bàn giao, phạm vi các mốc & 8 nhóm yêu cầu, 6 sản phẩm & \xong \\
+Kiến trúc tham chiếu và luồng dữ liệu & 5 thành phần, 2 giai đoạn offline và online & \xong \\
+Thiết kế công cụ thử nghiệm & Chuẩn hoá dữ liệu, giao diện, cách đo; không chuẩn hoá thuật toán & \xong \\
+Báo cáo kỹ thuật chung & Khung 3 phần, 17 chương & \danglam \\
+Khảo sát và chọn phương pháp & Đã xem 6 framework & \danglam \\
+Khảo sát tích hợp CARLA & Phân tích \texttt{map.xodr}, quỹ đạo, đổi toạ độ & \danglam \\
+}
+
+\bangcv{Tuần 02 (08/11--14/11)}{
+Khảo sát và chọn phương pháp & Giữ nền DriveStudio; loại NeRF và DGGT & \xong \\
+Khung công cụ drive2sim & 6 bước, 7 bộ dữ liệu, 10 cấu hình & \xong \\
+Đưa DriveStudio lên gsplat-geer 1.5.3 & 3DGS, 3DGUT, 3DGEER trong một môi trường & \xong \\
+Khảo sát dựng tức thì, chọn Instant NuRec & Chỉ NuRec ra một PLY cho cả cảnh & \xong \\
+Thực nghiệm camera thường nuScenes & Tốt nhất 27,64 dB, chưa qua công cụ & \danglam \\
+Thực nghiệm mắt cá KITTI-360 & Hai hướng khác dữ liệu, chưa so trực tiếp & \danglam \\
+SimULi trên NCore (camera + LiDAR) & 31,19 dB, cảnh tĩnh & \danglam \\
+Chạy Instant NuRec & Chưa chạy được & \danglam \\
+Tìm bộ dữ liệu có mắt cá, LiDAR, hộp bao & Ứng viên A2D2 & \danglam \\
+SplatAD & Không tương thích gsplat 1.5.3 và 1.6 & \dung \\
+}
+
+\bangcv{Tuần 03 (15/11--21/11)}{
+Nâng cấp drive2sim & Thêm PVG, DeformableGS, NuRec; vùng che 88° & \xong \\
+Thực nghiệm camera thường nuScenes & 11 cấu hình, tốt nhất 25,20 dB & \xong \\
+Thử phương pháp quãng đường dài & Chọn MCGS-SLAM, loại KiloGS-SLAM & \xong \\
+Xe động và bầu trời & Chuyển sang OmniRe & \xong \\
+Tái hiện BezierGS trên Waymo & 29,91 dB (paper 31,51) & \xong \\
+Tìm bộ dữ liệu & Loại A2D2; chọn PHENIKAA & \xong \\
+Thiết kế benchmark & 8 yêu cầu, 3 track, 13 lần chạy & \xong \\
+Thực nghiệm mắt cá KITTI-360 & Che 88° xong; còn đợt chỉ camera thường & \danglam \\
+Instant NuRec ngoài công cụ & Khoảng 16 dB & \danglam \\
+Tích hợp CARLA & Cảnh NuRec cùng 4 xe NPC & \danglam \\
+SplatAD, IDsplat trên PandaSet & Đang dựng khung chạy & \danglam \\
+SimULi trên NCore & Loss LiDAR NaN do lỗi gsplat 1.6 & \dung \\
+}
+
+\bangcv{Tuần 04 (22/11--28/11)}{
+Làm rõ kết quả camera thường và mắt cá & Sửa lỗi 3DGEER; mép 86--88° tăng 4,5--8,1 dB & \xong \\
+BezierGS trong drive2sim & 27,76 dB, kém bản gốc 2,2 dB & \xong \\
+MCGS-SLAM vào công cụ & Chạy được, chất lượng chưa đủ & \xong \\
+Dựng ảnh từ camera mới & Video dời 2 m đủ 191 khung & \xong \\
+Phát lại quỹ đạo trong trình xem 3D & Vị trí camera khớp & \xong \\
+Vùng che thân xe theo lần chạy & Tạo, tẩy, lưu riêng & \xong \\
+Cài đặt, quản lý dữ liệu, lấy kết quả & Ubuntu, Windows 10 & \xong \\
+Bộ đo và bảng benchmark & Chưa đủ phép đo lệch làn & \danglam \\
+Chạy benchmark & 3 đợt, 16 bộ kết quả & \danglam \\
+Instant NuRec qua bộ đo chung & Cần chạy lại với ảnh đánh giá tách riêng & \danglam \\
+Cảnh dài và chia đoạn & 1,29 km; chưa ghép đoạn & \danglam \\
+Tích hợp CARLA & 11.615 khung, 348 vật có va chạm & \danglam \\
+PHENIKAA & 3 chuỗi đã nạp & \danglam \\
+XSIM & Hết bộ nhớ trên T4 & \danglam \\
+}
+
+\bangcv{Tuần 05 (29/11--05/12)}{
+Chạy lại MCGS-SLAM sau khi sửa pipeline & 19,72 dB, ATE 3,59 m & \xong \\
+So một khối và chia đoạn (F1, C3) & C3 hơn F1 2,8 dB; sửa lỗi mất xe & \xong \\
+Rectify camera cho Instant NuRec & 18,34 → 21,64 dB & \xong \\
+BezierGS hai seed & Chênh 0,14 dB, giữ ngưỡng 0,3 dB & \xong \\
+Reality View và Fixer & Ảnh góc giả qua Fixer giảm mặt đất mỏng & \xong \\
+Công cụ v0.6.0, v0.6.1 & Hoàn thiện luồng chính & \xong \\
+Gói cảnh chung và bản đồ nhiều làn cho CARLA & Gói 0.3 khớp 37--50 dB; vòng kín chưa làm & \danglam \\
+PHENIKAA & Chưa có lần dựng hoàn chỉnh & \danglam \\
+Báo cáo cuối kỳ & Bản tổng hợp này & \danglam \\
+XSIM & Chưa chạy lại trên GPU đủ bộ nhớ & \danglam \\
+SplatAD & Không tiến triển & \dung \\
+}
+
+\bangcv{Tuần 06, đến 08/12}{
+Lặp NuRec có/không rectify trên cảnh dài & 4 + 2 lần; 21,62 ($\pm$0,02) so với 18,39 dB & \xong \\
+Seed 1 cho OmniRe, PVG trên W1 & 25,87 và 23,99 dB, lệch $\le$ 0,05 dB & \xong \\
+Tối ưu tiếp bằng ảnh Fixer trên Waymo & Mặt đất mỏng 22,5\% → 18,1\%; có hoa văn ô lưới & \xong \\
+Chấm chung F1 và C3 trên 57 ảnh & 26,07 so với 23,41 dB & \xong \\
+Chọn hướng cho cảnh dài & NuRec + rectify mặc định; chia đoạn cho đoạn cần chất lượng cao nhất & \xong \\
+}
+
+\bangcv{Kế hoạch còn lại tuần 06 (09/12--12/12)}{
+Hoàn thiện báo cáo tổng hợp & Cập nhật theo góp ý mentor & \kehoach \\
+Hoàn thiện framework drive2sim & Gói cảnh cho mọi phương pháp; chạy lặp seed & \kehoach \\
+Slide trình bày cuối kỳ & & \kehoach \\
+}

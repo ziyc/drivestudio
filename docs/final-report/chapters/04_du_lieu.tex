@@ -1,0 +1,76 @@
+\chapter{Dữ liệu}\label{ch:du-lieu}
+
+Dự án cần dữ liệu có đủ ba loại đầu vào đã đặt ra ở tuần 01: camera thường, camera mắt cá và LiDAR, kèm vị trí xe và hộp bao 3D. Không bộ công khai nào có đủ mọi thứ, nên nhóm dùng nhiều bộ, mỗi bộ cho một câu hỏi. Chương này liệt kê các bộ dữ liệu, các cảnh dùng trong benchmark và kết quả chuẩn bị bộ PHENIKAA.
+
+\section{Các bộ dữ liệu đã dùng}
+
+Mọi bộ dữ liệu vào công cụ qua một bộ chuyển đổi riêng, rồi được lưu ở cùng một định dạng chuẩn (\muc{sec:kien-truc}{Kiến trúc}). Bảng dưới ghi vai trò của từng bộ trong dự án.
+
+\begin{table}[H]
+\centering\small
+\caption{Bộ dữ liệu và vai trò trong dự án}\label{tab:dataset}
+\begin{tabularx}{\linewidth}{@{}P{2.3cm}P{4.2cm}LP{2.3cm}@{}}
+\toprule
+\textbf{Bộ dữ liệu} & \textbf{Cảm biến dùng} & \textbf{Dùng để} & \textbf{Nguồn} \\
+\midrule
+nuScenes & 6 camera thường, LiDAR, hộp bao & Chọn cấu hình trên camera thường (tuần 02--03); kiểm tra dựng ảnh từ camera mới & CVPR 2020~\cite{caesar2020_nuscenes} \\
+KITTI-360 & 2 camera thường + 2 mắt cá 180° gắn hông, LiDAR, hộp bao & Bộ chính cho camera mắt cá, cảnh dài 1,29 km, Instant NuRec và CARLA & TPAMI 2023~\cite{liao2023_kitti360} \\
+Waymo Open & 5 camera thường, LiDAR, hộp bao & Chọn phương pháp theo đầu vào (cao tốc, ngã tư có người); MCGS-SLAM; BezierGS & CVPR 2020~\cite{sun2020_waymo} \\
+KITTI Odometry & Camera thường, quỹ đạo chuẩn & Thử SLAM trên 1,2 km (KITTI 06) & CVPR 2012~\cite{geiger2012_kitti} \\
+NCore (NVIDIA) & Định dạng và clip mẫu của NuRec & Đầu vào của Instant NuRec; thử SimULi & NVIDIA \\
+PHENIKAA-X & 4 mắt cá 180° bao quanh + 6 camera thường, LiDAR 128 tia, hộp bao & Ứng viên cho camera mắt cá bao quanh, giao thông Việt Nam & \href{https://phenikaa-x.com/perception-data/}{Phenikaa-X}~\cite{phenikaa_perception} \\
+nuPlan & Camera, LiDAR và HD map (làn, ngã tư) & Dựng bản đồ nhiều làn cho CARLA (tuần 05) & arXiv 2021~\cite{caesar2021_nuplan} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Công cụ còn có bộ chuyển đổi cho PandaSet, Argoverse 2 và dữ liệu tự quay (ảnh rời, COLMAP, Nerfstudio) nhưng chưa dùng trong thực nghiệm. Hai bộ đã xét và loại: \textbf{A2D2} không có vị trí xe liên tục (chỉ GPS 6 Hz, cộng dồn lệch 27 m sau 1 km) và không có hộp bao trong chuỗi liên tục; \textbf{WoodScape} chỉ có ảnh rời gắn nhãn, không có chuỗi có vị trí.
+
+\section{Cảnh dùng trong benchmark}\label{sec:canh}
+
+Benchmark đặt tên cảnh theo track dùng nó. Cảnh camera thường của track A ban đầu là KITTI-360, nhưng KITTI-360 chỉ có một cặp camera trước, nên ở tuần 04 nhóm chuyển sang cảnh Waymo năm camera (W1). Bảng dưới là các cảnh xuất hiện trong báo cáo.
+
+\begin{table}[H]
+\centering\small
+\caption{Các cảnh dùng trong benchmark và thực nghiệm}\label{tab:canh}
+\begin{tabularx}{\linewidth}{@{}P{1.5cm}P{5.0cm}P{1.3cm}P{1.6cm}L@{}}
+\toprule
+\textbf{Cảnh} & \textbf{Nguồn} & \textbf{Khung} & \textbf{Quãng đường} & \textbf{Dùng cho} \\
+\midrule
+W1 & Waymo, đoạn 83, cao tốc 29 m/s, 5 camera & 198 & $\sim$575 m & Ô A-LB, A-L, A-0; MCGS-SLAM \\
+W1 cũ & Waymo, đoạn 23, ngã tư đô thị, $\sim$27 người & 150 & ngắn & Vật động và người \\
+A2 & KITTI-360 0003, khung gốc 1--220, 2 thường + 2 mắt cá & 200 & $\sim$115 m & Bộ dựng ảnh mắt cá \\
+A3 & KITTI-360 0003, khung gốc 560--779, 2 thường & 220 & $\sim$330 m & OmniRe + SMPL \\
+B2 & KITTI-360 0003, khung gốc 167--1030, 2 thường & 864 & $\sim$1,29 km & Quãng đường dài, chia đoạn \\
+nuScenes & scene-0061, 3 camera trước & 191 & ngắn & Chọn cấu hình (tuần 03) \\
+Waymo 017 & 3 camera trước, khung 61--109 & 49 & ngắn & BezierGS \\
+0005/\allowbreak 06/10 & KITTI-360, 2 thường (thêm 2 mắt cá ở 0006, 0010) & 120--782 & -- & Instant NuRec, CARLA \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Mọi cảnh dùng cùng cách chia: cứ 8 khung lấy 1 khung làm ảnh đánh giá (một số thực nghiệm cũ dùng 4 hoặc 10, ghi rõ ở thiết lập). Trên KITTI-360, camera thường thứ hai (\texttt{image\_01}) có thể được giữ hẳn để đánh giá; camera này cách camera huấn luyện khoảng 0,6 m nên kiểm tra được cảnh khi đổi vị trí nhìn.
+
+\section{PHENIKAA: camera mắt cá bao quanh}\label{sec:phenikaa}
+
+KITTI-360 chỉ có hai camera mắt cá gắn hai bên hông, nên ở tuần 03 nhóm tìm thêm dữ liệu có mắt cá bao quanh xe. PHENIKAA-X là bộ duy nhất tìm được có đủ bốn mắt cá bao quanh, LiDAR, vị trí xe và hộp bao 3D, lại thu trong giao thông đông ở Hà Nội (1.500 chuỗi 20 giây, bản mini 12 chuỗi tải tự do). Điểm yếu là hộp bao chưa có ID theo dõi, chuỗi ngắn (150--300 m) và giấy phép phi thương mại.
+
+\hinh[0.24]{tuan-03_phenikaa-sensor-layout.jpg}{Vị trí camera, LiDAR và vùng nhìn trên xe thu dữ liệu PHENIKAA (nguồn: Phenikaa-X Perception Data).}{fig:phenikaa}[Bố trí cảm biến trên xe PHENIKAA]
+
+Ở tuần 04, nhóm nạp ba chuỗi mini và kiểm tra bằng cách chiếu điểm LiDAR lên ảnh: điểm khớp các cạnh tĩnh như tường và lan can. COMPLEX CITY và COMPLEX URBAN giữ đủ 10 camera; RESIDENTIAL AREA dùng 6 camera có đủ ảnh. Vì hộp bao chưa có ID theo dõi, nhóm nối hộp qua các khung thành quỹ đạo vật để các phương pháp dựng riêng xe và người dùng được:
+
+\begin{table}[H]
+\centering\small
+\caption{PHENIKAA sau khi nối hộp bao thành quỹ đạo vật}\label{tab:phenikaa}
+\begin{tabularx}{\linewidth}{@{}L>{\centering\arraybackslash}p{2.8cm}>{\centering\arraybackslash}p{3.0cm}>{\centering\arraybackslash}p{3.4cm}@{}}
+\toprule
+\textbf{Chuỗi} & \textbf{Hộp bao đầu vào} & \textbf{Vật sau khi nối ID} & \textbf{Quỹ đạo dài trung vị} \\
+\midrule
+COMPLEX CITY & 32.818 & 451 & 56 khung \\
+COMPLEX URBAN & 21.951 & 329 & 54 khung \\
+RESIDENTIAL AREA & 19.992 & 203 & 107 khung \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+ID vẫn có thể đổi giữa hai vật sát nhau, vì chưa có nhãn chuẩn để chấm việc nối. Tuần 05, cách nối và tạo vùng che này được tổng quát hoá cho mọi hộp bao do người dùng cung cấp. PHENIKAA chưa có lần tái dựng hoàn chỉnh: phương pháp nhóm định dùng (XSIM) cần GPU từ 24 GB (\muc{sec:loai}{Phương pháp đã loại}).

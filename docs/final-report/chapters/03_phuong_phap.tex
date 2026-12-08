@@ -1,0 +1,120 @@
+\chapter{Phương pháp và bộ dựng ảnh}\label{ch:phuong-phap}
+
+Mọi phương pháp trong báo cáo đều biểu diễn cảnh bằng một tập Gaussian 3D. Chương này trình bày ngắn thuật toán 3DGS gốc, ba bộ dựng ảnh dùng trong dự án, bốn hướng tiếp cận để thu được tập Gaussian của một cảnh, rồi các phương pháp cụ thể nhóm đã chạy và đã loại.
+
+\section{3D Gaussian Splatting}\label{sec:3dgs}
+
+3DGS (Kerbl và cộng sự, SIGGRAPH 2023~\cite{kerbl2023_3dgs}) biểu diễn cảnh bằng hàng triệu Gaussian. Mỗi Gaussian lưu tâm $\mu$, hình dạng $\Sigma = R S S^\top R^\top$ (xoay $R$ từ quaternion, ba bán kính trong $S$), độ đục $\alpha$ và màu theo hướng nhìn dạng hệ số cầu điều hoà (SH). Thuật toán gồm năm khâu (Hình~\ref{fig:pipeline-3dgs}):
+
+\begin{enumerate}
+\item \textbf{Khởi tạo:} mỗi điểm của đám điểm ban đầu thành một Gaussian. Bản gốc dùng điểm SfM; trong cảnh lái xe, DriveStudio dùng điểm LiDAR.
+\item \textbf{Chiếu:} mỗi Gaussian thành một ellipse trên ảnh, $\Sigma' = J W \Sigma W^\top J^\top$, với $J$ là xấp xỉ tuyến tính của phép chiếu tại tâm Gaussian.
+\item \textbf{Ghép màu theo ô:} ảnh chia thành ô 16×16 pixel; Gaussian được sắp theo độ sâu và cộng dồn màu $C = \sum_i c_i \alpha_i \prod_{j<i}(1-\alpha_j)$. Mọi phép tính khả vi, nên lỗi của ảnh truyền ngược được về từng Gaussian.
+\item \textbf{Tối ưu:} so ảnh dựng với ảnh thật bằng $0{,}8\,\mathcal{L}_1 + 0{,}2\,\mathcal{L}_{\text{D-SSIM}}$, cập nhật mọi tham số trong 30.000 bước.
+\item \textbf{Điều chỉnh mật độ (densify):} định kỳ tách hoặc nhân bản Gaussian ở chỗ ảnh còn sai nhiều, xoá Gaussian gần trong suốt. Số Gaussian vì vậy dồn về vùng nhiều chi tiết.
+\end{enumerate}
+
+Dựng ảnh nhanh vì chỉ gồm chiếu, sắp xếp và cộng màu trên GPU; trong benchmark của nhóm, ảnh test đạt 28--95 FPS trên RTX 4090. Huấn luyện vẫn tốn thời gian: một cảnh lái xe mất 19--82 phút. Đây là lý do nhóm dùng các kỹ thuật tăng tốc như FastGS, Faster-GS và xem xét hướng dựng tức thì.
+
+\hinh[0.13]{pipeline-3dgs.jpg}{Pipeline của 3DGS (Kerbl và cộng sự, SIGGRAPH 2023). Mũi tên đen là luồng tính, mũi tên xanh là gradient truyền ngược.}{fig:pipeline-3dgs}[Pipeline của 3DGS]
+
+\section{Bộ dựng ảnh và loại camera}\label{sec:renderer}
+
+Bộ dựng ảnh (renderer) nhận cảnh Gaussian, mô hình camera, vị trí camera và thời điểm, rồi tính ảnh. Bộ dựng ảnh tách khỏi phương pháp tái dựng: cùng một phương pháp như OmniRe có thể đi với cả ba bộ dựng ảnh. Để một môi trường chạy được cả ba, ở tuần 02 nhóm port drivestudio lên gsplat-geer 1.5.3, bản của thư viện gsplat~\cite{ye2024_gsplat} có thêm 3DGEER.
+
+\begin{table}[H]
+\centering\small
+\caption{Ba bộ dựng ảnh trong drive2sim}\label{tab:renderer}
+\begin{tabularx}{\linewidth}{@{}P{1.6cm}LP{2.6cm}P{3.6cm}@{}}
+\toprule
+\textbf{Bộ dựng ảnh} & \textbf{Cơ chế} & \textbf{Camera} & \textbf{Dùng trong dự án} \\
+\midrule
+3DGS & Chiếu Gaussian bằng xấp xỉ tuyến tính tại tâm (EWA splatting). Xấp xỉ sai nhiều khi ống kính méo mạnh. & Thường & Mặc định cho camera thường \\
+3DGUT (CVPR 2025)~\cite{wu2025_3dgut} & Đưa 7 điểm mẫu của mỗi Gaussian qua đúng hàm ống kính (Unscented Transform), rồi khớp lại ellipse; màu tính theo tia của pixel. & Thường, mắt cá; có rolling shutter & Mặc định cho camera mắt cá \\
+3DGEER (ICLR 2026)~\cite{huang2026_3dgeer} & Không dựng ellipse: đổi tia sang hệ chuẩn của Gaussian và tính đúng mật độ dọc tia bằng nghiệm đóng. & Thường, mắt cá & Cảnh KITTI-360 nhiều camera thường, cảnh dài \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\textbf{Giới hạn chung của hai bộ dựng ảnh mắt cá.} Thư viện gsplat bỏ mọi Gaussian có tâm nằm sau mặt phẳng camera, nên cả 3DGUT và 3DGEER không vẽ được gì ở tia lệch trục từ 90° trở lên, dù ống kính KITTI-360 nhìn tới 92,5--96,1°. Hai bộ dựng ảnh này cũng chưa có gradient về vị trí camera, nên phải tắt tinh chỉnh vị trí camera khi dùng chúng. Cách nhóm xử lý giới hạn 90° ở \muc{sec:mat-ca}{Camera mắt cá}.
+
+\section{Bốn hướng tiếp cận}\label{sec:bon-huong}
+
+Các phương pháp khác nhau ở cách thu được tập tham số Gaussian $\theta$ của cảnh. Gọi $I_k$ là ảnh, $P_k$ là vị trí camera và $\mathcal{R}(\theta, P_k)$ là ảnh dựng; nhóm chia thành bốn hướng:
+
+\begin{itemize}
+\item \textbf{Dựng từng cảnh:} $\theta^\ast = \arg\min_\theta \sum_k \mathcal{L}(\mathcal{R}(\theta, P_k), I_k)$ bằng gradient, với $P_k$ đã biết.
+\item \textbf{Dựng tức thì:} $\theta = f_\phi(I_{1..N}, P_{1..N})$; mạng $f_\phi$ đã học trên rất nhiều cảnh, cảnh mới chỉ cần một lượt suy luận.
+\item \textbf{Lai:} lấy kết quả dựng tức thì làm điểm xuất phát, rồi tối ưu tiếp như dựng từng cảnh trong ít bước.
+\item \textbf{SLAM:} đọc ảnh theo thứ tự thời gian, luân phiên ước lượng $P_t$ của khung mới và mở rộng $\theta$; không cần vị trí camera đầu vào.
+\end{itemize}
+
+Bảng dưới so bốn hướng theo những gì nhóm đo được. Mỗi hướng ứng với một track của benchmark: dựng từng cảnh là track A (và track B khi chia đoạn), dựng tức thì và lai là track C, SLAM là một ứng viên của track B.
+
+\begin{table}[H]
+\centering\small
+\caption{Bốn hướng tiếp cận: ý tưởng, phương pháp đã chạy và chi phí}\label{tab:bon-huong}
+\begin{tabularx}{\linewidth}{@{}P{2.1cm}LP{3.0cm}P{3.3cm}@{}}
+\toprule
+\textbf{Hướng} & \textbf{Ưu, nhược điểm} & \textbf{Phương pháp đã chạy} & \textbf{Thời gian mỗi cảnh} \\
+\midrule
+Dựng từng cảnh & Chất lượng cao nhất gần quỹ đạo đã quay, xuất PLY tường minh, tách được xe và người. Tốn GPU cho mỗi cảnh, cần vị trí camera chính xác. & OmniRe, Street GS, BezierGS, PVG, DeformableGS & 19--82 phút (RTX 4090) \\
+Dựng tức thì & Không phải huấn luyện, vài giây mỗi đoạn. Chất lượng phụ thuộc dữ liệu mà mạng đã học; ảnh đầu vào độ phân giải thấp. & Instant NuRec & Vài giây \\
+Lai & Nhanh hơn dựng từng cảnh nhiều lần; chất lượng tăng rõ so với dựng tức thì. Không thêm Gaussian nên chỗ mạng bỏ trống không được lấp. & Instant NuRec + tối ưu tiếp & Vài giây + 2--12 phút \\
+SLAM & Không cần vị trí camera, LiDAR hay nhãn; bản đồ tăng dần nên hợp với đường dài. Khó giữ đúng thang đo mét, chỉ dựng cảnh tĩnh. & MCGS-SLAM & 19,4 phút (T4, 575 m) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Các phương pháp đã dùng}\label{sec:phuong-phap}
+
+Với cảnh lái xe, phần khó nhất là vật đang chuyển động. Các phương pháp dựng từng cảnh của nhóm thuộc ba kiểu biểu diễn: \textbf{tĩnh} (Gaussian không đổi theo thời gian, xe đang chạy để lại vệt), \textbf{theo thời gian} (Gaussian được phép dịch chuyển hoặc biến dạng, không cần nhãn nhưng không tách được từng vật) và \textbf{đồ thị cảnh} (nền, trời và mỗi vật là một nút riêng, vật di chuyển theo hộp bao 3D). Kiểu đồ thị cảnh là kiểu mô phỏng cần, vì cho phép xoá, thay hoặc điều khiển từng xe.
+
+\begin{table}[H]
+\centering\small
+\caption{Các phương pháp và kỹ thuật bổ trợ đã chạy trong dự án}\label{tab:phuong-phap}
+\ghichu{cột ``Cần'' ghi đầu vào bắt buộc ngoài ảnh và thông số camera.}
+\begin{tabularx}{\linewidth}{@{}P{2.4cm}P{1.9cm}LP{2.2cm}P{2.4cm}@{}}
+\toprule
+\textbf{Phương pháp} & \textbf{Hướng, biểu diễn} & \textbf{Cách xử lý vật động} & \textbf{Cần} & \textbf{Nguồn} \\
+\midrule
+OmniRe & Từng cảnh, đồ thị cảnh & Xe là nút cứng theo hộp bao; người dùng SMPL~\cite{loper2015_smpl}; vật biến dạng có mạng riêng; trời là mạng nhỏ riêng & Vị trí camera, LiDAR, hộp bao & ICLR 2025~\cite{chen2025_omnire} (codebase Drive\-Studio~\cite{drivestudio}) \\
+Street GS & Từng cảnh, đồ thị cảnh & Xe là nút cứng theo hộp bao; không có mô hình người & Như OmniRe & ECCV 2024~\cite{yan2024_streetgs} \\
+BezierGS & Từng cảnh, đồ thị cảnh & Quỹ đạo vật là đường cong Bézier học được thay cho bảng vị trí & Như OmniRe & ICCV 2025~\cite{ma2025_beziergs} \\
+PVG & Từng cảnh, theo thời gian & Mỗi Gaussian dao động quanh tâm và mờ dần ngoài thời điểm rõ nhất & Vị trí camera (LiDAR tuỳ chọn) & arXiv 2023~\cite{chen2023_pvg} \\
+DeformableGS & Từng cảnh, theo thời gian & Một mạng MLP dự đoán độ dời, độ xoay theo vị trí và thời điểm & Như PVG & CVPR 2024~\cite{yang2024_deformablegs} \\
+Instant NuRec & Dựng tức thì & Lớp động có trong bản gốc; công cụ mới dùng lớp tĩnh & Vị trí camera (định dạng NCore) & NVIDIA, 2026~\cite{nvidia2026_instantnurec} \\
+MCGS-SLAM & SLAM, tĩnh & Không dựng vật động & Từ 2 camera thường & ICRA 2026~\cite{cao2025_mcgsslam} \\
+\midrule
+FastGS & Tăng tốc & Chỉ densify Gaussian giúp giảm lỗi ở nhiều góc train; mô hình nhỏ đi khoảng 2,8 lần & & CVPR 2026~\cite{ren2026_fastgs} \\
+Faster-GS & Tăng tốc & Gộp phép tính Adam và SSIM, mỗi bước nhanh hơn, kết quả không đổi & & CVPR 2026~\cite{hahlbohm2026_fastergs} \\
+Fixer & Sửa ảnh & Khử nhiễu một bước trên ảnh dựng ở góc nhìn mới & & NVIDIA~\cite{nvidia_fixer}; kế thừa Difix3D+~\cite{wu2025_difix3d} (CVPR 2025) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\hinh[0.22]{omnire-scene-graph.png}{Đồ thị cảnh của OmniRe: nền, trời, xe cứng, người (SMPL) và vật biến dạng, mỗi thành phần một nút.}{fig:omnire}[Đồ thị cảnh của OmniRe]
+
+Trong đồ thị cảnh của OmniRe, mỗi khung trainer hỏi từng nút lấy Gaussian ở hệ toạ độ chung: nền giữ nguyên, xe được dời theo vị trí hộp bao ở khung đó ($x_{\text{world}} = R_t x + d_t$), người được uốn theo 24 khớp SMPL rồi đặt vào vị trí của khung. Tất cả được vẽ một lần, sau đó ghép trời theo độ phủ, $\mathrm{rgb} = \mathrm{rgb}_{\text{Gaussian}} + \mathrm{rgb}_{\text{trời}}(1-\text{độ phủ})$, rồi nhân ma trận chỉnh màu riêng của từng ảnh. Chính cấu trúc này cho phép xuất nền, xe và người thành các tệp riêng để đưa vào CARLA (\muc{sec:goi-canh}{Gói cảnh chung}).
+
+\section{Phương pháp đã khảo sát nhưng không dùng}\label{sec:loai}
+
+Ngoài các phương pháp trên, nhóm đã đọc, chạy thử hoặc tích hợp một phần nhiều phương pháp khác. Bảng dưới ghi lý do không dùng, để người đọc biết các hướng này đã được xét.
+
+\begin{table}[H]
+\centering\small
+\caption{Phương pháp đã loại hoặc tạm dừng}\label{tab:loai}
+\begin{tabularx}{\linewidth}{@{}P{3.3cm}P{1.8cm}LP{1.6cm}@{}}
+\toprule
+\textbf{Phương pháp} & \textbf{Trạng thái} & \textbf{Lý do} & \textbf{Tuần} \\
+\midrule
+NeRF & Loại & Huấn luyện và dựng ảnh quá chậm so với 3DGS & 02 \\
+DGGT~\cite{chen2026_dggt}, STORM~\cite{yang2025_storm}, EVolSplat4D, MCSplat & Loại & Không xuất được một PLY cho cả cảnh (chỉ theo cửa sổ ngắn) hoặc chất lượng giảm mạnh khi đoạn dài ra & 02 \\
+SplatAD~\cite{hess2025_splatad} (neurad-studio) & Dừng & Phụ thuộc bản gsplat 1.0 riêng, không tương thích gsplat 1.5.3 và 1.6 & 02 \\
+3DGS-MCMC~\cite{kheradmand2024_mcmc} (densify) & Gỡ khỏi mặc định & Kém 1,6 dB toàn ảnh và 4,2 dB vùng xe trên nuScenes & 03 \\
+SimULi~\cite{turki2026_simuli} (camera + LiDAR) & Dừng & Đạt 31,19 dB ở tuần 02 nhưng hàm mất mát LiDAR ra NaN do lỗi của gsplat 1.6 & 03 \\
+KiloGS-SLAM~\cite{yu2026_kilogsslam}, GigaSLAM~\cite{deng2025_gigaslam}, GLAM-SLAM & Loại & Chỉ một camera, PSNR khoảng 22 dB, không dựng vật động & 03 \\
+XSIM~\cite{patakin2026_xsim} (camera + LiDAR) & Tạm dừng & Đã nối vào công cụ, nhưng hai lần huấn luyện trên T4 hết bộ nhớ quanh bước 7.000; tác giả yêu cầu ít nhất 24 GB & 04 \\
+\bottomrule
+\end{tabularx}
+\end{table}

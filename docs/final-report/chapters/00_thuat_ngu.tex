@@ -1,0 +1,33 @@
+\chapter*{Quy ước thuật ngữ}
+\addcontentsline{toc}{chapter}{Quy ước thuật ngữ}
+\markboth{Quy ước thuật ngữ}{}
+
+\vspace*{-1.5em}
+\begingroup\small\setstretch{1.0}\renewcommand{\arraystretch}{1.2}\noindent
+\begin{tabularx}{\linewidth}{@{}P{3.6cm}L@{}}
+\toprule
+\textbf{Thuật ngữ} & \textbf{Nghĩa trong báo cáo} \\
+\midrule
+Phương pháp và cấu hình & Phương pháp (method) là OmniRe, PVG, Instant NuRec\ldots{} Cấu hình là phương pháp cộng các lựa chọn bên trong, như bộ dựng ảnh hoặc kỹ thuật tăng tốc, ví dụ OmniRe + 3DGUT + FastGS. \\
+Hướng tiếp cận & Cách thu được tập Gaussian của cảnh: dựng từng cảnh, dựng tức thì, lai (dựng tức thì rồi tối ưu tiếp) và SLAM. Một hướng gồm nhiều phương pháp. \\
+Dựng từng cảnh (per-scene) & Tối ưu một mô hình riêng cho mỗi cảnh, thường 30.000 bước, mất vài chục phút tới vài giờ. \\
+Dựng tức thì (feed-forward) & Một mạng đã học sẵn trên nhiều cảnh dự đoán Gaussian của cảnh mới trong vài giây, không phải tối ưu. \\
+Gaussian, PLY & Gaussian là phần tử 3D có vị trí, hình dạng, màu và độ đục, dùng để biểu diễn cảnh. PLY là tệp lưu các phần tử này; tệp PLY có thể chưa chứa đủ chuyển động của mô hình gốc. \\
+Bộ dựng ảnh (renderer) & Cách tạo ảnh từ cảnh Gaussian. 3DGS chỉ dùng cho camera thường (pinhole); 3DGUT và 3DGEER dùng được cả camera thường và camera mắt cá (fisheye). \\
+Ảnh huấn luyện, ảnh đánh giá & Ảnh huấn luyện dùng để tối ưu mô hình. Ảnh đánh giá (khung test) được giữ ngoài bước tối ưu, và ngoài cả đầu vào của phương pháp dựng tức thì, để đo trên ảnh mô hình chưa thấy. \\
+Track A, B, C & Ba nhóm xếp hạng riêng của benchmark: A dựng từng cảnh trên đoạn khoảng 200 khung, B quãng đường dài từ 1 km, C dựng tức thì. \\
+Ô A-LB, A-L, A-0 & Cách chia track A theo đầu vào: có LiDAR và hộp bao 3D; chỉ có LiDAR; không có cả hai. \\
+Giới hạn mắt cá 88° & Chỉ dùng tia nhìn lệch tối đa 88° khỏi hướng nhìn thẳng của \textbf{từng camera} (góc nhìn khoảng 176° qua tâm). Ảnh không bị cắt; phần mép vượt giới hạn chỉ bị bỏ qua khi huấn luyện và đánh giá. \\
+Hộp bao, ID theo dõi, vùng che & Hộp bao 3D ghi vị trí và kích thước vật. ID theo dõi nối cùng một vật qua nhiều khung. Vùng che (mask) đánh dấu phần ảnh bị bỏ qua, như thân xe thu dữ liệu. \\
+Đoạn nhỏ (chunk), tối ưu tiếp (refine) & Chia đoạn là dựng riêng từng phần của một chuỗi dài. Tối ưu tiếp là học thêm từ một cảnh đã dựng sẵn. \\
+PSNR, SSIM, LPIPS & Đo độ giống giữa ảnh dựng và ảnh thật. PSNR (dB) và SSIM càng cao càng tốt, LPIPS càng thấp càng tốt. Điểm ảnh cao chưa bảo đảm hình học đúng. \\
+ATE, AbsRel & ATE là sai số đường xe đi (mét); AbsRel là sai số tương đối của độ sâu so với LiDAR. Cả hai càng thấp càng tốt. \\
+GPU, VRAM, FPS & VRAM là bộ nhớ GPU, ghi theo GiB (MB chia 1024). FPS là số khung dựng được mỗi giây. \\
+SMPL, FastGS, Faster-GS & SMPL là mô hình cơ thể người. FastGS điều chỉnh số Gaussian khi huấn luyện (densify) để mô hình nhỏ hơn; Faster-GS tăng tốc phép tính mà không đổi kết quả. \\
+Góc nhìn mới, Reality View & Góc nhìn mới là camera đặt khác vị trí đã quay, ví dụ xe lệch làn. Reality View (preset \texttt{chase}) là góc nhìn phía sau và trên cao xe, giống màn hình Tesla. \\
+Fixer & Mô hình khuếch tán một bước của NVIDIA, sửa ảnh dựng bị nhoè hoặc thủng thành ảnh giống ảnh chụp. \\
+Gói cảnh, \texttt{scene.usdz} & Gói cảnh là bộ tệp xuất từ một lần chạy (nền, xe, người, trời, camera, thời gian) để vẽ lại cảnh mà không cần mã của phương pháp. \texttt{scene.usdz} là tệp cảnh CARLA đọc: bản đồ đường, quỹ đạo xe, camera, vật thể. \\
+Mô phỏng vòng kín (closed-loop) & Xe nhận dữ liệu cảm biến, bộ điều khiển quyết định cách lái, chuyển động mới lại làm đổi dữ liệu cảm biến ở bước sau. \\
+\bottomrule
+\end{tabularx}
+\endgroup

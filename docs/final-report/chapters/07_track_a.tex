@@ -1,0 +1,206 @@
+\chapter{Kết quả track A: dựng từng cảnh}\label{ch:track-a}
+
+Track A trả lời câu hỏi nghiên cứu đầu tiên: với mỗi tổ hợp đầu vào, phương pháp và cấu hình nào cho cảnh tốt nhất. Chương này đi theo thứ tự nhóm đã trả lời: chọn cấu hình trên camera thường (tuần 03), chọn phương pháp theo đầu vào và xử lý người đi bộ (tuần 04), chọn bộ dựng ảnh cho camera mắt cá (tuần 03--04), rồi kiểm tra BezierGS trong công cụ. Trừ khi ghi khác, các lần chạy dùng drive2sim, 30.000 bước, mỗi cấu hình một lần.
+
+\section{Chọn cấu hình trên camera thường}\label{sec:cau-hinh-nuscenes}
+
+Cấu hình OmniRe + 3DGS + Faster-GS cho PSNR cao nhất, 25,20 dB; thêm FastGS làm mô hình nhỏ đi 2,8 lần mà PSNR chỉ kém khoảng 0,2 dB, nên trở thành mặc định. Thiết lập: nuScenes scene-0061, 3 camera trước (516 ảnh huấn luyện, 57 ảnh đánh giá), ảnh 800×450, Kaggle T4. Mỗi phép so chỉ đổi một thành phần so với một lần chạy mốc, để chênh lệch quy về đúng thành phần đó.
+
+\begin{table}[H]
+\centering\small
+\caption{Các cấu hình trên nuScenes scene-0061 (tuần 03)}\label{tab:nuscenes}
+\begin{tabularx}{\linewidth}{@{}P{0.8cm}P{1.5cm}P{2.2cm}LLcccP{1.3cm}P{1.4cm}@{}}
+\toprule
+\textbf{Run} & \textbf{Phương pháp} & \textbf{Bộ dựng ảnh} & \textbf{FastGS} & \textbf{Faster-GS} & \textbf{PSNR} & \textbf{LPIPS} & \textbf{PSNR xe} & \textbf{Train / VRAM} & \textbf{Gaussian} \\
+\midrule
+8d9c & OmniRe & 3DGS & & có & \textbf{25,20} & \textbf{0,251} & \textbf{25,04} & 3 h 18 / 6,9 GB & 1,52 tr \\
+2d33 & OmniRe & 3DGS & & & 25,15 & 0,251 & 24,98 & 3 h 39 / 6,6 GB & 1,52 tr \\
+453a & OmniRe & 3DGS & có & & 25,02 & 0,268 & 24,73 & 2 h 47 / 4,4 GB & 0,55 tr \\
+f8a6 & OmniRe & 3DGS & có & có & 25,01 & 0,269 & 24,75 & 2 h 29 / 4,7 GB & 0,55 tr \\
+ccec & Street GS & 3DGS & có & & 25,02 & 0,264 & 24,48 & 1 h 11 / 3,4 GB & 0,43 tr \\
+60e5 & OmniRe & 3DGUT & có & có & 23,99 & 0,333 & 24,10 & 2 h 26 / 3,5 GB & 0,33 tr \\
+a022 & OmniRe & 3DGS, MCMC & & có & 23,56 & 0,403 & 20,82 & 2 h 31 / 3,8 GB & 1,18 tr \\
+a8a9 & OmniRe & 3DGEER & có & có & 21,77 & 0,300 & 24,46 & 2 h 43 / 4,3 GB & 0,54 tr \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\hinh[0.30]{tuan-03_nuscenes-thanh-phan.jpg}{Cấu hình mốc và ba cấu hình chỉ đổi một thành phần, cùng một khung test của camera trước. MCMC làm xe phía trước nhoè thành khối mờ; 3DGEER có dải nhiễu ở mép trái và một khung chữ nhật lệch ở mép trên.}{fig:nuscenes}[Các cấu hình OmniRe trên nuScenes]
+
+Từ bảng và hình trên, nhóm rút ra các nhận xét sau:
+
+\begin{itemize}
+\item \textbf{FastGS} (453a so với 2d33) làm mô hình nhỏ khoảng 2,8 lần, huấn luyện nhanh hơn khoảng 25\% và tốn ít VRAM hơn khoảng 30\%, trong khi PSNR chỉ kém 0,13 dB. \textbf{Faster-GS} (8d9c so với 2d33) chỉ làm huấn luyện nhanh hơn, chất lượng gần như không đổi.
+\item \textbf{Street GS} (ccec so với 453a) cho PSNR ngang OmniRe và huấn luyện nhanh gấp khoảng hai lần, nhưng vùng người kém 1,2 dB vì không có mô hình SMPL.
+\item \textbf{Luật densify MCMC} (a022 so với 8d9c) kém 1,6 dB và vùng xe tụt 4,2 dB; nhóm gỡ MCMC khỏi lựa chọn mặc định từ 19/11.
+\item \textbf{Đổi bộ dựng ảnh} (60e5, a8a9 so với f8a6): 3DGUT kém 3DGS 1,0 dB, chủ yếu vì densify ít hơn; 3DGEER kém 3,2 dB. Ở tuần 04 nhóm tìm ra phần lớn khoảng cách của 3DGEER là do một lỗi bỏ qua điểm chính của camera thường (\muc{sec:mat-ca}{Camera mắt cá}).
+\end{itemize}
+
+Kết quả 27,64 dB của tuần 02 trên cùng bộ dữ liệu không so được với bảng này, vì khi đó các lần chạy chưa qua drive2sim, dùng cảnh khác (scene 000, một camera) và khác nhiều thiết lập cùng lúc.
+
+\section{Chọn phương pháp theo đầu vào}\label{sec:chon-phuong-phap}
+
+Khi có LiDAR và hộp bao 3D, OmniRe + FastGS đạt 25,92 dB trên cảnh cao tốc W1 (seed 1: 25,87 dB), hơn PVG 1,9 dB toàn ảnh và 8,7 dB ở vùng xe. Khi không có hộp bao, PVG và DeformableGS ngang nhau về PSNR và PVG được chọn vì rẻ hơn nhiều (seed 1 của PVG: 23,99 dB). Thiết lập: Waymo W1, 198 khung, 5 camera thường ở nửa độ phân giải, bộ dựng ảnh 3DGS, RTX 4090.
+
+\begin{table}[H]
+\centering\small
+\caption{Ba ô của track A trên Waymo W1 (cao tốc)}\label{tab:w1}
+\ghichu{dấu sao là lần chạy thắng ô theo \texttt{d2s benchmark}; PLY của PVG và DeformableGS chưa tách được nền tĩnh nên cột PSNR PLY chỉ để tham khảo.}
+\begin{tabularx}{\linewidth}{@{}P{1.0cm}P{2.9cm}cccccLc@{}}
+\toprule
+\textbf{Ô} & \textbf{Phương pháp} & \textbf{PSNR} & \textbf{LPIPS} & \textbf{PSNR xe} & \textbf{AbsRel} & \textbf{PSNR PLY} & \textbf{Train / VRAM} & \textbf{FPS} \\
+\midrule
+A-LB$^\ast$ & OmniRe + FastGS & \textbf{25,92} & \textbf{0,381} & \textbf{23,75} & \textbf{0,042} & \textbf{22,99} & 18,7 ph / 2,8 GiB & 69 \\
+A-L$^\ast$ & PVG & 24,01 & 0,470 & 15,01 & 3,05 & 21,49 & 29,0 ph / 5,9 GiB & 82 \\
+A-L & DeformableGS & 24,04 & 0,442 & 14,97 & 0,186 & 17,67 & 81,8 ph / 21,6 GiB & 28 \\
+A-0$^\ast$ & PVG không LiDAR & 25,02 & 0,402 & 18,10 & 18,1 & 22,47 & 27,0 ph / 5,4 GiB & 94 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\hinh[0.27]{omnire-fastgs-tren-w1-mot-khung.jpg}{OmniRe + FastGS trên W1, một khung test của năm camera: ảnh thật, ảnh dựng và bản đồ lỗi. Lỗi tập trung ở mép xe và vạch kẻ đường.}{fig:w1-omnire}[OmniRe + FastGS trên W1]
+
+Từ bảng trên, nhóm rút ra các nhận xét sau:
+
+\begin{itemize}
+\item \textbf{Hai seed xác nhận thứ hạng:} OmniRe 25,92 / 25,87 dB, PVG 24,01 / 23,99 dB; độ lệch giữa seed (0,02--0,05 dB) nhỏ hơn nhiều khoảng cách 1,9 dB giữa hai phương pháp.
+\item \textbf{Có hộp bao, OmniRe thắng rõ} và còn nhanh, nhẹ nhất. Ưu thế 8,7 dB ở vùng xe đi cùng cả hộp bao lẫn mô hình từng vật, nên chưa tách được đóng góp riêng của từng yếu tố.
+\item \textbf{Không có hộp bao, PVG là lựa chọn hiện tại:} PSNR chỉ khác DeformableGS 0,03 dB, còn huấn luyện nhanh hơn 2,8 lần và VRAM ít hơn 3,6 lần. DeformableGS có độ sâu tốt hơn hẳn (AbsRel 0,19 so với 3,05).
+\item \textbf{Bỏ LiDAR không có nghĩa cảnh tốt hơn:} PSNR của PVG tăng 1,0 dB, nhưng AbsRel tăng từ 3,05 lên 18,1. Ảnh ở đúng quỹ đạo vẫn giống, còn hình học sai, nên cảnh dễ hỏng khi xe đi lệch làn.
+\end{itemize}
+
+\section{Vật động và người đi bộ}\label{sec:nguoi}
+
+Chỉ OmniRe + SMPL dựng được người đang đi; PVG cho bóng mờ còn DeformableGS xoá người đang đi. Tuy vậy, PSNR vùng người lại xếp PVG trên OmniRe, nên chỉ số này chưa dùng được để chọn phương pháp. Thiết lập: Waymo W1 cũ (ngã tư đô thị, khoảng 27 người), 150 khung, cùng bốn ô như \muc{sec:chon-phuong-phap}{Chọn phương pháp theo đầu vào}.
+
+\begin{table}[H]
+\centering\small
+\caption{Bốn ô trên Waymo W1 cũ (ngã tư có người đi bộ)}\label{tab:w1-cu}
+\begin{tabularx}{\linewidth}{@{}P{1.0cm}Lccccc@{}}
+\toprule
+\textbf{Ô} & \textbf{Phương pháp} & \textbf{PSNR} & \textbf{LPIPS} & \textbf{PSNR người} & \textbf{PSNR xe} & \textbf{AbsRel} \\
+\midrule
+A-LB & OmniRe + FastGS + SMPL & \textbf{33,37} & \textbf{0,056} & 23,59 & \textbf{29,60} & \textbf{0,014} \\
+A-L & PVG & 29,79 & 0,126 & \textbf{24,21} & 24,01 & 0,071 \\
+A-L & DeformableGS & 26,94 & 0,119 & 20,14 & 21,72 & 0,041 \\
+A-0 & PVG không LiDAR & 29,02 & 0,131 & 23,20 & 23,74 & 1,14 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\hinh[0.27]{omnire-3dgs-fastgs-smpl-tren-waymo.jpg}{OmniRe + 3DGS + FastGS + SMPL trên W1 cũ (5 camera), một khung test: hàng trên ảnh thật, giữa ảnh dựng, dưới bản đồ lỗi; 33,37 dB.}{fig:w1-cu}[OmniRe + SMPL trên W1 cũ]
+
+\hinh[0.27]{pvg-tren-w1-cu-nguoi-dang.jpg}{PVG trên W1 cũ: người đang đi thành bóng mờ trong suốt, người đứng yên vẫn rõ.}{fig:pvg-nguoi}[PVG trên W1 cũ: người đang đi]
+
+Từ bảng và các hình trên, nhóm rút ra các nhận xét sau:
+
+\begin{itemize}
+\item \textbf{Trên cảnh đô thị nhiều vật động, OmniRe hơn PVG rõ hơn trên cao tốc:} 3,6 dB toàn ảnh và 5,6 dB vùng xe.
+\item \textbf{PSNR vùng người xếp ngược thứ tự nhìn thấy:} một vùng mờ màu trung bình bị phạt ít hơn một người rõ nét nhưng lệch vài pixel. Cần thêm SSIM, LPIPS theo vùng người trước khi xếp hạng phần người.
+\item \textbf{Bỏ LiDAR đổi chiều giữa hai cảnh:} trên ngã tư, PVG không LiDAR kém 0,77 dB, ngược với cao tốc. So sánh ô A-0 với A-L vì vậy chưa đủ chắc để kết luận.
+\end{itemize}
+
+\section{Camera mắt cá}\label{sec:mat-ca}
+
+Với camera mắt cá, 3DGUT là lựa chọn mặc định: ngang hoặc hơn 3DGEER trên ảnh mắt cá, huấn luyện nhanh hơn và ít VRAM hơn. Nhóm đi tới kết luận này qua ba bước trong hai tuần, mỗi bước sửa một hiểu lầm của bước trước.
+
+\subsection{Gộp camera thường và mắt cá (tuần 03)}
+
+Ảnh camera thường và mắt cá học chung được một cảnh mà không làm hỏng ảnh mắt cá; khoảng cách 2,35 dB giữa hai bộ dựng ảnh nằm hết ở camera thường. Thiết lập: KITTI-360 0003, khung 0--199, OmniRe + FastGS + Faster-GS, mắt cá 700×700, thường 704×188, Kaggle T4.
+
+\begin{table}[H]
+\centering\small
+\caption{PSNR theo camera khi chỉ huấn luyện mắt cá và khi gộp bốn camera (KITTI-360, tuần 03)}\label{tab:kitti-gop}
+\ghichu{ô trống là camera không dùng trong lần chạy đó; image\_00, image\_01 là camera thường, image\_02, image\_03 là mắt cá.}
+\begin{tabularx}{\linewidth}{@{}Lcccc@{}}
+\toprule
+\textbf{Camera} & \textbf{3DGUT, chỉ mắt cá} & \textbf{3DGEER, chỉ mắt cá} & \textbf{3DGUT, gộp} & \textbf{3DGEER, gộp} \\
+\midrule
+image\_00 (thường) & & & 25,74 & 20,15 \\
+image\_01 (thường) & & & 25,09 & 19,95 \\
+image\_02 (mắt cá) & 23,83 & 23,23 & 23,04 & 23,89 \\
+image\_03 (mắt cá) & 22,33 & 22,57 & 21,00 & 21,48 \\
+\midrule
+Toàn bộ & 23,08 & 22,90 & 23,72 & 21,37 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\hinh[0.40]{tuan-03_kitti-pinhole-gop.jpg}{Camera thường image\_00 trong lần chạy gộp bốn camera: ảnh thật, 3DGUT và 3DGEER. Ảnh 3DGEER có một khung chữ nhật lệch ở mép trên và mép phải.}{fig:kitti-gop}[Camera thường khi gộp bốn camera (KITTI-360)]
+
+\subsection{Giới hạn 90° và vùng che 88° (tuần 03)}
+
+Ống kính mắt cá của KITTI-360 nhìn tới 96,1° (image\_02) và 92,5° (image\_03), còn các lần chạy ban đầu che mọi pixel lệch trục quá 83°. Nhóm kiểm tra theo ba bước. Thứ nhất, dựng lại các mô hình đã có mà không che: ngoài 83° cả hai bộ dựng ảnh tụt như nhau, tức vành ảnh này chưa được học chứ không phải vẽ sai. Thứ hai, nới vùng che từ 83° lên 88° làm vành ảnh tốt lên rõ (Bảng~\ref{tab:vung-che}). Thứ ba, che tới đúng giới hạn ống kính thì mô hình có độ phủ bằng 0 ở mọi pixel từ 90° trở ra; đọc mã gsplat cho thấy thư viện bỏ mọi Gaussian nằm sau mặt phẳng camera. Từ 19--20/11, nhóm che ở 88° cho cả hai bộ dựng ảnh, chừa 2° an toàn trước giới hạn 90°.
+
+\begin{table}[H]
+\centering\small
+\caption{PSNR theo dải góc khi che từ 83° và từ 88° (image\_02, 3DGUT)}\label{tab:vung-che}
+\ghichu{dòng ``tuần 03'' là hai lần chạy thử 1.000 bước trên 40 khung; dòng ``tuần 04'' đo lại hai lần chạy đủ 30.000 bước trên 11 khung đánh giá.}
+\begin{tabularx}{\linewidth}{@{}Lccccc@{}}
+\toprule
+\textbf{Lần đo} & \textbf{Vùng che} & \textbf{0--60°} & \textbf{83--86°} & \textbf{86--88°} & \textbf{88--90°} \\
+\midrule
+Tuần 03, 1.000 bước & 83° & 19,5 & 16,2 & 14,8 & 13,9 \\
+Tuần 03, 1.000 bước & 88° & 19,0 & 17,4 & 17,2 & 16,1 \\
+Tuần 04, 30.000 bước & 83° → 88° & giảm 0,02--0,18 & & 17,24 → 21,70 & \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Ở lần đo tuần 04, phần mép 86--88° tăng 4,46 dB trên camera thứ nhất và 8,14 dB trên camera thứ hai (18,32 lên 26,46 dB), còn phần giữa ảnh chỉ giảm 0,02--0,18 dB. Điểm tổng của lần chạy che 88° thấp hơn 0,24 dB chỉ vì nó chấm thêm vành 83--88°, là vùng khó hơn.
+
+\subsection{Sửa lỗi 3DGEER và chọn bộ dựng ảnh (tuần 04)}
+
+Sau khi sửa lỗi, 3DGEER đạt 25,37 dB trên camera thường, hơn 3DGUT 0,33 dB; trên camera mắt cá, 3DGUT vẫn tốt hơn khoảng 1,0 dB. Lỗi nằm ở chỗ 3DGEER bỏ qua điểm chính của camera thường, làm trống khoảng 25 hàng trên và 18 cột phải của ảnh KITTI-360, đúng vết khung lệch thấy ở Hình~\ref{fig:nuscenes} và \ref{fig:kitti-gop}. Thiết lập: cảnh A2 (KITTI-360 0003, 200 khung), huấn luyện một camera thường và hai mắt cá, giữ camera thường thứ hai để đánh giá góc nhìn mới; FastGS, che 88°, RTX 4090.
+
+\begin{table}[H]
+\centering\small
+\caption{OmniRe với hai bộ dựng ảnh mắt cá trên cảnh A2 (tuần 04)}\label{tab:a2}
+\begin{tabularx}{\linewidth}{@{}Lcc@{}}
+\toprule
+\textbf{Phép đo} & \textbf{OmniRe + 3DGUT} & \textbf{OmniRe + 3DGEER} \\
+\midrule
+PSNR / SSIM / LPIPS toàn bộ & \textbf{23,17} / 0,792 / 0,191 & 22,61 / 0,793 / \textbf{0,165} \\
+PSNR camera thường huấn luyện & 25,04 & \textbf{25,37} \\
+PSNR mắt cá thứ nhất / thứ hai & \textbf{23,51} / \textbf{20,96} & 21,73 / 20,72 \\
+PSNR camera thường giữ lại (sau chỉnh màu) & 24,65 & 24,59 \\
+Huấn luyện / VRAM & 30,8 phút$^\ast$ / 2,9 GiB & 27,3 phút / 3,2 GiB \\
+\bottomrule
+\end{tabularx}
+\par\smallskip{\footnotesize $^\ast$ chạy song song với một lần chạy khác, nên thời gian chưa so được.}
+\end{table}
+
+\hinh[0.55]{omnire-3dgeer-tren-a2-hang-tren.jpg}{OmniRe + 3DGEER trên cảnh A2 sau khi sửa lỗi: hàng trên hai camera thường, hàng dưới hai camera mắt cá; mỗi khối gồm ảnh thật, ảnh dựng và bản đồ lỗi.}{fig:a2}[OmniRe + 3DGEER trên cảnh A2]
+
+Từ các bảng trên, nhóm rút ra các nhận xét sau:
+
+\begin{itemize}
+\item Theo quy tắc xếp hạng, hai bộ dựng ảnh ngang nhau ở ô A-LB (Avg 0,0748 và 0,0744; R2, R3 cũng ngang). Khi cảnh có nhiều camera mắt cá, nên dùng 3DGUT; khi chủ yếu là camera thường KITTI-360, 3DGEER sau sửa lỗi đã được kiểm tra.
+\item PVG + 3DGEER trên cùng cảnh chỉ đạt 19,24 dB, và PSNR lúc huấn luyện chỉ 8--9 dB; lỗi chưa tìm ra, nên cấu hình này chưa được khuyến nghị.
+\item Ảnh dựng từ tệp PLY xuất ra kém ảnh dựng trực tiếp từ mô hình khoảng 4,2 dB ở cả hai cấu hình. Đây là mức chất lượng thật khi đưa cảnh sang công cụ khác, và là một lý do để nhóm làm gói cảnh chung ở tuần 05 (\muc{sec:goi-canh}{Gói cảnh chung}).
+\end{itemize}
+
+\section{BezierGS trong công cụ}\label{sec:beziergs}
+
+BezierGS dựng vật động bằng đường cong Bézier thay cho bảng vị trí hộp bao. Ở tuần 03, nhóm tái hiện bằng mã gốc trên Waymo 017 được 29,91 dB (paper công bố trung bình 31,51 dB trên 12 cảnh). Tuần 04 đưa phương pháp vào drive2sim: bản trong công cụ đạt 27,76 dB, gần Street GS cùng quy trình nhưng kém bản gốc khoảng 2,2 dB. Thiết lập: Waymo 017, khung 61--109, 3 camera trước, đánh giá mỗi khung thứ 4, Kaggle T4.
+
+\begin{table}[H]
+\centering\small
+\caption{BezierGS trong drive2sim so với bản gốc và Street GS}\label{tab:beziergs}
+\begin{tabularx}{\linewidth}{@{}Lccc@{}}
+\toprule
+\textbf{Cấu hình} & \textbf{PSNR / SSIM / LPIPS} & \textbf{Gaussian} & \textbf{Huấn luyện} \\
+\midrule
+BezierGS bản gốc (tuần 03) & 29,91 / 0,894 / 0,082 & 1,87 triệu & 169,5 phút \\
+BezierGS trong drive2sim & 27,76 / 0,871 / 0,121 & 4,35 triệu & 295 phút \\
+BezierGS + FastGS & 27,69 / 0,865 / 0,142 & 0,57 triệu & 162 phút \\
+Street GS + FastGS, cùng quy trình & 27,37 / 0,862 / 0,128 & 0,74 triệu & 113 phút \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+FastGS một lần nữa giảm số Gaussian gần 8 lần mà PSNR gần như không đổi. Việc cả BezierGS lẫn Street GS trong công cụ đều thấp hơn bản gốc gợi ý cần kiểm các bước dữ liệu và dựng ảnh dùng chung, chứ chưa đủ để quy nguyên nhân cho riêng BezierGS. Hai lần chạy BezierGS + FastGS khác seed ở tuần 05 (27,12 và 27,26 dB) được dùng để kiểm ngưỡng hoà 0,3 dB.
+
+\section{Tóm tắt track A}
+
+Kết quả track A cho một lựa chọn rõ khi đủ nhãn và một lựa chọn tạm khi thiếu nhãn. Khi có LiDAR và hộp bao, dùng OmniRe + FastGS, bật SMPL khi có người; camera mắt cá thì dùng 3DGUT và che từ 88°. Khi không có hộp bao, PVG cho ảnh tạm được nhưng xe đang chạy bị nhoè và tệp PLY chưa tách được nền tĩnh, nên chưa đủ cho mô phỏng. Khi chỉ có camera, ảnh vẫn giống nhưng hình học sai. Bảng cấu hình khuyến nghị đầy đủ ở \muc{sec:khuyen-nghi}{Cấu hình khuyến nghị}.

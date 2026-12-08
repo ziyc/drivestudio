@@ -1,63 +1,99 @@
-% ---------- Tiếng Việt + font ----------
+% ---------- Tiếng Việt và font (biên dịch bằng LuaLaTeX hoặc XeLaTeX) ----------
 \usepackage{fontspec}
 \usepackage[vietnamese,provide=*]{babel}
-\setmainfont{Noto Serif}
-\setsansfont{Noto Sans}
-\setmonofont{Noto Sans Mono}[Scale=0.9]
+\IfFontExistsTF{Times New Roman}{\setmainfont{Times New Roman}}{%
+  \IfFontExistsTF{TeX Gyre Termes}{\setmainfont{TeX Gyre Termes}}{\setmainfont{DejaVu Serif}}}
+\IfFontExistsTF{Arial}{\setsansfont{Arial}}{%
+  \IfFontExistsTF{TeX Gyre Heros}{\setsansfont{TeX Gyre Heros}}{\setsansfont{DejaVu Sans}}}
+\IfFontExistsTF{Consolas}{\setmonofont{Consolas}[Scale=0.92]}{\setmonofont{DejaVu Sans Mono}[Scale=0.85]}
 
-% ---------- Bố cục ----------
-\usepackage[margin=2.5cm]{geometry}
-\usepackage[parfill]{parskip}        % tách đoạn bằng một dòng trống, không thụt đầu dòng
+% ---------- Bố cục trang ----------
+\usepackage[a4paper,margin=2.3cm,headheight=14pt]{geometry}
+\usepackage[parfill]{parskip}
 \usepackage{setspace}
-\setstretch{1.25}                    % độ cách dòng của nội dung
-\setlength{\emergencystretch}{3em}     % tránh tràn lề với thuật ngữ tiếng Anh dài
-\usepackage{titlesec}
-\titleformat{\chapter}[hang]{\huge\bfseries\sffamily\color{accent}\raggedright}{\chaptertitlename~\thechapter:}{0.5em}{}
-\usepackage{titletoc}
-\titlecontents{chapter}[0pt]{\addvspace{0.8em}\bfseries\color{accent}}{\chaptertitlename~\thecontentslabel:\ }{}{\titlerule*[0.6em]{.}\contentspage}
-\titleformat{\section}{\Large\bfseries\sffamily\color{accent}}{\thesection}{0.6em}{}
-\titleformat{\subsection}{\large\bfseries\sffamily}{\thesubsection}{0.6em}{}
-\titleformat{\subsubsection}{\normalsize\bfseries\sffamily}{\thesubsubsection}{0.6em}{}
+\setstretch{1.12}
+\setlength{\emergencystretch}{3em}
 
-% ---------- Thành phần thường dùng ----------
+\usepackage[table]{xcolor}
+\definecolor{accent}{HTML}{1F4E79}
+\definecolor{xanhla}{HTML}{C6EFCE}
+\definecolor{vang}{HTML}{FFEB9C}
+\definecolor{do}{HTML}{FFC7CE}
+\definecolor{xam}{HTML}{E7E6E6}
+
+\usepackage{titlesec}
+\titleformat{\chapter}[hang]{\LARGE\bfseries\sffamily\color{accent}}{\thechapter.}{0.5em}{}
+\titlespacing*{\chapter}{0pt}{0pt}{1em}
+\titleformat{\section}{\large\bfseries\sffamily\color{accent}}{\thesection}{0.6em}{}
+\titleformat{\subsection}{\normalsize\bfseries\sffamily}{\thesubsection}{0.6em}{}
+\titlespacing*{\section}{0pt}{1.0em}{0.4em}
+\titlespacing*{\subsection}{0pt}{0.8em}{0.3em}
+\setcounter{tocdepth}{1}
+\setcounter{secnumdepth}{2}
+
+\usepackage{fancyhdr}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\sffamily\color{black!60}Real2Sim · Báo cáo tổng hợp}
+\fancyhead[R]{\small\sffamily\color{black!60}\nouppercase{\leftmark}}
+\fancyfoot[C]{\small\thepage}
+\renewcommand{\headrulewidth}{0.3pt}
+\renewcommand{\chaptermark}[1]{\markboth{\thechapter.\ #1}{}}
+\fancypagestyle{plain}{\fancyhf{}\fancyfoot[C]{\small\thepage}\renewcommand{\headrulewidth}{0pt}}
+
+% ---------- Bảng, hình, danh sách ----------
 \usepackage{amsmath,amssymb}
 \usepackage{graphicx}
-\graphicspath{{images/}{images/shared/}{images/approaches/}}             % ảnh để trong thư mục images/
-\setcounter{tocdepth}{1}
-\usepackage{float}                   % [H] = đặt ảnh/bảng đúng chỗ
-\usepackage{booktabs,tabularx}
+\graphicspath{{images/}}
+\usepackage{float}
+\usepackage{booktabs,tabularx,array,multirow}
+\usepackage{xltabular}
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+\newcolumntype{C}{>{\centering\arraybackslash}X}
+\newcolumntype{P}[1]{>{\raggedright\arraybackslash}p{#1}}
+\renewcommand{\arraystretch}{1.25}
+\setlength{\tabcolsep}{4.5pt}
 \usepackage{enumitem}
-\setlist{nosep, leftmargin=*}
-\newlist{checklist}{itemize}{2}
-\setlist[checklist]{label=$\square$}
-\usepackage{xcolor}
-\usepackage{array}
-\usepackage{tikz}
-\usetikzlibrary{arrows.meta}
-\definecolor{accent}{HTML}{1F4E79}
+\setlist{nosep,leftmargin=*,topsep=2pt}
+\setlist[itemize]{itemsep=2pt}
+\setlist[enumerate]{itemsep=2pt}
+\usepackage{caption}
+\captionsetup{font=small,labelfont=bf,skip=5pt,labelsep=period}
+\captionsetup[table]{position=top}
+\usepackage[section]{placeins}
+\renewcommand{\topfraction}{0.85}
+\renewcommand{\textfraction}{0.1}
+\renewcommand{\floatpagefraction}{0.75}
+\usepackage{needspace}
+\usepackage{etoolbox}
+\pretocmd{\section}{\Needspace{10\baselineskip}}{}{}
+\pretocmd{\subsection}{\Needspace{7\baselineskip}}{}{}
 \usepackage[most]{tcolorbox}
-\usepackage[numbers]{natbib}
-\usepackage[colorlinks=true,linkcolor=accent,citecolor=accent,urlcolor=accent]{hyperref}
+\usepackage[colorlinks=true,linkcolor=accent,urlcolor=accent,citecolor=accent]{hyperref}
 
-% ---------- Khung code ----------
-\usepackage{listings}
-\definecolor{codebg}{HTML}{F6F8FA}
-\lstset{
-  basicstyle=\ttfamily\small,
-  backgroundcolor=\color{codebg},
-  frame=single, rulecolor=\color{black!15},
-  numbers=left, numberstyle=\tiny\color{black!45},
-  keywordstyle=\color{accent}\bfseries,
-  commentstyle=\color{black!55}\itshape,
-  stringstyle=\color{red!60!black},
-  breaklines=true, showstringspaces=false,
-  tabsize=4, columns=fullflexible, keepspaces=true,
-  xleftmargin=1.5em, framexleftmargin=1.5em,
-}
-
-% ---------- Hộp ghi chú ----------
-\newtcolorbox{keyidea}[1][Ý chính]{colback=blue!4, colframe=accent, fonttitle=\bfseries\sffamily, title=#1}
-\newtcolorbox{question}[1][Câu hỏi]{colback=orange!5, colframe=orange!70!black, fonttitle=\bfseries\sffamily, title=#1}
-\newtcolorbox{warning}[1][Lưu ý]{colback=red!4, colframe=red!60!black, fonttitle=\bfseries\sffamily, title=#1}
-
-\newcommand{\todo}[1]{\textcolor{red}{[TODO: #1]}}
+% ---------- Lệnh dùng chung ----------
+% Dòng ghi chú in nghiêng ngay trên bảng chính (giống báo cáo tuần).
+\newcommand{\ghichu}[1]{{\small\itshape Ghi chú: #1\par}\vspace{2pt}}
+% Tham chiếu chéo ghi cả số và tên mục.
+\newcommand{\muc}[2]{mục~\ref{#1} (#2)}
+\newcommand{\chuong}[2]{chương~\ref{#1} (#2)}
+% Hình: \hinh[tỉ lệ chiều cao]{file}{chú thích}{nhãn}[chú thích ngắn cho danh sách hình]
+\NewDocumentCommand{\hinh}{O{0.30} m m m o}{%
+  \begin{figure}[htbp]\centering
+  \includegraphics[width=\linewidth,height=#1\textheight,keepaspectratio]{#2}
+  \IfValueTF{#5}{\caption[#5]{#3}}{\caption{#3}}\label{#4}\end{figure}}
+% Danh sách hình, bảng gọn: cùng cỡ chữ với mục lục, cách dòng đơn, khoảng trống nhỏ giữa các chương (mỗi danh sách vừa một trang).
+\makeatletter
+\patchcmd{\@chapter}{\addtocontents{lof}{\protect\addvspace{10\p@}}}{\addtocontents{lof}{\protect\addvspace{5\p@}}}{}{}
+\patchcmd{\@chapter}{\addtocontents{lot}{\protect\addvspace{10\p@}}}{\addtocontents{lot}{\protect\addvspace{5\p@}}}{}{}
+\makeatother
+\newcommand{\danhsachgon}[1]{\begingroup\setstretch{1.0}\setlength{\parskip}{0pt}#1\endgroup}
+% Ô trạng thái trong bảng công việc.
+\newcommand{\xong}{\cellcolor{xanhla}Xong}
+\newcommand{\danglam}{\cellcolor{vang}Đang làm}
+\newcommand{\dung}{\cellcolor{do}Dừng}
+\newcommand{\kehoach}{\cellcolor{xam}Kế hoạch}
+% Hộp ý chính.
+\newtcolorbox{ychinh}[1][Ý chính]{colback=blue!3,colframe=accent,boxrule=0.6pt,arc=1mm,
+  fonttitle=\bfseries\sffamily\small,title=#1,left=4pt,right=4pt,top=2pt,bottom=2pt}
+\babelhyphenation{Deformable-GS Street-GS Bezier-GS Gaussian}

@@ -1,0 +1,60 @@
+\chapter{Công cụ drive2sim}\label{ch:drive2sim}
+
+Dự án yêu cầu khảo sát nhiều phương pháp rồi chọn hướng tốt nhất, nên phải chạy thật từng phương pháp và so chúng với nhau. Các phương pháp lại được viết độc lập: mỗi cái đọc một định dạng dữ liệu, chạy theo thứ tự bước riêng và đo theo cách riêng. Nhóm vì vậy xây công cụ drive2sim, cho phép chạy và so sánh các phương pháp trên cùng dữ liệu, cùng cách chia ảnh và cùng bộ đo. Chương này trình bày nguyên tắc thiết kế, kiến trúc, luồng một lần chạy và các quy ước đánh giá của công cụ.
+
+\section{Nguyên tắc: chuẩn hoá cách nối, không chuẩn hoá thuật toán}
+
+Ở tuần 01, nhóm liệt kê các khác biệt khiến không ghép thẳng các phương pháp được: mỗi phương pháp có định dạng dữ liệu riêng, thứ tự bước khác nhau, đầu ra khác nhau (3DGS, NeRF, mesh), khả năng khác nhau (camera thường, mắt cá, LiDAR) và mỗi người đo một cách. Từ đó công cụ giữ cố định những gì cần giống nhau để kết quả so được, và để các phương pháp tự do ở phần thật sự khác nhau:
+
+\begin{itemize}
+\item \textbf{Cố định:} định dạng dữ liệu chuẩn, hệ toạ độ, thông số camera, cách chia ảnh huấn luyện và đánh giá, vùng che, bộ đo và nhật ký.
+\item \textbf{Thay đổi được:} cách khởi tạo, thuật toán tái dựng, bộ dựng ảnh, cách xuất cảnh và phần nối với trình mô phỏng.
+\item \textbf{Lõi mỏng:} công cụ chỉ giữ phần dùng chung; huấn luyện và dựng ảnh nằm trong mã của từng phương pháp. Thêm phương pháp mới là thêm một bộ nối, không sửa lõi.
+\item \textbf{Chạy theo cấu hình:} cùng cấu hình, cùng dữ liệu cho cùng kết quả; không có bước thủ công.
+\end{itemize}
+
+\section{Kiến trúc}\label{sec:kien-truc}
+
+drive2sim gồm năm thành phần, đi từ dữ liệu gốc tới ảnh cho trình mô phỏng (Hình~\ref{fig:kien-truc-d2s}). Bảng dưới ghi vai trò và trạng thái của từng thành phần tới 05/12.
+
+\hinh[0.27]{kien-truc-drive2sim-5-thanh-phan.png}{Kiến trúc drive2sim: năm thành phần A--E.}{fig:kien-truc-d2s}[Kiến trúc drive2sim]
+
+\begin{table}[H]
+\centering\small
+\caption{Năm thành phần của drive2sim và trạng thái}\label{tab:thanh-phan}
+\begin{tabularx}{\linewidth}{@{}P{2.9cm}P{4.6cm}L@{}}
+\toprule
+\textbf{Thành phần} & \textbf{Vai trò} & \textbf{Trạng thái (05/12)} \\
+\midrule
+A. Lớp dữ liệu & Bộ chuyển đổi mỗi bộ dữ liệu sang cảnh chuẩn: ảnh, camera, vị trí, LiDAR, hộp bao, bản đồ, cách chia & Đã chạy: Waymo, nuScenes, KITTI-360, NCore, PHENIKAA, nuPlan; thêm bộ tự nhận dạng thư mục dữ liệu tự quay \\
+B. Bộ nối phương pháp & Mỗi phương pháp một bộ nối: chuẩn bị, huấn luyện, dựng ảnh, xuất cảnh & OmniRe, Street GS, PVG, DeformableGS, BezierGS, MCGS-SLAM, Instant NuRec; XSIM đã nối nhưng tạm tắt \\
+C. Dựng ảnh độc lập & Dựng ảnh từ tệp xuất ra mà không cần mã của phương pháp & Chấm PLY cho mọi lần chạy benchmark; gói cảnh chung cho CARLA (tuần 05) \\
+D. Đánh giá & 8 yêu cầu R1--R8, xếp hạng trong từng ô, đoạn hỏng, gộp đoạn nhỏ & Chạy được, giao thức đánh giá hiện tại 0.6 \\
+E. Dịch vụ dựng ảnh & Server gRPC dựng ảnh theo vị trí camera, đồng bộ với CARLA & Chạy với Instant NuRec, OmniRe, Street GS, PVG (\chuong{ch:carla}{Tích hợp CARLA}) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Luồng một lần chạy}
+
+Một lần chạy là một thực nghiệm với một cảnh, một cách chia ảnh và một cấu hình. Lần chạy đi qua chuỗi bước (stage) khai báo trong tệp cấu hình của phương pháp: chuẩn bị dữ liệu, huấn luyện, đánh giá trên ảnh giữ lại, xuất cảnh, rồi chấm chất lượng tệp xuất ra. Ví dụ với OmniRe, chuỗi bước là: tạo vùng che trời và vật động, ước lượng tư thế người (SMPL), huấn luyện, đánh giá, xuất PLY ở hệ toạ độ chung, xuất gói xem trước, chấm PLY. Kết quả của các bước chuẩn bị được lưu đệm và dùng lại giữa các lần chạy, nên đổi cấu hình huấn luyện không phải chạy lại bước chuẩn bị.
+
+Người dùng điều khiển công cụ qua dòng lệnh \texttt{d2s} hoặc giao diện web Studio. Các tính năng chính được thêm dần theo nhu cầu của từng tuần:
+
+\begin{itemize}
+\item \textbf{Chạy ở nhiều nơi:} trên máy, trên Kaggle hoặc Colab. Một notebook Kaggle chạy hai lần chạy song song trên hai GPU và dùng lại môi trường đã dựng, vì riêng bước dựng môi trường từng mất khoảng nửa giờ mỗi lần (tuần 03).
+\item \textbf{Studio:} bảng so sánh các lần chạy, trình xem 3D, ghép video của hai lần chạy, tạo vùng che thân xe bằng cách chọn điểm, đặt quỹ đạo camera mới và xuất video, trang lái thử nối với CARLA (tuần 03--05).
+\item \textbf{Phát hành:} bộ cài v0.4.0 thử trên Ubuntu và Windows 10 (tuần 04); v0.5.0 thêm dựng ảnh từ camera mới và CARLA cho OmniRe, Street GS; v0.6.0 thêm giao diện workspace và nạp dữ liệu tự quay; v0.6.1 (03/12) cài sẵn Fixer và góc nhìn Reality View.
+\end{itemize}
+
+\section{Quy ước đánh giá}\label{sec:quy-uoc-danh-gia}
+
+Ba quy ước dưới đây được chốt dần qua tuần 03 và 04, sau khi các con số đầu tiên cho thấy cách đo ảnh hưởng tới kết quả không kém cách dựng.
+
+\begin{itemize}
+\item \textbf{Chỉ chấm pixel hợp lệ.} Giao thức cũ tính SSIM và LPIPS trên hai ảnh đã tô đen vùng không hợp lệ (ngoài ống kính, thân xe). Các vùng đen giống hệt nhau làm điểm tốt hơn thực tế, nhất là với ảnh mắt cá. Từ giao thức 0.3, công cụ chỉ tính trên pixel hợp lệ, báo thêm điểm theo từng camera, và tự đo lại lần chạy cũ từ checkpoint khi giao thức đổi.
+\item \textbf{Giới hạn mắt cá 88° theo từng camera.} Góc dùng được của mỗi ống kính tính từ thông số của chính camera đó, vùng đen ngoài ống kính dò từ ảnh, rồi cắt ở 88° vì bộ dựng ảnh không vẽ được từ 90° (\muc{sec:mat-ca}{Camera mắt cá}).
+\item \textbf{Vùng che theo từng lần chạy.} Mỗi lần chạy lưu riêng vùng che thân xe đã dùng, để việc sửa vùng che về sau không làm đổi điều kiện của kết quả cũ.
+\end{itemize}
+
+Với phương pháp dựng tức thì, ảnh đánh giá còn phải được giữ ngoài đầu vào của mạng. Quy tắc này mới được áp dụng cho Instant NuRec từ 30/11, nên các kết quả NuRec trước đó cần đọc kèm điều kiện ở \muc{sec:nurec-bo-do}{NuRec qua bộ đo chung}.
