@@ -34,7 +34,7 @@
 #
 # Cần trước: cảnh kitti360_0003_long trên máy thuê, môi trường Instant NuRec với cả hai checkpoint
 # (envs/install_nurec.sh --models pa-multiview,pa-front), với bước full: NuRec của NVIDIA
-# (envs/install_nurec_full.sh). Runbook: docs/experiments/remote_validation_runbook.md.
+# (envs/install_nurec_full.sh). Runbook: docs/experiments/SUMMARY.md mục 13.
 set -euo pipefail
 
 SCENE="${SCENE:-kitti360_0003_long}"

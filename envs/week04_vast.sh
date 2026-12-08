@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Dựng một máy vast.ai cho benchmark tuần 04, từ thuê máy tới lúc chạy được đợt 1
-# (docs/experiments/benchmark_week04.md mục 3). Chạy trên máy mình, ở gốc repo, nhánh
+# (docs/experiments/SUMMARY.md mục 12). Chạy trên máy mình, ở gốc repo, nhánh
 # feat/bench-week04; việc trên máy thuê do envs/week04_remote.sh làm.
 #
 #   bash envs/week04_vast.sh rent <offer_id>   # thuê máy (vastai CLI), chờ SSH, ghi .vast.env

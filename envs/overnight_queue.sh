@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Hàng đợi chạy đêm 06–07/12/2026 trên máy vast.ai (docs/experiments/overnight_rerun_vast.md mục 4).
+# Hàng đợi chạy đêm 06–07/12/2026 trên máy vast.ai (docs/experiments/SUMMARY.md mục 8).
 # Chạy trên máy thuê, trong thư mục làm việc (/workspace/d2s), conda env drive2sim đã bật:
 #
 #   bash envs/overnight_queue.sh [bước ...]     # không đối số: chạy hết theo thứ tự ưu tiên

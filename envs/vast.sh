@@ -158,7 +158,7 @@ cmd_setup_extra() {
 }
 
 cmd_wave() {
-  # Benchmark tuần 04 (docs/experiments/benchmark_week04.md): queue của setup_benchmark_week04 ghi
+  # Benchmark tuần 04 (docs/experiments/SUMMARY.md mục 6): queue của setup_benchmark_week04 ghi
   # hàng đợi trên máy thuê (cần cảnh đã ingest ở đó để biết số chunk), rồi bench_queue.sh chạy nền.
   local wave="${1:?cần số đợt 1, 2 hoặc 3}"; shift
   local opts="" gpus=""
