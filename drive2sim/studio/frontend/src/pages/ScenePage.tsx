@@ -42,6 +42,7 @@ export function ScenePage({ sceneId }: { sceneId: string }) {
       const report = await post<{ summary: { errors: number; warnings: number } }>(`/api/scenes/${seg(sceneId)}/validate`);
       toast({ kind: report.summary.errors ? "bad" : "ok", title: t("scene.checks.summary", report.summary) });
       scene.reload();
+      setTab("checks");
     } catch (err) {
       toast({ kind: "bad", title: t("scene.checks.failed"), detail: asApiError(err).message });
     }
@@ -49,9 +50,16 @@ export function ScenePage({ sceneId }: { sceneId: string }) {
 
   const checkCount = validation ? validation.summary.errors + validation.summary.warnings : null;
   return (
-    <div className="page">
+    <div className="page scene-page">
       <PageHead
         title={manifest.scene_id}
+        meta={<div className="scene-summary">
+          <span className="tag">{manifest.source.dataset}</span>
+          <span>{t("scene.summary.frames", { count: manifest.timeline.num_frames })}</span>
+          <span>{t("scene.summary.cameras", { count: manifest.cameras.length })}</span>
+          <span>{lensSummary(manifest.cameras.map(camera => camera.model), t)}</span>
+          {manifest.available.lidar && <span className="tag">LiDAR</span>}
+        </div>}
         actions={
           <>
             <button className="btn ghost icon" onClick={() => setDeleting(true)} title={t("scene.action.delete")} aria-label={t("scene.action.delete")}>
@@ -61,6 +69,7 @@ export function ScenePage({ sceneId }: { sceneId: string }) {
               <RefreshCw size={19} />
               {t("scene.action.validate")}
             </button>
+            <InfoTip label={t("scene.checks.validate_info")}>{t("scene.checks.help")}</InfoTip>
             {/* Cảnh chưa có split thì chưa chạy được: việc tiếp theo là tạo split. */}
             {splits.length === 0 ? (
               <button className="btn primary" onClick={() => setTab("splits")}>
@@ -87,9 +96,9 @@ export function ScenePage({ sceneId }: { sceneId: string }) {
         </Note>
       )}
 
-      <ScenePreparation sceneId={sceneId} />
+      <ScenePreparation sceneId={sceneId} missingInputs={validation?.checks?.some(check => check.check_id === "images.missing" || check.check_id === "lidar.missing")} />
       <div className="workspace-grid">
-      <section className="panel">
+      <section className="panel scene-tabs-panel">
         <Tabs<Tab>
           value={tab}
           onChange={setTab}
@@ -101,7 +110,7 @@ export function ScenePage({ sceneId }: { sceneId: string }) {
             { value: "runs", label: t("scene.tab.runs"), badge: runs.data?.total },
           ]}
         />
-        <div className="panel-body">
+        <div className="panel-body scene-tab-content">
           {tab === "frames" &&
             (kaggle ? (
               <div className="stack" style={{ gap: 8 }}>
@@ -122,7 +131,7 @@ export function ScenePage({ sceneId }: { sceneId: string }) {
             />
           )}
           {tab === "cameras" && (
-            <div className="stack" style={{ gap: 10 }}>
+            <div className="stack scene-camera-content" style={{ gap: 18 }}>
             <SceneRig sceneId={sceneId} />
             <p className="small muted row wrap" style={{ gap: 6 }}>
               {(() => {
@@ -169,7 +178,11 @@ export function ScenePage({ sceneId }: { sceneId: string }) {
               <Empty title={t("scene.checks.none")} action={<button className="btn" onClick={revalidate}>{t("scene.action.validate")}</button>} />
             ) : (
               <div className="stack" style={{ gap: 12 }}>
-                <p>{t("scene.checks.summary", { errors: validation.summary.errors, warnings: validation.summary.warnings })}</p>
+                <Note kind={validation.summary.errors ? "error" : validation.summary.warnings ? "warn" : "success"}
+                  title={t("scene.checks.summary", { errors: validation.summary.errors, warnings: validation.summary.warnings })}>
+                  {t("scene.checks.help")}
+                </Note>
+                {validation.checks?.some(check => check.check_id === "images.missing" || check.check_id === "lidar.missing") && <Note kind="warn" title={t("scene.prepare.missing_title")}>{t("scene.checks.missing_help")}</Note>}
                 <div className="table-wrap">
                   <table>
                     <tbody>
@@ -177,9 +190,13 @@ export function ScenePage({ sceneId }: { sceneId: string }) {
                         <tr key={i}>
                           <td className="nowrap">
                             <span className={`status check-${check.severity}`}>{check.check_id}</span>
+                            <InfoTip label={t("scene.checks.type_info")}>{t(`scene.checks.severity.${check.severity}`)}</InfoTip>
                           </td>
                           <td className="muted nowrap">{check.camera_id ?? ""}</td>
-                          <td>{check.message}</td>
+                          <td>
+                            {check.message}
+                            {typeof check.details?.count === "number" && <p className="small muted">{t("scene.checks.affected_frames", { count: check.details.count })}</p>}
+                          </td>
                         </tr>
                       ))}
                     </tbody>
@@ -189,7 +206,7 @@ export function ScenePage({ sceneId }: { sceneId: string }) {
                 {!kaggle && <EgoMaskEditor sceneId={sceneId} />}
               </div>
             ))}
-            <ReadinessList items={scene.data.readiness ?? []} />
+            <section className="scene-readiness"><h2>{t("scene.readiness.title")}</h2><ReadinessList items={scene.data.readiness ?? []} /></section>
           </>}
           {tab === "runs" &&
             (runs.data?.total ? (
@@ -222,8 +239,7 @@ export function ScenePage({ sceneId }: { sceneId: string }) {
             ))}
         </div>
       </section>
-      <aside className="inspector">
-        <SceneRoad sceneId={sceneId} />
+      <aside className="inspector scene-inspector">
         <h2>{t("workspace.details")}</h2>
         <dl className="facts">
           <div><dt>{t("scene.facts.source")}</dt><dd>{`${manifest.source.dataset} · ${manifest.source.sequence_id}`}</dd></div>
@@ -242,6 +258,7 @@ export function ScenePage({ sceneId }: { sceneId: string }) {
           {manifest.cameras.map((camera) => <p key={camera.camera_id} className="small muted" style={{ marginTop: 8 }}>{camera.camera_id} · {camera.model}</p>)}
           <button className="btn ghost sm" style={{ marginTop: 8 }} onClick={() => setTab("cameras")}>{t("scene.tab.cameras")}</button>
         </div>
+        <SceneRoad sceneId={sceneId} />
       </aside>
       </div>
 
@@ -383,12 +400,12 @@ function Frames({ sceneId, numFrames, splits }: { sceneId: string; numFrames: nu
   };
 
   return (
-    <div className="stack" style={{ gap: 15 }} onKeyDown={onKey}>
-      <div className="row wrap" style={{ gap: 15 }}>
+    <div className="stack scene-frames" onKeyDown={onKey}>
+      <div className="scene-playback">
         <button className="btn icon" onClick={() => setPlaying((p) => !p)} aria-label={t(playing ? "scene.frames.pause" : "scene.frames.play")}>
           {playing ? <Pause size={19} /> : <Play size={19} />}
         </button>
-        <div className="grow stack" style={{ gap: 6, minWidth: 276 }}>
+        <div className="stack scene-timeline">
           <div
             className="timeline"
             onClick={(e) => {
@@ -406,12 +423,12 @@ function Frames({ sceneId, numFrames, splits }: { sceneId: string; numFrames: nu
           </div>
           <input type="range" min={0} max={last} value={frame} onChange={(e) => setFrame(Number(e.target.value))} aria-label={t("scene.frames.frame", { frame, last })} />
         </div>
-        <span className="dense nowrap" style={{ minWidth: 113 }}>
+        <span className="scene-frame-position">
           {t("scene.frames.frame", { frame, last })}
           <span className="small faint" style={{ marginLeft: 8 }}>{t("scene.frames.fps", { fps: PLAY_FPS })}</span>
           {kind && <span className={`tag ${kind === "test" ? "warn" : ""}`} style={{ marginLeft: 8 }}>{kind}</span>}
         </span>
-        <label className="field" style={{ minWidth: 227 }}>
+        <label className="field scene-split-select">
           <span>{t("scene.frames.split")}</span>
           <select value={splitId} onChange={(e) => setSplitId(e.target.value)}>
             <option value="">{t("scene.frames.none")}</option>
@@ -421,15 +438,15 @@ function Frames({ sceneId, numFrames, splits }: { sceneId: string; numFrames: nu
           </select>
         </label>
       </div>
-      <div className="row wrap" style={{ gap: 8, alignItems: "center" }}>
+      <div className="scene-frame-tools">
         <span className="small muted">
           {t("scene.tools.title")}
           <InfoTip>{t("scene.tools.help")}</InfoTip>
         </span>
-        <button className={`btn sm${lidar ? " primary" : ""}`} type="button" onClick={() => (setLidar(!lidar), setToolError(null))}>
+        <button className={`btn sm${lidar ? " primary" : ""}`} type="button" aria-pressed={lidar} onClick={() => (setLidar(!lidar), setToolError(null))}>
           {t("scene.tools.lidar")}
         </button>
-        <button className={`btn sm${panorama ? " primary" : ""}`} type="button" onClick={() => (setPanorama(!panorama), setToolError(null))}>
+        <button className={`btn sm${panorama ? " primary" : ""}`} type="button" aria-pressed={panorama} onClick={() => (setPanorama(!panorama), setToolError(null))}>
           {t("scene.tools.panorama")}
         </button>
         {(lidar || panorama) && playing && <span className="small faint">{t("scene.tools.paused_only")}</span>}
@@ -527,14 +544,14 @@ function Splits({
   };
 
   return (
-    <div className="grid-2">
+    <div className="grid-2 scene-splits">
       <Panel title={t("scene.splits.title")}>
         <div className="stack" style={{ gap: 10 }}>
           {splits.length === 0 && <p className="muted">{t("scene.splits.none")}</p>}
           {splits.map((id) => (
             <div key={id} className="split-row">
               <span className="grow stack" style={{ gap: 2, minWidth: 0 }}>
-                <span className="id ellipsis">{id}</span>
+                <span className="id scene-split-name">{id}</span>
                 {splitCameras[id] && (
                   <span className="small muted ellipsis">
                     {lensSummary(splitCameras[id].map(modelOf), t)} · {splitCameras[id].join(", ")}

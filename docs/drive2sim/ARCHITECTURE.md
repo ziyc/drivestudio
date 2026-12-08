@@ -1618,3 +1618,17 @@ phát hoặc mô hình cảm biến được xác thực.
 `approaches/nurec_hybrid_full.yaml`; câu lệnh Hydra vẫn do `external/nurec/full.py` dựng. Không
 thêm module hoặc đổi định dạng cache. **Tiến độ.** Sửa đường gọi và thêm test local; chưa chạy
 lại Docker/NuRec trên GPU để xác nhận xuất artifact thật.
+
+### Chỉnh bố cục chi tiết cảnh (08/12/2026)
+
+`ScenePage.tsx` giữ các tab, API và state hiện tại; `ScenePreparation.tsx` dùng Panel, field và
+Note chung, chia hai nhóm công việc trong details/summary gốc của trình duyệt. Chuẩn bị được
+thu gọn ban đầu để ưu tiên xem dữ liệu; người dùng mở lại ngay trên trang. CSS giới hạn trong
+trang cảnh và component chuẩn bị ở `appearance.css`, dùng token của Classic/Workspace và
+sáng/tối. Ưu điểm là giảm dồn trường và giữ ảnh đúng tỷ lệ; cái giá là thêm một thao tác mở
+phần chuẩn bị. Không thêm module, thư viện, API hoặc định dạng lưu trữ.
+
+Hướng dẫn chuẩn bị dùng InfoTip chung cho từng trường và đoạn mô tả nhìn thấy ngay cho từng
+nhóm. Cảnh thiếu ảnh/LiDAR được nhắc dựa trên check_id hiện có, không suy từ manifest. Sau
+validate chuyển tới tab báo cáo để tránh chỉ hiện một thông báo tổng số. Không đổi backend
+kiểm tra hoặc tự khôi phục file. Tên lựa chọn cache được rút gọn, value vẫn là khoá gốc.
