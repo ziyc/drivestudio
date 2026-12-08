@@ -196,7 +196,7 @@ def test_build_command_translates_split(tmp_path: Path) -> None:
         option(build_command(off, split, manifest, view_root, output_dir), "logging.eval_at")
         == "[]"
     )
-    # sửa mất xe (docs/experiments/long_drive_fullopt_vast.md mục 4.1): mặc định không đặt gì
+    # sửa mất xe (docs/experiments/SUMMARY.md mục 7.2): mặc định không đặt gì
     assert not any("clamp_out_of_bound" in part for part in command)
     assert not any("prune_opacity_exclude" in part for part in command)
     fix = TrainDrivestudioParams(

@@ -93,7 +93,7 @@ GEER_CHANGES = {
     "trainer.gaussian_ctrl_general_cfg.densify_grad_thresh",
 }
 # Lịch dài 81k bước của run tối ưu đầy đủ cảnh dài: mọi mốc của lịch 30k nhân 2,7
-# (docs/experiments/long_drive_fullopt_vast.md mục 2.1).
+# (docs/experiments/SUMMARY.md mục 7.3).
 LONG_SCHEDULE = {
     "trainer.optim.num_iters": 81000,
     "trainer.gaussian_ctrl_general_cfg.stop_split_at": 40500,
