@@ -1,6 +1,7 @@
 """Kiểm tra nhánh Hybrid "Instant NuRec + NuRec": lệnh NuRec, đọc metrics, gom clip, tìm run."""
 
 import os
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -142,3 +143,27 @@ def test_nurec_runs_have_no_gpu_frame_server(tmp_path: Path, stages: list[str]) 
     assert not gpu_render_supported(tmp_path)
     (tmp_path / "d2s" / "stages" / "train.drivestudio").mkdir()
     assert gpu_render_supported(tmp_path)
+
+
+def test_docker_problem_explains_missing_docker_group(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(full.shutil, "which", lambda name: "/usr/bin/docker")
+    denied = subprocess.CompletedProcess(
+        [], 1, "", "permission denied while trying to connect to the docker API"
+    )
+    monkeypatch.setattr(full.subprocess, "run", lambda *args, **kwargs: denied)
+    assert "nhóm docker" in full.docker_problem()
+    ok = subprocess.CompletedProcess([], 0, "29.3.0\n", "")
+    monkeypatch.setattr(full.subprocess, "run", lambda *args, **kwargs: ok)
+    assert full.docker_problem() is None
+
+
+def test_install_full_nurec_refused_without_docker(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from drive2sim.engine import env_install
+
+    monkeypatch.setattr(env_install.sys, "platform", "linux")
+    monkeypatch.setattr(full, "docker_problem", lambda: "chưa thuộc nhóm docker")
+    flow = env_install.InstallFlow(tmp_path, gpus=lambda: [("RTX", 49140, "580")])
+    with pytest.raises(ValueError, match="nhóm docker"):
+        flow.preflight("nurec_full")

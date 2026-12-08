@@ -115,3 +115,38 @@ def test_xsim_check_includes_main_environment_and_smpl(
     assert ids.count("gpu") == 1 and {"pytorch", "smpl_model", "xsim_env"} <= set(ids)
     assert result["level"] == "missing" and result["env"] == "xsim"
     assert "install_main.sh" in result["message"] and "install_xsim.sh" not in result["message"]
+
+
+def patch_nurec(
+    monkeypatch: pytest.MonkeyPatch, instant_ok: bool, full_problems: list[str]
+) -> None:
+    """Giả kết quả kiểm tra Instant NuRec và NuRec đầy đủ."""
+    from drive2sim.external import nurec
+    from drive2sim.external.nurec import full
+
+    level = "ok" if instant_ok else "missing"
+    checks = [
+        {"id": "nurec_source", "level": level, "found": None, "expected": None},
+        {"id": "nurec_env", "level": "ok", "found": None, "expected": None},
+    ]
+    monkeypatch.setattr(environment, "_gpus", lambda: [("RTX 6000 Ada", 49140, "580")])
+    monkeypatch.setattr(nurec, "environment_checks", lambda: [dict(c) for c in checks])
+    monkeypatch.setattr(full, "environment_problems", lambda: list(full_problems))
+
+
+def test_only_full_nurec_missing_installs_full_script(monkeypatch: pytest.MonkeyPatch) -> None:
+    patch_nurec(monkeypatch, instant_ok=True, full_problems=["chưa build image"])
+    result = environment.environment_check("external:nurec", needs_nurec_full=True)
+    assert result["level"] == "missing" and result["env"] == "nurec"
+    assert result["install_env"] == "nurec_full"
+    assert result["install"] == "bash envs/install_nurec_full.sh"
+    assert "install_nurec_full.sh" in result["message"]
+
+
+def test_instant_nurec_missing_installs_it_first(monkeypatch: pytest.MonkeyPatch) -> None:
+    patch_nurec(monkeypatch, instant_ok=False, full_problems=["chưa build image"])
+    result = environment.environment_check("external:nurec", needs_nurec_full=True)
+    assert result["install_env"] == "nurec"
+    assert result["install"] == "bash envs/install_nurec.sh"
+    patch_nurec(monkeypatch, instant_ok=True, full_problems=[])
+    assert environment.environment_check("external:nurec")["install_env"] == "nurec"

@@ -41,6 +41,7 @@ INSTALL_STEPS = {
     "main": "conda env create -f envs/main.yml && conda activate drive2sim && "
     "bash envs/install_main.sh",
     "nurec": "bash envs/install_nurec.sh",
+    "nurec_full": "bash envs/install_nurec_full.sh",
     "xsim": "bash envs/install_xsim.sh",
 }
 REMOTE_HINT = "hoặc chạy trên GPU của Kaggle, Colab: --executor kaggle hoặc --executor colab"
@@ -95,8 +96,11 @@ def environment_check(
             thiếu file thì ``warn`` thay vì ``missing``.
 
     Returns:
-        ``{"env": tên hoặc None, "file", "install", "level": "ok" | "warn" | "missing",
-        "checks": [{"id", "level", "found", "expected"}], "message"}``. ``env`` là ``None`` khi
+        ``{"env": tên hoặc None, "file", "install", "install_env", "level": "ok" | "warn" |
+        "missing", "checks": [{"id", "level", "found", "expected"}], "message"}``. ``install`` là
+        lệnh cài phần đang thiếu, ``install_env`` là khoá của ``env_install.SCRIPTS`` mà nút cài
+        của Studio chạy (khác ``env`` khi chỉ thiếu NuRec đầy đủ: ``nurec_full``). ``env`` là
+        ``None`` khi
         codebase không cần môi trường GPU (``checks`` rỗng, ``level`` ``ok``). ``message`` là câu
         báo lỗi tiếng Việt khi ``level`` là ``missing`` (``missing_environment_message``), không
         thì ``None``.
@@ -107,6 +111,7 @@ def environment_check(
             "env": None,
             "file": None,
             "install": None,
+            "install_env": None,
             "level": "ok",
             "checks": [],
             "message": None,
@@ -174,6 +179,7 @@ def environment_check(
         "env": env,
         "file": f"envs/{env}.yml",
         "install": f"bash envs/install_{env}.sh",
+        "install_env": env,
         "level": level,
         "checks": checks,
     }
@@ -212,10 +218,17 @@ def _nurec_check(needs_full: bool = False) -> dict[str, Any]:
         )
     levels = {check["level"] for check in checks}
     level = "missing" if "missing" in levels else "warn" if "warn" in levels else "ok"
+    # Chỉ còn thiếu NuRec đầy đủ (Instant NuRec đã đủ): nút cài và lệnh gợi ý phải là
+    # install_nurec_full.sh; chạy lại install_nurec.sh không sửa được gì. Thiếu cả hai thì cài
+    # Instant NuRec trước, kiểm tra lại sẽ chỉ còn mục nurec_full.
+    others_missing = any(c["level"] == "missing" and c["id"] != "nurec_full" for c in checks)
+    full_missing = any(c["id"] == "nurec_full" and c["level"] == "missing" for c in checks)
+    install_env = "nurec_full" if full_missing and not others_missing else "nurec"
     result: dict[str, Any] = {
         "env": "nurec",
         "file": str(nurec.nurec_dir()),
-        "install": INSTALL_STEPS["nurec"],
+        "install": INSTALL_STEPS[install_env],
+        "install_env": install_env,
         "level": level,
         "checks": checks,
     }
@@ -251,6 +264,7 @@ def _xsim_check(main: dict[str, Any]) -> dict[str, Any]:
         "env": "xsim",
         "file": str(xsim.xsim_dir()),
         "install": INSTALL_STEPS["xsim"],
+        "install_env": "xsim",
         "level": level,
         "checks": checks,
     }
@@ -291,7 +305,8 @@ def missing_environment_message(env: dict[str, Any]) -> Optional[str]:
         fixes.append(f"cài môi trường chính: {INSTALL_STEPS['main']}")
     if any(not (main_missing and c["id"] in _MAIN_PACKAGES) for c in packages):
         fixes.append(
-            f"cài: {INSTALL_STEPS.get(env['env'], env['install'])}, rồi chạy lại lệnh trong "
+            f"cài: {INSTALL_STEPS.get(env.get('install_env') or env['env'], env['install'])}, "
+            "rồi chạy lại lệnh trong "
             "môi trường đó"
         )
     if any(c["id"] == "smpl_model" for c in missing):
