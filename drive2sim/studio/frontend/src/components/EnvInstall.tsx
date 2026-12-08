@@ -55,7 +55,9 @@ export function EnvInstall({ env, onDone }: { env: string; onDone?: () => void }
 
   const start = async (fromStep: number) => {
     const key =
-      env === "nurec" || env === "xsim" ? `env.install.confirm_${env}` : "env.install.confirm";
+      env === "nurec" || env === "xsim" || env === "nurec_full"
+        ? `env.install.confirm_${env}`
+        : "env.install.confirm";
     if (!window.confirm(t(key, { env, python: install?.python ?? "" }))) return;
     setError(null);
     try {
@@ -72,9 +74,12 @@ export function EnvInstall({ env, onDone }: { env: string; onDone?: () => void }
     }
   };
 
-  const step = install?.step ?? 0;
+  // Studio giữ một lần cài cho cả app: kết quả (xong, lỗi, log) của lần cài môi trường khác thì
+  // không hiện ở đây, ví dụ lần cài nurec vừa xong không được báo thành "cài xong" cho nurec_full.
+  const finished = install && install.env === env ? install : null;
+  const step = (running ? install?.step : finished?.step) ?? 0;
   const steps = install?.steps ?? 0;
-  const resumable = (install?.state === "failed" || install?.state === "cancelled") && step > 1;
+  const resumable = (finished?.state === "failed" || finished?.state === "cancelled") && step > 1;
   const pct = steps ? (100 * Math.max(0, step - 1)) / steps : 0;
   return (
     <div className="stack" style={{ gap: 6 }}>
@@ -113,12 +118,12 @@ export function EnvInstall({ env, onDone }: { env: string; onDone?: () => void }
             <Download size={14} />
             {t("env.install.start")}
           </button>
-          {install?.state === "succeeded" && <span className="small ok-ink">{t("env.install.done")}</span>}
-          {install?.state === "failed" && <span className="small bad-ink">{t("env.install.failed", { step })}</span>}
-          {install?.state === "cancelled" && <span className="small muted">{t("env.install.cancelled")}</span>}
+          {finished?.state === "succeeded" && <span className="small ok-ink">{t("env.install.done")}</span>}
+          {finished?.state === "failed" && <span className="small bad-ink">{t("env.install.failed", { step })}</span>}
+          {finished?.state === "cancelled" && <span className="small muted">{t("env.install.cancelled")}</span>}
         </div>
       )}
-      {install && install.state !== "idle" && install.log && (
+      {install && (running || finished) && install.state !== "idle" && install.log && (
         <details open={install.state === "failed"}>
           <summary className="small" style={{ cursor: "pointer" }}>
             {t("env.install.log", { path: install.log_path ?? "" })}

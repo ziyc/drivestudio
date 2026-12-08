@@ -83,23 +83,19 @@ interface GpuViewerStatus {
   run_id: string | null;
   host?: string | null;
   port?: number | null;
+  kind?: "viewer" | "frames" | null;
   url: string | null;
   exit_code: number | null;
   log: string;
 }
 
-/** Dựng URL viewer GPU phù hợp với địa chỉ mà trình duyệt đang mở Studio.
- *  Trên mạng riêng (--host <IP>), trình duyệt mở Studio bằng IP server nên iframe cũng cần gọi
- *  cổng viewer tại đúng hostname đó thay vì 127.0.0.1. */
-function resolveViewerUrl(viewer: GpuViewerStatus): string | null {
-  if (!viewer.url) return null;
-  if (!viewer.port) return viewer.url;
-  const pageHost = window.location.hostname;
-  const isLoopbackPage = pageHost === "127.0.0.1" || pageHost === "localhost" || pageHost === "::1";
-  if (!isLoopbackPage && viewer.host && viewer.host !== "127.0.0.1") {
-    return `${window.location.protocol}//${pageHost}:${viewer.port}/`;
-  }
-  return viewer.url;
+/** Đường nhúng viewer GPU: luôn qua Studio (``/api/gpu-viewer/proxy/``), vì viewer chỉ nghe
+ *  127.0.0.1 trên máy chạy Studio; mở Studio từ máy khác (Tailscale, SSH) thì trình duyệt không tới
+ *  được cổng riêng của viewer. ``port`` và ``run`` trong query chỉ để iframe nạp lại khi viewer
+ *  được bật lại (viser bỏ query khi dựng địa chỉ websocket). */
+function viewerProxyUrl(viewer: GpuViewerStatus): string {
+  const query = new URLSearchParams({ run: viewer.run_id ?? "", port: String(viewer.port ?? "") });
+  return `/api/gpu-viewer/proxy/?${query.toString()}`;
 }
 
 interface RenderCheck {
@@ -1149,7 +1145,9 @@ function RenderCheckPanel({ runId, hasVideo }: { runId: string; hasVideo: boolea
   const check = useApi<RenderCheck>(`/api/runs/${seg(runId)}/render-check`);
   const [viewer, setViewer] = useState<GpuViewerStatus | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
-  const mine = viewer && viewer.run_id === runId ? viewer : null;
+  // Frame server (mode Kết hợp) cũng hiện trong cùng trạng thái; nó không phải viewer, nhúng
+  // nó vào iframe chỉ ra JSON 409, nên chỉ coi là "của mình" khi đúng loại viewer.
+  const mine = viewer && viewer.run_id === runId && viewer.kind !== "frames" ? viewer : null;
 
   // Hỏi trạng thái viewer: lần đầu, rồi mỗi giây khi đang khởi động.
   useEffect(() => {
@@ -1180,7 +1178,7 @@ function RenderCheckPanel({ runId, hasVideo }: { runId: string; hasVideo: boolea
     }
   };
 
-  const viewerUrl = mine?.state === "running" ? resolveViewerUrl(mine) : null;
+  const viewerUrl = mine?.state === "running" ? viewerProxyUrl(mine) : null;
   if (mine?.state === "running" && viewerUrl) {
     return (
       <div className="gpu-frame">
