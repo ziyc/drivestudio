@@ -426,3 +426,14 @@ vào này, tool phải báo lỗi trước bước sinh dữ liệu phụ và hu
 lỗi khi xuất. Người dùng có thể chủ động tắt lựa chọn để thử xuất cảnh camera; LiDAR vẫn có thể
 dùng làm dữ liệu huấn luyện, nhưng artifact không phục vụ render LiDAR model-free. Không tự tạo
 tia không phản hồi hoặc âm thầm tắt khả năng LiDAR.
+
+### Trang chi tiết cảnh (08/12/2026)
+
+Trang cảnh hiển thị nguồn, số khung và camera dưới tên cảnh. Phần chuẩn bị cảnh có thể mở/thu
+gọn; bên trong tách gán nhãn đối tượng và dựng lớp đường, nêu rõ dữ liệu sẵn có. Thanh phát,
+split và công cụ kiểm tra có khu vực riêng; ảnh camera giữ đầy đủ tỷ lệ và xếp hai cột trên
+màn rộng, một cột trên màn hẹp. Các tab và hành động hiện có được giữ nguyên.
+
+Phần chuẩn bị nêu rõ đây là bước bổ sung tuỳ nhu cầu, không phải nạp lại dữ liệu hay train
+Gaussian. Có hướng dẫn cho mô hình gán nhãn, nhãn dựng đường, hình học và phạm vi lớp đường.
+Kiểm tra lại mở tab Kiểm tra; báo cáo giải thích số mục lỗi và số khung bị ảnh hưởng.

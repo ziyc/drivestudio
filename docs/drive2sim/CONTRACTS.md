@@ -1689,3 +1689,14 @@ HTTP và websocket `/api/gpu-viewer/proxy` kết nối tới địa chỉ trong 
   hình cảm biến. Phạm vi được lưu trong `train_stats.json`.
 - Chỉ áp kiểm tra sớm cho nguồn KITTI-360 mà converter của repo đã xác định là returns-only;
   nguồn khác vẫn cần kiểm chứng hợp đồng LiDAR của NVIDIA. Run cũ và cache không bị sửa.
+
+### Trình bày chi tiết cảnh (08/12/2026)
+
+Thay đổi bố cục cảnh không đổi API, payload prepare, split hay tham số run. Phần chuẩn bị
+dùng details/summary, mặc định thu gọn và điều khiển được bằng bàn phím. Trạng thái dữ liệu
+được dịch qua khoá `scene.prepare.data.*` ở cả vi/en; lựa chọn backend và cache vẫn gửi
+nguyên định danh. Tab tiếp tục lưu trong URL theo hợp đồng hiện hành.
+
+Trong báo cáo kiểm tra, details.count là số khung bị ảnh hưởng của một mục, không phải số
+lỗi. Giao diện mở tab checks sau validate, giữ báo cáo gốc và hiển thị hướng dẫn khi có
+images.missing hoặc lidar.missing. Tooltip hỗ trợ chuột, bàn phím và chạm qua InfoTip chung.
