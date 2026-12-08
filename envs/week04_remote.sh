@@ -39,7 +39,8 @@ extras() {
     fi
     sleep 60
   done
-  bash envs/install_mcgs.sh
+  # SKIP_MCGS=1 bỏ MCGS-SLAM khi lượt chạy không cần (mất >20 phút khi mạng chậm).
+  [ -n "${SKIP_MCGS:-}" ] || bash envs/install_mcgs.sh
   bash envs/install_nurec.sh
   # Tiền xử lý Waymo cần tensorflow 2.11 + waymo-open-dataset, không hợp với env chính: venv riêng
   # (Python 3.10) có drive2sim, các gói ingest như notebook ingest Kaggle, và devkit Waymo.
