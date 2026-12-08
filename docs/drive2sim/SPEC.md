@@ -417,3 +417,12 @@ viewer có thể nghe trên loopback, mọi interface hoặc một IP mạng ri�
 Khi Instant NuRec đã sẵn sàng nhưng thiếu NuRec đầy đủ, nút cài phải chạy đúng bộ cài NuRec đầy
 đủ. Công cụ kiểm Docker daemon và quyền truy cập trước khi bắt đầu; trạng thái hoàn thành của
 một môi trường không được hiển thị như kết quả cài môi trường khác.
+
+### Xuất mẫu tia LiDAR của NuRec đầy đủ (08/12/2026)
+
+`nurec_hybrid_full` có lựa chọn `export_lidar_firing_patterns`, mặc định bật. Converter KITTI-360
+hiện chỉ giữ điểm có phản hồi, không có mẫu phát tia đầy đủ hoặc mô hình cảm biến LiDAR. Với đầu
+vào này, tool phải báo lỗi trước bước sinh dữ liệu phụ và huấn luyện NuRec, thay vì chạy hết rồi
+lỗi khi xuất. Người dùng có thể chủ động tắt lựa chọn để thử xuất cảnh camera; LiDAR vẫn có thể
+dùng làm dữ liệu huấn luyện, nhưng artifact không phục vụ render LiDAR model-free. Không tự tạo
+tia không phản hồi hoặc âm thầm tắt khả năng LiDAR.

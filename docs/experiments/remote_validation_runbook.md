@@ -112,7 +112,9 @@ phút trên 16 nhân.
 
 ```bash
 bash envs/install_nurec_full.sh
-d2s run start nurec_hybrid_full --scene kitti360_0003_long --split every8_stereo_long
+# Chỉ dùng khi chủ động chấp nhận artifact camera không có firing pattern để render LiDAR:
+d2s run start nurec_hybrid_full --scene kitti360_0003_long --split every8_stereo_long \
+  --set export_lidar_firing_patterns=false
 ```
 
 Những chỗ phải kiểm tra, vì tài liệu không nói rõ:
@@ -150,3 +152,25 @@ checkpoint chỉ mang về nếu cần render lại.
 | Manifest tái lập | `drive2sim/scripts/repro_manifest.py` | `tests/drive2sim/scripts/test_repro_manifest.py` |
 | Hybrid Instant NuRec + NuRec | `drive2sim/external/nurec/full.py`, `tools/nurec_dev.sh`, `envs/install_nurec_full.sh`, stage `train.nurec_full`, `eval.nurec_full`, `render.nurec_full_video`, `approaches/nurec_hybrid_full.yaml` | `tests/drive2sim/stages/test_nurec_full.py` |
 | Đặt tham số khi xuất lại | `d2s export ... --set KHOÁ=GIÁ_TRỊ` | `tests/drive2sim/cli/test_export_sets.py` |
+
+### Lỗi export LiDAR sau lượt train 07/12 — kiểm trước khi chạy lại
+
+Bản ghi của lượt `20261207-101847-nurec_hybrid_full-4237` cho thấy đã tới 30.000 bước rồi lỗi
+`Could not serialize all required model-free lidar firing patterns`. Converter KITTI-360 chỉ
+ghi điểm có phản hồi và không khai mô hình LiDAR; NuRec từ chối dùng bản ghi đó như mẫu phát tia
+đầy đủ. Không coi run này là đã có checkpoint/USDZ cuối hoặc điểm đánh giá.
+
+Từ bản sửa 08/12, giữ `export_lidar_firing_patterns=true` sẽ chặn nguồn KITTI-360 này trước aux-data
+và train. Chỉ đặt `false` tường minh khi thử xuất camera; NuRec nhận
+`++checkpoint.artifact.firing_patterns.enabled=false`. Cần kiểm lại `parsed.yaml`, USDZ,
+checkpoint, ảnh render và metrics sau lần chạy GPU mới. Không tự thêm tia có khoảng cách 0
+vào dữ liệu để vượt kiểm tra: hướng và thời gian của tia phải có nguồn xác thực.
+
+Nguồn kiểm tra tại commit NVIDIA `ffce3667841691c7fe2ca763c5c10e2949c8ca0e`:
+- `nurec/utils/lidar_pattern_recovery.py`: từ chối record chỉ có returns.
+- `nurec/utils/io/firing_patterns.py`: bỏ serializer khi firing patterns bị tắt.
+- `nurec/config/checkpoint.py`: cờ `checkpoint.artifact.firing_patterns.enabled` và giới hạn
+  không render được model-free LiDAR khi không xuất pattern.
+
+Đã tái hiện lỗi bằng module recovery nguyên bản của NVIDIA trên fixture CPU returns-only;
+đã kiểm đường gọi stage bằng mock, không chạy Docker, GPU thuê hay export USDZ thật.

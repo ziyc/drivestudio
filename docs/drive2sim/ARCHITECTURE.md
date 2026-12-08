@@ -1596,3 +1596,25 @@ Tailscale/SSH thực tế. Không chạy build image Docker hay huấn luyện N
 `studio/api/app.py` lấy địa chỉ viewer từ trạng thái. `engine/environment.py` chọn bộ cài,
 `engine/env_install.py` kiểm điều kiện và `external/nurec/full.py` kiểm Docker. Các phần này đã
 được tích hợp vào nhánh review, kèm test hồi quy và frontend build chung cho hai bản sửa.
+
+### Chặn lỗi xuất LiDAR của NuRec trước huấn luyện (08/12/2026)
+
+**Nguyên nhân.** Converter KITTI-360 ghi `model_element=None`, khoảng cách đều dương và bỏ điểm
+gần cảm biến; dữ liệu không chứa tia đã phát nhưng không có phản hồi. NuRec commit
+`ffce3667841691c7fe2ca763c5c10e2949c8ca0e` mặc định xuất firing patterns;
+`nurec/utils/lidar_pattern_recovery.py` từ chối bản ghi chỉ có phản hồi khi xuất artifact.
+
+**Quyết định.** Giữ kiểm tra của NVIDIA và mặc định yêu cầu mẫu tia đầy đủ. Stage kiểm sớm nguồn
+KITTI-360 đã biết không đáp ứng; thêm lựa chọn tường minh bỏ firing-pattern export khi người
+dùng chỉ cần artifact camera. Không sửa converter để bịa tia hoặc khai mô hình LiDAR ước lượng
+như calibration thật.
+
+**Ưu điểm.** Tránh tốn cả lượt train rồi mới phát hiện lỗi; có đường thử xuất camera mà vẫn dùng
+LiDAR để train. **Đánh đổi.** Bỏ export firing pattern làm artifact không render được model-free
+LiDAR, nên chỉ được bật theo lựa chọn người dùng. Muốn giữ năng lực đó phải có nguồn chứa đủ tia
+phát hoặc mô hình cảm biến được xác thực.
+
+**Chỗ đặt code.** Kiểm nguồn ở `stages/train/nurec_full.py`; option ở
+`approaches/nurec_hybrid_full.yaml`; câu lệnh Hydra vẫn do `external/nurec/full.py` dựng. Không
+thêm module hoặc đổi định dạng cache. **Tiến độ.** Sửa đường gọi và thêm test local; chưa chạy
+lại Docker/NuRec trên GPU để xác nhận xuất artifact thật.

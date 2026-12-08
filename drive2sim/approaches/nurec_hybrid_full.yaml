@@ -4,11 +4,11 @@
 # NuRec chạy trong Docker (envs/install_nurec_full.sh), cần GPU > 24 GB; chấm bằng mode=val và render
 # bằng lệnh render của NuRec, vì NuRec ra USDZ chứ không ra PLY. Khung test của split không vào train
 # (sampler holdout của NuRec), val chấm đúng các khung đó với PSNR, SSIM, LPIPS.
-# Chưa chạy thật lần nào: docs/experiments/remote_validation_runbook.md mục E.
+# Lượt 07/12 đã train nhưng lỗi xuất mẫu tia LiDAR; xem runbook mục E.
 schema_version: d2s-approach/0.3
 approach_id: nurec_hybrid_full
 name: "Instant NuRec + NuRec"
-version: 0.1.0
+version: 0.1.1
 codebase: external:nurec
 level: L1
 dynamics: option
@@ -70,6 +70,16 @@ options:
       Số epoch NuRec train sau khi khởi tạo từ Instant NuRec (preset NVIDIA: một epoch là 30
       nghìn mẫu). Nhiều epoch thì lâu hơn.
     labels: ["1 epoch", "2 epoch", "4 epoch"]
+  export_lidar_firing_patterns:
+    choices: [true, false]
+    default: true
+    group: detail
+    label: "Xuất mẫu tia LiDAR"
+    help: >-
+      Bật để artifact phục vụ LiDAR không có mô hình cảm biến. KITTI-360 hiện chỉ có các điểm
+      phản hồi nên không đáp ứng; tool báo lỗi trước khi train. Tắt tường minh để thử xuất
+      cảnh camera: vẫn dùng LiDAR để train nhưng artifact không render được LiDAR model-free.
+    labels: ["Có (cần đủ tia phát)", "Không (chỉ xuất camera)"]
   include_dynamic:
     choices: [false, true]
     default: false
@@ -113,5 +123,6 @@ stages:
   - stage: train.nurec_full
     params:
       max_epochs: "${options.nurec_epochs}"
+      export_lidar_firing_patterns: "${options.export_lidar_firing_patterns}"
   - {stage: eval.nurec_full}
   - {stage: render.nurec_full_video}
