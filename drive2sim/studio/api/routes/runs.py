@@ -71,6 +71,7 @@ from drive2sim.kaggle import executor as kaggle_executor
 from drive2sim.stages.commands import CAMERAS_FILE
 from drive2sim.stages.eval.ncore import FIXER_COMPARE_FILE
 from drive2sim.stages.render import carla as carla_stage
+from drive2sim.stages.train.nurec import MERGED_PLY as NUREC_PLY
 from drive2sim.studio.api import preview, video_compare
 from drive2sim.studio.api.events import stream_events
 from drive2sim.studio.api.routes import colab, kaggle
@@ -286,7 +287,7 @@ def _run_assets(workdir: Workdir, record: RunRecord) -> dict[str, bool]:
         and next(stages_dir.glob("train.*/checkpoint_final.pth"), None) is not None
     )
     has_nurec_ply = any(
-        (stages_dir / stage / "merged.ply").is_file()
+        (stages_dir / stage / NUREC_PLY).is_file()
         for stage in ("train.nurec_refine", "train.nurec")
     )
     drivable = _drivable(record, run_dir, has_nurec_ply, has_checkpoint)
@@ -374,10 +375,7 @@ def get_run(run_id: str, request: Request) -> dict:
     data["drivable"] = record.executor == "local" and _drivable(
         record,
         run_dir,
-        any(
-            (stages_dir / s / "merged.ply").is_file()
-            for s in ("train.nurec_refine", "train.nurec")
-        ),
+        any((stages_dir / s / NUREC_PLY).is_file() for s in ("train.nurec_refine", "train.nurec")),
         next(stages_dir.glob("train.*/checkpoint_final.pth"), None) is not None,
     )
     return data
