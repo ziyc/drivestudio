@@ -246,3 +246,5 @@ models/
 
 # Thư mục tạm của engine (cảnh ảo theo run, log chạy tay)
 /.runtime/
+# Ảnh xem thử do script vẽ sơ đồ báo cáo sinh ra
+/docs/final-report/images/src/*.png
