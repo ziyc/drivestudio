@@ -57,8 +57,15 @@ def list_items(args: argparse.Namespace) -> int:
 def install_items(args: argparse.Namespace) -> int:
     """Cài các mục đã chọn (hoặc ``--all``) lần lượt, in log, tóm tắt kết quả.
 
+    Mục ``skipped`` (máy không cài được: thiếu công cụ hệ thống ở ``needs``, không có GPU, cần mục
+    khác trước) chỉ được in kèm lý do, không tính là lỗi (CONTRACTS mục 10). Nếu tính là lỗi thì
+    máy không có ``cargo`` (bỏ qua Argoverse 2) làm ``envs/install.sh --full`` dừng giữa chừng.
+
+    Args:
+        args: Tham số dòng lệnh: ``items``, ``all``, ``skip``, ``workdir``, ``quiet``.
+
     Returns:
-        ``0`` nếu không mục nào lỗi, ``1`` nếu có.
+        ``1`` nếu có mục ``failed``, ngược lại ``0``.
 
     Raises:
         UsageError: Không chọn mục nào, hoặc id lạ.
@@ -82,4 +89,5 @@ def install_items(args: argparse.Namespace) -> int:
         for i in summary["items"]
     ]
     emit(args, summary, "\n".join(lines))
-    return 1 if summary["state"] == "failed" else 0
+    # Không dùng summary["state"]: state "failed" gộp cả mục skipped (trang Thư viện cần thế).
+    return 1 if any(i["result"] == "failed" for i in summary["items"]) else 0

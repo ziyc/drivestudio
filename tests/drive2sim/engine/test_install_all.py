@@ -107,6 +107,29 @@ def test_cli_install_all_prints_summary(
     assert main(["libraries", "install", "nope", "--workdir", str(tmp_path)]) != 0
 
 
+def test_cli_exit_code_is_one_only_for_failed_items_not_skipped_ones(
+    tmp_path: Path,
+    statuses: dict,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture,
+) -> None:
+    # Máy trắng không có cargo: sdk-argoverse bị bỏ qua kèm lý do, không phải lỗi (CONTRACTS
+    # mục 10). Trước đây lệnh thoát 1 nên envs/install.sh --full dừng trước khi tạo lệnh bật
+    # Studio.
+    for key in statuses:
+        statuses[key] = "ok"
+    statuses["sdk-argoverse"] = "missing"
+    monkeypatch.setattr(libraries, "_which", lambda name: None if name == "cargo" else "/x")
+    args = ["libraries", "install", "--all", "--workdir", str(tmp_path), "--quiet"]
+    assert main(args) == 0
+    assert "sdk-argoverse    skipped" in capsys.readouterr().out
+    statuses["sdk-kitti"] = "missing"
+    flow, _ = make_flow(tmp_path, failing=("pykitti",))
+    monkeypatch.setattr("drive2sim.cli.libraries.InstallFlow", lambda log_dir: flow)
+    assert main(args) == 1
+    assert "sdk-kitti        failed" in capsys.readouterr().out
+
+
 def test_remove_stray_tests_package_installed_by_a_dependency(tmp_path: Path) -> None:
     (tmp_path / "tests").mkdir()
     (tmp_path / "tests" / "__init__.py").write_text("")
