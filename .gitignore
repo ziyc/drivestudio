@@ -243,3 +243,6 @@ models/
 
 # Slide phỏng vấn cá nhân; không commit, không push
 /docs/slides/interview/
+
+# Thư mục tạm của engine (cảnh ảo theo run, log chạy tay)
+/.runtime/
