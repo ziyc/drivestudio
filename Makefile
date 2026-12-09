@@ -95,7 +95,7 @@ load_ports() {
 }
 endef
 
-.PHONY: help setup test test-py39 test-gpu test-numeric lint format check types build studio dev demo demo-data down status clean vast-check vast-setup vast-push vast-run vast-status vast-pull
+.PHONY: help setup test test-py39 test-gpu test-server test-numeric lint format check types build studio dev demo demo-data down status clean vast-check vast-setup vast-push vast-run vast-status vast-pull
 
 help:
 	@echo "drive2sim — lệnh có sẵn:"
@@ -104,6 +104,7 @@ help:
 	@echo "  make test-numeric # test số học/video CPU trong môi trường có .[dev,test-numeric]"
 	@echo "  make test-py39   # chạy pytest bằng Python 3.9 (qua uv)"
 	@echo "  make test-gpu    # chạy pytest bằng conda env GPU (GPU_ENV=drive2sim), gồm test cần PyTorch"
+	@echo "  make test-server # test @pytest.mark.server trên máy GPU thật (SERVER_PY, SERVER_WORKDIR)"
 	@echo "  make lint        # ruff check"
 	@echo "  make format      # ruff format"
 	@echo "  make check       # format + lint + test (trước khi commit)"
@@ -149,6 +150,14 @@ test-gpu:
 	"$$GPU_PY" -c "import pytest, httpx" 2>/dev/null || "$$GPU_PY" -m pip install -q pytest httpx; \
 	"$$GPU_PY" -c "import numpy, torch, imageio, imageio_ffmpeg; imageio_ffmpeg.get_ffmpeg_exe()"; \
 	"$$GPU_PY" -m pytest -q -p no:cacheprovider
+
+# Test trên máy GPU thật (đánh dấu @pytest.mark.server): đọc thư mục làm việc thật (chỉ đọc), gọi
+# Apptainer và GPU. SERVER_PY: Python có đủ phụ thuộc Studio; SERVER_WORKDIR: thư mục làm việc.
+SERVER_PY ?= $(PY)
+SERVER_WORKDIR ?= $(HOME)/d2s_work
+test-server:
+	D2S_SERVER_TESTS=1 D2S_SERVER_WORKDIR="$(SERVER_WORKDIR)" "$(SERVER_PY)" -m pytest -q \
+	  -p no:cacheprovider -m server -rs
 
 lint:
 	@uvx ruff check $(LINT_PATHS)
