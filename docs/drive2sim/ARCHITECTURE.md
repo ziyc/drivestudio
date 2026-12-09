@@ -68,6 +68,7 @@ Mỗi quyết định gồm: giải thích công cụ hoặc khái niệm, lý d
 | 2.15 | Ba mô hình camera chuẩn: `opencv_pinhole`, `opencv_fisheye`, `ftheta`; track của approach, preset suy ra từ renderer |
 | 2.16 | Chạy trên VM Google Colab qua executor thứ ba, dùng chung gói job và lệnh chạy với Kaggle |
 | 2.20 | Renderer L2 của dòng DriveStudio bọc `trainer.forward(novel_view=True)`; video quỹ đạo mới là stage `render.novel`, mỗi lần render giữ trong thư mục riêng |
+| 2.23 | NuRec đầy đủ chạy bằng Docker như tài liệu NVIDIA, hoặc Apptainer không cần root khi tài khoản không dùng được Docker |
 
 ### 2.1 Xây tool trong repo `drivestudio_plus`, tái cấu trúc toàn bộ thành một package
 
@@ -794,6 +795,50 @@ kiểm phụ thuộc số học/render rồi chạy cả suite trong môi trư�
   méo; box camera bottom-center đổi về tâm hình học world, yaw quanh z. Cross-camera NMS dùng
   BEV AABB xấp xỉ. Chưa có phép đo chất lượng suy luận model thật trong đợt sửa này.
 
+### 2.23 NuRec đầy đủ chạy bằng Apptainer khi không dùng được Docker (08/12/2026)
+
+- **Khái niệm:** Apptainer (trước là Singularity) chạy container bằng chính user của máy, không
+  cần daemon hay quyền root; dựng image từ image Docker/OCI và một file định nghĩa `.def`; `--nv`
+  gắn driver NVIDIA của máy vào container. Có bản cài không cần root
+  (`install-unprivileged.sh`), cần user namespace không đặc quyền của nhân Linux.
+- **Vấn đề:** NuRec của NVIDIA chỉ hướng dẫn chạy trong Docker. Máy lab dùng chung có Docker
+  nhưng tài khoản không thuộc nhóm `docker` và không có sudo, nên nút cài NuRec đầy đủ báo lỗi
+  và nhánh Hybrid "Instant NuRec + NuRec" không chạy được.
+- **Quyết định:** `full.container_runtime` chọn Docker khi dùng được và đã có image
+  `nurec_dev:local`, sau đó Apptainer khi có `nurec_dev.sif` (thư mục `<D2S_NUREC_FULL_DIR>-apptainer`);
+  `tools/nurec_dev.sh` có hai nhánh với cùng lệnh bazel. `envs/install_nurec_full.sh` bước 2 tự
+  chọn: Docker như cũ, hoặc cài Apptainer không cần root (kèm `tools/rpm2cpio.py` khi máy thiếu
+  `rpm2cpio`), tải image nền bằng `tools/fetch_oci.py` (tải tiếp được; `apptainer pull` lỗi
+  `PROTOCOL_ERROR` ở lớp 6,2 GB), dựng `nurec_dev.sif` từ `tools/nurec_dev.def` (bản Apptainer của
+  `Dockerfile-dev.build`, bỏ phần tạo user, sudo). Máy chỉ cài phần tính toán của driver thì thiếu
+  `libnvidia-encode`, mà `nurec_tools` nạp ngay khi khởi động: bộ cài giải nén thư viện này từ gói
+  driver cùng phiên bản (không cài driver) và gắn vào container.
+- **Sửa chung cho cả hai nhánh:** `nurec_dev.sh` ghi `nurec.bazelrc` như script của NVIDIA (mở thư
+  mục ccache và HOME build cho sandbox của bazel); trước đây file rỗng nên CMake của gsplat dừng ở
+  `ccache: error: Read-only file system`. Clip liên kết vào `data/` của stage nên thư mục đích
+  của liên kết (cache `prep.ncore`) cũng được gắn vào container. Clip KITTI-360 không có thông số
+  cấu tạo LiDAR nên `train.nurec_full` 0.2.0 dùng preset `car2sim_6cam_unstructured_lidar` (tia đo
+  được), góc nhìn dọc HDL-64E −24,8°…+2,0° (datasheet, chưa kiểm với tài liệu KITTI-360) và tắt mẫu
+  bắn tia khi xuất USDZ (cần tia không phản hồi, clip không có; chỉ dùng khi mô phỏng LiDAR). Từ
+  0.2.1, việc tắt này phải do người dùng đặt `export_lidar_firing_patterns=false` tường minh
+  (CONTRACTS, mục tham số xuất mẫu tia); để mặc định thì stage báo lỗi trước khi chạy NuRec.
+- **Riêng Apptainer:** không tách không gian tiến trình, nên server bazel còn sống sau khi
+  container tắt mà mất hệ file; `--max_idle_secs=10` cho server tự tắt.
+- **Ưu điểm:** chạy được trên máy dùng chung không có sudo; cùng mã nguồn, cùng lệnh, cùng cache
+  bazel với nhánh Docker; Docker vẫn là đường chính khi dùng được.
+- **Nhược điểm:** bộ cài dài và phụ thuộc mạng hơn (Apptainer từ EPEL, image nền 11 GB, gói driver
+  khoảng 400 MB khi thiếu NVENC); lúc dựng cần khoảng 40 GB trống, giữ lại `.sif` 12 GB;
+  `nurec_dev.def` phải sửa theo khi NVIDIA đổi `Dockerfile-dev.build`; cần user namespace không đặc
+  quyền.
+- **Kiểm chứng:** máy lab (RTX 6000 Ada 48 GB, driver 580.126.20, 07–08/12/2026): cài Apptainer
+  1.5.5 không cần root, dựng `.sif`, build `//:run //apps:nurec_tools`; `install_nurec_full.sh
+  --from 2` tự chọn Apptainer, bỏ qua phần đã có, build xong. Run `nurec_hybrid_full` qua
+  `d2s run start` đi trọn 5 stage trên KITTI-360 0002 (41 phút; PSNR 16,50, SSIM 0,635, LPIPS
+  0,569 trên khung test chưa thấy; runbook mục E). Lần chạy đó lộ thêm lỗi Apptainer không gắn
+  được thư mục chưa có (`outputs/`), đã sửa bằng `mkdir -p` trước khi gắn. Chưa chạy: nhánh Docker
+  của bộ cài, các bước cài Apptainer, tải image nền và lấy NVENC trên một máy sạch (đã làm tay
+  từng bước trên máy lab).
+
 ## 3. Cấu trúc repo đích
 
 ```
@@ -846,7 +891,7 @@ drivestudio_plus/                          branch drive2sim
 │   ├── colab/                             client.py, executor.py, setup.py, accounts.py, account_helper.py, drive.py, templates/job.sh (mục 2.16)
 │   ├── sim/                               renderer.py, drivestudio_renderer.py (L2), package_scene.py (cảnh từ gói xem trước), package_validation.py (kiểm hợp đồng gói), package_check.py (đo PSNR gói vs renderer theo camera), carla_scene.py, carla_package.py, carla_drivestudio.py, carla_nurec.py, carla_drive.py, road_map.py (bản đồ làn vào gói), opendrive_lanes.py (map.xodr nhiều làn), trajectory.py, chase.py, coverage.py, render_video.py, novel_fixer.py, model_files.py, server/sensorsim.py (L4); actors.py (L3 gói), package_video.py (video gói có phiên bản)
 │   ├── studio/                            api/ (app.py, state.py, events.py, jobs.py, kaggle_watch.py, colab_watch.py, remote_watch.py, carla_drive.py, ego_mask_tool.py, sam2_worker.py, routes/<nhóm>.py); frontend/ (Vite + React: src/pages/, src/components/, src/viewer/, src/live.tsx, src/locales/, src/api/generated/, dist/ đã build); viz/ (khung)
-│   ├── external/                          nurec/ (Instant NuRec, tools/ chạy bằng Python của NuRec), mcgs/ (MCGS-SLAM), fixer/ (run_fixer.py, te_shim/), xsim/ (tạm tắt)
+│   ├── external/                          nurec/ (Instant NuRec, tools/ chạy bằng Python của NuRec; full.py và tools/nurec_dev.sh, nurec_dev.def, fetch_oci.py: NuRec đầy đủ qua Docker hoặc Apptainer, mục 2.23), mcgs/ (MCGS-SLAM), fixer/ (run_fixer.py, te_shim/), xsim/ (tạm tắt)
 │   ├── scripts/                           công cụ phát triển chạy một lần: make_demo.py, check_kitti360_projection.py, convert_custom_scene.py, data_acceptance.py, fisheye_angle_bands.py, setup_benchmark_week04.py, video_layouts.py, setup_long_fullopt.py, chunked_novel.py, novel_metrics.py, compare_long.py, nurec_sky_eval.py
 │   └── cli/                               main.py, output.py; source.py, scene.py, split.py, approach.py, run.py, render.py, report.py, benchmark.py, export.py, pack.py, cache.py, libraries.py, kaggle.py, colab.py, studio.py, schema.py
 ├── third_party/                           smplx (pip -e, import smplx); Humans4D (submodule, import hmr2); ncore (submodule, tag v19.9.0: converter NCore); gsplat-geer (submodule, fork `awun0105/3dgeer` nhánh `drive2sim`: gsplat-geer của Bosch `f15cee2` + `glm` + kỹ thuật kernel Faster-GS, cài bằng `envs/install_main.sh` bước 4)
@@ -987,7 +1032,7 @@ Bảng gồm cả stage đã có và stage theo thiết kế đích; cột Trạ
 | `init.depth` | Chưa có | Điểm khởi tạo từ pose dataset + depth metric | có | Chưa có |
 | `init.slam` | Chưa có | Pose và điểm từ SLAM, khi rig không có pose | có | Chưa có |
 | `train.drivestudio` | Đã có | Train bằng trainer DriveStudio; method, renderer, FastGS, CamPose chọn qua tham số. Cần LiDAR: config hiện có khởi tạo Gaussian từ LiDAR | không | `drive2sim/recon/tools/train.py` |
-| `prep.ncore` | Đã có (KITTI-360) | Đoạn khung của split → clip NCore V4 cho Instant NuRec, bằng converter của Fisheye Fusion Lab chạy trong môi trường NuRec (camera mắt cá resample về F-theta 120° của NVIDIA) | có | `drive2sim/external/nurec/tools/kitti360_to_ncore.py` |
+| `prep.ncore` | Đã có (KITTI-360) | Đoạn khung của split → clip NCore V4 cho Instant NuRec, bằng converter của Fisheye Fusion Lab chạy trong môi trường NuRec (camera mắt cá resample về F-theta 120° của NVIDIA). 0.3.2 (08/12/2026): pose sensor→rig, rig→world ghi float32 như converter mẫu NCore của NVIDIA (`skills/nurec-onboard/ncore_template` trong NuRec), chỉ world→world_global giữ float64; clip float64 làm NuRec đầy đủ dừng ở "expected scalar type Float but found Double", Instant NuRec đọc được cả hai. World là pose rig đầu tiên nên float32 giữ sai số dưới 1 mm trên đoạn 2,7 km | có | `drive2sim/external/nurec/tools/kitti360_to_ncore.py` |
 | `train.nurec` | Đã có | Dựng cảnh bằng Instant NuRec (feed-forward) trong môi trường riêng: `run_inference.py --merge`, camera ngữ cảnh theo thứ tự chuẩn của NuRec; 0.4.0 (05/12/2026): tham số `rectify_front` rectify `image_00` về camera F-theta 120° của NVIDIA trước khi suy luận (`external/nurec/tools/rectify_ncore_camera.py`, chỉ clip của bước suy luận đổi; refine và eval giữ clip gốc). Trên KITTI-360 `drive_0003` (107 khung test) PSNR 18,34 → 21,64; chưa kiểm cảnh khác; 0.5.0: `rectify_front` bật mặc định | không | Instant NuRec `run_inference.py` |
 | `prep.mcgs` | Đã có (chạy thật 27/11/2026, vast.ai RTX 4090) | Xuất ảnh pinhole của camera đã train (không có khung test khi `held_out`), `calib.yml`, `mcgs_prep.json` cho MCGS-SLAM | không | `drive2sim/external/mcgs/calib.py` |
 | `train.mcgs` | Đã có (chạy thật 27/11/2026, vast.ai RTX 4090; 864 khung, 1539 s, 172k Gaussian) | Chạy `demo.py` của MCGS-SLAM trong môi trường riêng; ghi quỹ đạo, bản đồ Gaussian, `train_stats.json` | không | MCGS-SLAM `demo.py` |

@@ -99,5 +99,5 @@ def test_build_command_passes_the_rig_frame(tmp_path: Path) -> None:
     assert default[default.index("--rig-frame") + 1] == "pose"
     old = command(prep_ncore.PrepNcoreParams(rig_frame="camera"))
     assert old[old.index("--rig-frame") + 1] == "camera"
-    # clip cũ (rig nghiêng; 0.3.0: xoay chưa trực chuẩn) không dùng lại
-    assert prep_ncore.PrepNcoreStage.version == "0.3.1"
+    # clip cũ (rig nghiêng; 0.3.0: xoay chưa trực chuẩn; 0.3.1: pose float64) không dùng lại
+    assert prep_ncore.PrepNcoreStage.version == "0.3.2"

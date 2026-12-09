@@ -1686,7 +1686,9 @@ HTTP và websocket `/api/gpu-viewer/proxy` kết nối tới địa chỉ trong 
 - Đặt `false` tường minh qua option cùng tên của `nurec_hybrid_full` hoặc tham số stage sẽ
   truyền `++checkpoint.artifact.firing_patterns.enabled=false` tới NuRec. `use_lidar` và
   danh sách LiDAR train không bị thay đổi. Artifact này không render được LiDAR không có mô
-  hình cảm biến. Phạm vi được lưu trong `train_stats.json`.
+  hình cảm biến. Phạm vi được lưu trong `train_stats.json`. Clip có LiDAR mà không có mô hình
+  cảm biến train bằng preset `car2sim_6cam_unstructured_lidar` (stage 0.2.0+, `config` ghi
+  trong `train_stats.json`).
 - Chỉ áp kiểm tra sớm cho nguồn KITTI-360 mà converter của repo đã xác định là returns-only;
   nguồn khác vẫn cần kiểm chứng hợp đồng LiDAR của NVIDIA. Run cũ và cache không bị sửa.
 

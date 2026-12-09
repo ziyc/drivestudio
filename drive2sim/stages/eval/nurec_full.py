@@ -1,6 +1,7 @@
 """Stage ``eval.nurec_full``: chấm run NuRec bằng ``mode=val`` của chính NuRec.
 
-NuRec ghi ``val/metrics.yaml`` (khoá ``test/psnr``, có thể thêm ``test/ssim``, ``test/lpips``).
+NuRec ghi ``val/metrics.yaml`` (khoá ``test/psnr``, có thể thêm ``test/ssim``, ``test/lpips``;
+bản release/26.10 lồng chúng thành ``aggregated_metrics: {test/psnr: {..., value}}``).
 Stage này chép số đó sang ``nurec_metrics.json`` và, khi đủ cả PSNR, SSIM, LPIPS, ghi
 ``summary.json`` (CONTRACTS mục 6.3) với ``protocol.version = "nurec-val"`` để báo cáo không lẫn
 với giao thức ``eval.standard``/``eval.ncore``. Thiếu SSIM hoặc LPIPS thì không ghi
@@ -43,7 +44,20 @@ class EvalNurecFullParams(BaseModel):
 
 
 def read_metrics(text: str) -> dict[str, float]:
-    """Đọc các số ``test/...`` trong ``metrics.yaml`` của NuRec (bỏ khoá không phải số)."""
+    """Đọc mọi số trong ``metrics.yaml`` của NuRec thành bảng phẳng, khoá nối bằng ``/``.
+
+    Bản release/26.10 (``schema_version: 5``) ghi ``aggregated_metrics: {test/psnr:
+    {aggregation_method: mean, value: 16.5}}`` (đọc từ run thật 08/12/2026); bản cũ hơn ghi thẳng
+    ``test: {psnr: ...}``. Khoá ``aggregated_metrics/<tên>/value`` được rút về ``<tên>`` để hai
+    dạng cho cùng khoá ``test/psnr``.
+
+    Args:
+        text: Nội dung ``metrics.yaml``.
+
+    Returns:
+        Bảng khoá → số, ví dụ ``{"test/psnr": 16.5, "test/psnr_max": 23.9, ...}``; bỏ khoá không
+        phải số.
+    """
     import yaml
 
     data = yaml.safe_load(text) or {}
@@ -57,6 +71,9 @@ def read_metrics(text: str) -> dict[str, float]:
             flat[prefix] = float(value)
 
     walk("", data)
+    prefix, suffix = "aggregated_metrics/", "/value"
+    for key in [k for k in flat if k.startswith(prefix) and k.endswith(suffix)]:
+        flat.setdefault(key[len(prefix) : -len(suffix)], flat.pop(key))
     return flat
 
 
@@ -85,7 +102,8 @@ def make_summary(metrics: dict[str, float], split_id: str, stats: dict) -> Optio
 class EvalNurecFullStage(Stage):
     """Chạy ``mode=val`` của NuRec trên run vừa train, ghi số chấm."""
 
-    version: ClassVar[str] = "0.1.0"
+    # 0.1.1: đọc khoá aggregated_metrics/<tên>/value của NuRec release/26.10
+    version: ClassVar[str] = "0.1.1"
     cacheable: ClassVar[bool] = False
     uses_lidar: ClassVar[bool] = False
     inputs: ClassVar[dict[str, str]] = {"model": "model", "split": "split"}

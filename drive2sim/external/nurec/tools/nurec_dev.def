@@ -1,0 +1,22 @@
+# Bản Apptainer của deps/docker/Dockerfile-dev.build (NuRec release/26.10), cho máy không dùng được
+# Docker (ARCHITECTURE mục 2.23). Giữ các bước cài gói, symlink python và bazelisk của Dockerfile;
+# bỏ tạo user developer, sudo và nhóm docker vì Apptainer chạy bằng chính user của máy.
+# Dựng: apptainer build --fakeroot --ignore-subuid --build-arg DEPS_SIF=<nurec_deps.sif> \
+#         nurec_dev.sif nurec_dev.def   (envs/install_nurec_full.sh bước 2)
+Bootstrap: localimage
+From: {{ DEPS_SIF }}
+
+%post
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update -qq --fix-missing
+    apt-get -y install --no-install-recommends \
+        gcc g++ gcc-11 g++-11 lcov libglib2.0-0 libopenblas-dev libgl1 clang ccache curl file \
+        git git-lfs unzip zip wget xz-utils jq sudo pandoc jupyter-nbconvert python3-pip \
+        patchelf docker.io docker-buildx
+    rm -rf /var/lib/apt/lists/*
+    [ -e /usr/bin/python ] || ln -s /usr/bin/python3 /usr/bin/python
+    wget -q https://github.com/bazelbuild/bazelisk/releases/download/v1.20.0/bazelisk-linux-amd64 -O /usr/local/bin/bazelisk
+    chmod +x /usr/local/bin/bazelisk
+
+%environment
+    export NVIDIA_DRIVER_CAPABILITIES=graphics,compute,utility,video
