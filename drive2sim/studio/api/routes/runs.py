@@ -762,8 +762,8 @@ def compare_video_file(name: str, request: Request) -> FileResponse:
 
 def _mergeable_group(workdir: Workdir, run_id: str) -> Optional[str]:
     """Nhóm chunk mới nhất chứa run mà mọi chunk đã có ``scene.ply``."""
-    from drive2sim.engine.chunk_group import list_groups
-    from drive2sim.sim.chunk_merge import chunk_sources
+    # chunk_sources chỉ kiểm file; chunk_merge cần numpy mà Studio bản nhẹ không có.
+    from drive2sim.engine.chunk_group import chunk_sources, list_groups
 
     for group in list_groups(workdir):
         if any(chunk.run_id == run_id for chunk in group.chunks) and chunk_sources(workdir, group):

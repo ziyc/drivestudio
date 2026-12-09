@@ -5,8 +5,9 @@ Mỗi chunk là một run riêng, hệ ``world`` lấy gốc ở khung đầu c�
 - ``sh_rotation``, ``rotate_sh``: xoay hệ số SH bậc 1–3 (``f_rest_*``) theo phép đổi hệ.
 - ``nearest_frame``: khung có camera gần mỗi Gaussian nhất, để chia Gaussian cho từng chunk.
 - ``merge_chunks``: gộp PLY và ``cameras.json``.
-- ``chunk_sources``, ``merge_group``: gộp một nhóm chunk của workdir, ghi ra
-  ``chunk_groups/<group_id>/``; dùng lại bản đã gộp nếu không chunk nào xuất lại.
+- ``merge_group``: gộp một nhóm chunk của workdir (thư mục lấy từ
+  ``engine.chunk_group.chunk_sources``), ghi ra ``chunk_groups/<group_id>/``; dùng lại bản
+  đã gộp nếu không chunk nào xuất lại.
 
 Mỗi Gaussian chỉ được giữ nếu khung gần nó nhất thuộc đoạn chunk của nó sở hữu
 (``drive2sim.engine.chunked.owner_ranges``), nên đoạn chồng không có hai lớp Gaussian. Kết quả
@@ -18,17 +19,22 @@ import threading
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional
 
 import numpy as np
 
-from drive2sim.engine.chunk_group import GROUP_DIR, ChunkGroup
+from drive2sim.engine.chunk_group import (
+    CAMERAS_FILE,
+    GROUP_DIR,
+    PLY_FILE,
+    ChunkGroup,
+    chunk_sources,
+)
 from drive2sim.engine.chunked import owner_ranges
-from drive2sim.engine.workdir import Workdir, WorkdirError
+from drive2sim.engine.workdir import Workdir
 from drive2sim.external.nurec import ply
 
 MAX_POSE_ERROR_M = 0.1
-PLY_FILE, CAMERAS_FILE, INFO_FILE = "scene.ply", "cameras.json", "merge.json"
+INFO_FILE = "merge.json"
 _LOCK = threading.Lock()  # hai yêu cầu cùng lúc không ghi đè file tạm của nhau
 
 
@@ -210,21 +216,6 @@ def merge_chunks(chunks: Sequence[ChunkScene]) -> tuple[list[str], np.ndarray, d
         "chunk_to_world": [transform.tolist() for transform in transforms],
     }
     return chunks[0].header, np.concatenate(parts), cameras, info
-
-
-def chunk_sources(workdir: Workdir, group: ChunkGroup) -> Optional[list[Path]]:
-    """Thư mục ``export.ply_world`` của từng chunk; ``None`` nếu một chunk chưa xuất xong."""
-    folders = []
-    for chunk in group.chunks:
-        try:
-            run_dir = workdir.find_run(chunk.run_id or "")
-        except WorkdirError:
-            return None
-        folder = run_dir / "d2s" / "stages" / "export.ply_world"
-        if not all((folder / name).is_file() for name in ("done", PLY_FILE, CAMERAS_FILE)):
-            return None
-        folders.append(folder)
-    return folders if len(folders) > 1 else None
 
 
 def merge_group(workdir: Workdir, group: ChunkGroup) -> Path:

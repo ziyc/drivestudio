@@ -319,8 +319,24 @@ quỹ đạo (`map_lanes.json`), `sim/opendrive_lanes.py` dựng `map.xodr` từ
 
   Gộp làn cùng nhóm thành một road nhiều làn là điều kiện để Traffic Manager đổi làn (CARLA chỉ
   đổi làn trong một road).
-- Phần lớn xe Traffic Manager bị huỷ trong 20–30 s (12–16 trên 20 xe; con đường bám quỹ đạo cũng
-  5 trên 20). Đoán là xe chạy hết đường ở mép vùng cắt rồi rơi khỏi mesh; **chưa kiểm tra**.
+- Phần lớn xe Traffic Manager bị huỷ trong 20–30 s (12–17 trên 20 xe; con đường bám quỹ đạo 5 trên
+  20). Đo lại 05/12/2026, ghi vị trí từng xe mỗi nhịp: xe **không rơi khỏi mesh** (lúc bị huỷ vẫn
+  trên làn, độ cao bằng mặt đường) mà bị huỷ cách điểm cụt của làn 20–25 m (bản đồ nuPlan: điểm cụt
+  ở mép vùng cắt x ≈ −50 và 170, xe mất ở x ≈ −26 và 152; đường bám quỹ đạo: cuối đường x = 350,
+  xe mất ở x ≈ 327). Đây là cách Traffic Manager xử lý đường cụt; bản đồ cắt quanh quỹ đạo luôn có
+  điểm cụt ở mép (27 điểm cụt so với 3 của đường bám quỹ đạo). Không sửa bản đồ: kịch bản cần giữ
+  số xe thì sinh lại xe ở đầu làn. Xe ego đi theo quỹ đạo ghi nên không bị.
+- Độ cao làn ở xa quỹ đạo (lấy theo điểm gần nhất trên quỹ đạo): đo trên 64 log nuPlan mini, lấy
+  độ cao xe ego khi về sau đi qua chỗ đó làm chuẩn, sai trung vị 0,03 / 0,14 / 0,36 m và p90
+  0,14 / 0,71 / 1,36 m ở 0–10 / 10–25 / 25–50 m cách quỹ đạo (Singapore 25–50 m: trung vị 1,21 m).
+  Khớp mặt phẳng qua quỹ đạo tệ hơn (p90 4,9–6,8 m ở 25–50 m: quỹ đạo gần thẳng nên độ dốc ngang
+  không xác định). Thử lấy độ cao từ Gaussian nền (ô 1 m, phân vị 10, trừ độ lệch −0,40 m đo sát
+  quỹ đạo) so với mặt đất LiDAR trên KITTI-360 0002 (run thử nhanh `edea`, `d8df`): 10–25 m trung
+  vị 0,60 → 0,29 m; 25–50 m 1,6–1,9 → 0,5 m nhưng chỉ 37–45 ô. Đo lại trên run đủ 30.000 iteration
+  (OmniRe `0e10`, Street GS `d113`): run đủ iteration còn ít Gaussian đục hơn (74–76 nghìn so với
+  210 nghìn) nên ít ô có số liệu, và cách Gaussian không còn hơn (10–25 m: 0,53–0,54 so với
+  0,55–0,58 m; 0–10 m: 0,20–0,21 so với 0,18–0,19 m); PVG không dùng được (độ đục nền đổi theo thời
+  gian, chỉ 21 Gaussian đục). **Quyết định: giữ cách lấy điểm gần nhất**, không đưa Gaussian vào.
 - Chưa chạy trên cảnh nuPlan đã train (cần ảnh, LiDAR của cảnh); độ cao làn lấy theo mặt đường
   gần nhất dọc quỹ đạo, chưa so với Gaussian ở xa quỹ đạo.
 

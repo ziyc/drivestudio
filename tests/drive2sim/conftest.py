@@ -1,5 +1,12 @@
-"""Fixture dùng chung cho mọi test của drive2sim."""
+"""Fixture dùng chung cho mọi test của drive2sim.
 
+Ngoài các fixture chặn Kaggle, Colab và giao diện thật, file này bỏ qua test đánh dấu
+``@pytest.mark.server`` (chạy trên máy GPU thật với dữ liệu, bản cài thật) trừ khi đặt
+``D2S_SERVER_TESTS=1`` (``make test-server``). ``server_workdir`` trả thư mục làm việc thật cho
+các test đó.
+"""
+
+import os
 import subprocess
 from collections.abc import Sequence
 from pathlib import Path
@@ -86,3 +93,37 @@ def main_environment_ready(monkeypatch: pytest.MonkeyPatch) -> None:
         },
     )
     monkeypatch.setattr(environment, "_cached_torch_cuda", lambda: (True, "Test GPU"))
+
+
+SERVER_TESTS_ENV = "D2S_SERVER_TESTS"
+SERVER_WORKDIR_ENV = "D2S_SERVER_WORKDIR"
+
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """Bỏ qua test ``server`` khi chưa đặt ``D2S_SERVER_TESTS=1``.
+
+    Test ``server`` đọc dữ liệu thật trong thư mục làm việc và gọi Apptainer, GPU thật; trên máy
+    phát triển hay CI chúng không có gì để chạy nên phải bỏ qua mặc định, không báo lỗi.
+    """
+    if os.environ.get(SERVER_TESTS_ENV) == "1":
+        return
+    skip = pytest.mark.skip(reason=f"test trên máy thật; đặt {SERVER_TESTS_ENV}=1 để chạy")
+    for item in items:
+        if "server" in item.keywords:
+            item.add_marker(skip)
+
+
+@pytest.fixture
+def server_workdir() -> Path:
+    """Thư mục làm việc thật cho test ``server``.
+
+    Lấy ``D2S_SERVER_WORKDIR``, mặc định ``~/d2s_work`` (thư mục Studio dùng trên máy lab). Test
+    chỉ đọc thư mục này, không ghi.
+
+    Raises:
+        pytest.skip.Exception: Khi thư mục không có ``runs/``.
+    """
+    workdir = Path(os.environ.get(SERVER_WORKDIR_ENV, "~/d2s_work")).expanduser()
+    if not (workdir / "runs").is_dir():
+        pytest.skip(f"không có thư mục làm việc thật ở {workdir}")
+    return workdir

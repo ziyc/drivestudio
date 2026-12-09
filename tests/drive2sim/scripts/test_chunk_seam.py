@@ -5,10 +5,11 @@ from pathlib import Path
 
 import pytest
 
-from drive2sim.scripts import chunk_seam
-
+# chunk_seam import numpy, cv2 ngay đầu file: bỏ qua trước khi import để .venv nhẹ không lỗi.
 np = pytest.importorskip("numpy")
 cv2 = pytest.importorskip("cv2")
+
+from drive2sim.scripts import chunk_seam  # noqa: E402
 
 
 def _scene(shift: int = 0) -> "np.ndarray":

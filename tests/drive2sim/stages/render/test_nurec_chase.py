@@ -174,6 +174,7 @@ def test_chase_views_and_sky_views_round_trip(tmp_path: Path) -> None:
 
 def test_bad_render_id_is_rejected_before_rendering(tmp_path: Path) -> None:
     """Sai định dạng ``render_id`` thì dừng ngay, không vẽ cả video rồi mới lỗi."""
+    pytest.importorskip("numpy")  # script import numpy ngay đầu file
     from drive2sim.external.nurec.tools import ncore_render_chase as tool
 
     args = ["s.ply", "v.npz", "--out", str(tmp_path), "--camera", "front"]

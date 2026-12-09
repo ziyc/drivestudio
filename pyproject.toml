@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "drive2sim"
-version = "0.6.2"
+version = "1.0.0"
 description = "Driving-scene reconstruction for simulation, built on DriveStudio"
 readme = "README.md"
 requires-python = ">=3.9"
@@ -40,6 +40,9 @@ drive2sim = ["external/xsim/patches/*.patch", "assets/**/*", "configs/**/*", "ap
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+markers = [
+    "server: chạy trên máy GPU thật với dữ liệu và bản cài thật; bỏ qua trừ khi D2S_SERVER_TESTS=1",
+]
 
 [tool.ruff]
 line-length = 99
