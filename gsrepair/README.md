@@ -46,7 +46,7 @@ export HF_HUB_OFFLINE=1
 
 ## Artifacts (Hugging Face)
 
-`weights/` and `results/videos/` are kept out of git (3.3 GB checkpoint + 1.2 GB of rendered videos) and live in the private dataset [`MacDonalds123/gsrepair-artifacts`](https://huggingface.co/datasets/MacDonalds123/gsrepair-artifacts):
+`weights/` and `results/videos/` are kept out of git (3.3 GB checkpoint + 1.2 GB of rendered videos) and live in the public dataset [`MacDonalds123/gsrepair-artifacts`](https://huggingface.co/datasets/MacDonalds123/gsrepair-artifacts):
 
 | Path in the dataset | Contents |
 | --- | --- |
@@ -59,7 +59,7 @@ export HF_HUB_OFFLINE=1
 hf download MacDonalds123/gsrepair-artifacts --repo-type dataset --local-dir .
 ```
 
-The dataset is private, so the account needs access first. `--local-dir .` restores the `weights/` and `results/videos/` paths the scripts above expect.
+The dataset is public. `--local-dir .` restores the `weights/` and `results/videos/` paths the scripts above expect.
 
 ---
 
