@@ -5,10 +5,12 @@ import os
 from pathlib import Path
 from types import SimpleNamespace
 
-import numpy as np
 import pytest
 
-from drive2sim.sim import chunk_merge as cm
+# Cần numpy (chunk_merge cũng import numpy ngay đầu file); .venv nhẹ không có thì bỏ qua.
+np = pytest.importorskip("numpy")
+
+from drive2sim.sim import chunk_merge as cm  # noqa: E402
 
 
 def _rotation(yaw: float, pitch: float = 0.0) -> np.ndarray:
@@ -101,9 +103,12 @@ def test_merge_group_reuses_result_until_a_chunk_changes(
     first = (out / cm.INFO_FILE).stat().st_mtime_ns
     cm.merge_group(workdir, group)
     assert (out / cm.INFO_FILE).stat().st_mtime_ns == first
+    before = (out / cm.INFO_FILE).read_text()
     os.utime(folders[0] / cm.PLY_FILE, (1, 1))
     cm.merge_group(workdir, group)
-    assert (out / cm.INFO_FILE).stat().st_mtime_ns != first
+    # So nội dung, không so mtime: hai lần ghi trong cùng nhịp đồng hồ của nhân có thể cùng mtime
+    # (test từng lỗi ngẫu nhiên trên máy lab). merge.json ghi mtime của PLY nguồn nên phải đổi.
+    assert (out / cm.INFO_FILE).read_text() != before
     monkeypatch.setattr(cm, "chunk_sources", lambda *_: None)
     with pytest.raises(ValueError, match="chưa xuất xong"):
         cm.merge_group(workdir, group)

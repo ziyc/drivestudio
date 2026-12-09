@@ -231,17 +231,36 @@ def test_remote_executors_refuse_external_codebases() -> None:
         remote.require_remote_codebase("xsim", "Kaggle")
 
 
-def test_install_flow_knows_nurec_and_skips_python_version(tmp_path: Path) -> None:
+def _install_flow(tmp_path: Path) -> env_install.InstallFlow:
+    """``InstallFlow`` với repo giả có script cài ``nurec`` và ``main``, máy giả có một GPU."""
     repo = tmp_path / "repo"
     (repo / "envs").mkdir(parents=True)
     for name in ("install_nurec.sh", "install_main.sh"):
         (repo / "envs" / name).write_text("exit 0\n")
-    flow = env_install.InstallFlow(
+    return env_install.InstallFlow(
         tmp_path / "logs", repo=repo, gpus=lambda: [("GPU", 1, "1")], python_version=(3, 12)
     )
-    assert flow.preflight("nurec") == repo / "envs" / "install_nurec.sh"
+
+
+def test_install_flow_knows_nurec_and_skips_python_version(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Không phụ thuộc máy chạy test có git, bash, uv trên PATH (máy lab qua ssh không có uv).
+    monkeypatch.setattr(env_install.shutil, "which", lambda tool: f"/usr/bin/{tool}")
+    flow = _install_flow(tmp_path)
+    assert flow.preflight("nurec") == tmp_path / "repo" / "envs" / "install_nurec.sh"
     with pytest.raises(ValueError, match="Python 3.10"):
         flow.preflight("main")
+
+
+def test_install_flow_asks_for_uv_before_nurec(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        env_install.shutil, "which", lambda tool: None if tool == "uv" else f"/usr/bin/{tool}"
+    )
+    with pytest.raises(ValueError, match="cần cài uv"):
+        _install_flow(tmp_path).preflight("nurec")
 
 
 def test_notebook_route(tmp_path: Path) -> None:

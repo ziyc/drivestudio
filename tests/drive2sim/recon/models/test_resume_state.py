@@ -43,8 +43,11 @@ def _model_cfg(method: str, key: str, overrides: dict = None) -> "OmegaConf":
 
 
 def _build(cls: type, model_cfg: "OmegaConf", class_name: str) -> "torch.nn.Module":
-    """Dựng node như trainer (``trainers/scene_graph.py`` ``_init_models``), trước cả khởi tạo
-    lẫn nạp checkpoint, kể cả đăng ký mốc thời gian chuẩn hoá."""
+    """Dựng node giống cách trainer dựng.
+
+    Theo ``trainers/scene_graph.py`` ``_init_models``: dựng trước cả bước khởi tạo lẫn bước nạp
+    checkpoint, kể cả đăng ký mốc thời gian chuẩn hoá.
+    """
     model = cls(
         **model_cfg,
         class_name=class_name,
