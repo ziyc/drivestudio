@@ -25,6 +25,7 @@ WORKDIR="${D2S_WORKDIR:-$HOME/drive2sim-work}"
 MODE=auto
 PORT=8765
 START=0
+LIB_FAILED=0
 SKIP=""
 TOOLS=1
 LINK=1
@@ -123,10 +124,8 @@ if [ "$MODE" = full ]; then
   step "5 môi trường train, Instant NuRec, Fixer, CARLA 1.0, SDK dataset (d2s libraries install --all)"
   ARGS=(libraries install --all --workdir "$WORKDIR")
   [ -n "$SKIP" ] && ARGS+=(--skip "${SKIP#,}")
-  "$VENV/bin/d2s" "${ARGS[@]}" || {
-    echo "một số mục cài lỗi: xem log ở $WORKDIR/logs/, sửa nguyên nhân rồi chạy lại lệnh này" >&2
-    exit 1
-  }
+  # Mục lỗi không chặn bước 6: Studio đã cài xong ở bước 1-3, trang Thư viện cài lại được.
+  "$VENV/bin/d2s" "${ARGS[@]}" || LIB_FAILED=1
 fi
 
 step "6 lệnh bật Studio"
@@ -156,6 +155,11 @@ Xong (chế độ $MODE).
 EOF
 [ "$MODE" = studio ] && echo "  Chế độ studio: chạy run trên Kaggle hoặc Colab (Chạy mới → Nơi chạy); train trên máy cần Linux có GPU NVIDIA."
 
+if [ "$LIB_FAILED" = 1 ]; then
+  echo "một số mục cài lỗi: xem log ở $WORKDIR/logs/, sửa nguyên nhân rồi chạy lại lệnh này" \
+    "(hoặc cài lại ở trang Thư viện của Studio)" >&2
+  exit 1
+fi
 if [ "$START" = 1 ]; then
   exec "$LAUNCHER"
 fi
