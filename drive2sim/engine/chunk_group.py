@@ -12,6 +12,9 @@ File này chứa:
 - ``ensure_splits``: tạo split của từng chunk theo cách chia của split gốc (dùng lại split cùng tên
   nếu nó có đúng đoạn khung).
 - ``save_group``, ``list_groups``, ``load_group``: ghi và đọc ``chunk_groups/<group_id>.json``.
+- ``chunk_sources``: thư mục ``export.ply_world`` của từng chunk khi mọi chunk đã xuất xong;
+  chỉ kiểm file, không cần numpy, nên Studio bản nhẹ gọi được (trang Xem 3D,
+  ``GET /api/runs/{run_id}/splats``). Phần gộp PLY ở ``sim/chunk_merge.py``.
 """
 
 from datetime import datetime, timezone
@@ -25,10 +28,12 @@ from drive2sim.core.schema import Split
 from drive2sim.engine import scenes
 from drive2sim.engine.chunked import owner_ranges
 from drive2sim.engine.scenes import SplitError
-from drive2sim.engine.workdir import Workdir
+from drive2sim.engine.workdir import Workdir, WorkdirError
 
 GROUP_VERSION = "d2s-chunk-group/0.1"
 GROUP_DIR = "chunk_groups"
+# File mà ``export.ply_world`` của mỗi chunk ghi; đủ cả hai mới gộp được.
+PLY_FILE, CAMERAS_FILE = "scene.ply", "cameras.json"
 MIN_LENGTH = 8
 MAX_CHUNKS = 32
 
@@ -225,3 +230,30 @@ def list_groups(workdir: Workdir, scene_id: Optional[str] = None) -> list[ChunkG
         if scene_id is None or group.scene_id == scene_id:
             groups.append(group)
     return sorted(groups, key=lambda g: g.created_utc or "", reverse=True)
+
+
+def chunk_sources(workdir: Workdir, group: ChunkGroup) -> Optional[list[Path]]:
+    """Liệt kê thư mục ``export.ply_world`` của từng chunk trong nhóm.
+
+    Dùng để biết nhóm đã gộp được chưa (Studio hiện nút xem cảnh gộp) và để ``merge_group`` lấy
+    file. Chỉ kiểm file có mặt nên không cần numpy.
+
+    Args:
+        workdir: Thư mục làm việc.
+        group: Nhóm chunk.
+
+    Returns:
+        Danh sách thư mục theo thứ tự chunk, hoặc ``None`` nếu một chunk chưa có run, chưa xuất
+        xong (thiếu ``done``, ``scene.ply`` hoặc ``cameras.json``), hoặc nhóm chỉ có một chunk.
+    """
+    folders = []
+    for chunk in group.chunks:
+        try:
+            run_dir = workdir.find_run(chunk.run_id or "")
+        except WorkdirError:
+            return None
+        folder = run_dir / "d2s" / "stages" / "export.ply_world"
+        if not all((folder / name).is_file() for name in ("done", PLY_FILE, CAMERAS_FILE)):
+            return None
+        folders.append(folder)
+    return folders if len(folders) > 1 else None
