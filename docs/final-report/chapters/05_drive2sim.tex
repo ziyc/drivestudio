@@ -1,60 +1,425 @@
 \chapter{Công cụ drive2sim}\label{ch:drive2sim}
 
-Dự án yêu cầu khảo sát nhiều phương pháp rồi chọn hướng tốt nhất, nên phải chạy thật từng phương pháp và so chúng với nhau. Các phương pháp lại được viết độc lập: mỗi cái đọc một định dạng dữ liệu, chạy theo thứ tự bước riêng và đo theo cách riêng. Nhóm vì vậy xây công cụ drive2sim, cho phép chạy và so sánh các phương pháp trên cùng dữ liệu, cùng cách chia ảnh và cùng bộ đo. Chương này trình bày nguyên tắc thiết kế, kiến trúc, luồng một lần chạy và các quy ước đánh giá của công cụ.
+Để xây dựng cơ sở thực nghiệm phục vụ đánh giá, so sánh
+và lựa chọn công nghệ tái tạo môi trường lái xe, nhóm cần
+tích hợp nhiều phương pháp vốn được phát triển độc lập,
+sử dụng các định dạng dữ liệu, quy trình xử lý, môi trường
+thực thi và giao thức đánh giá khác nhau.
 
-\section{Nguyên tắc: chuẩn hoá cách nối, không chuẩn hoá thuật toán}
+Do đó, nhóm đã thiết kế và phát triển drive2sim\footnote{Mã nguồn:
+\url{https://github.com/Octoopass/drivestudio_plus/tree/drive2sim}.}, một nền
+tảng nghiên cứu và thực nghiệm Real-to-Sim, cho phép tích
+hợp, thực thi và so sánh các phương pháp tái tạo trong
+những điều kiện thực nghiệm thống nhất, đồng thời hỗ trợ
+trực quan hóa, chỉnh sửa và đưa cảnh đã tái tạo vào môi
+trường mô phỏng CARLA.
 
-Ở tuần 01, nhóm liệt kê các khác biệt khiến không ghép thẳng các phương pháp được: mỗi phương pháp có định dạng dữ liệu riêng, thứ tự bước khác nhau, đầu ra khác nhau (3DGS, NeRF, mesh), khả năng khác nhau (camera thường, mắt cá, LiDAR) và mỗi người đo một cách. Từ đó công cụ giữ cố định những gì cần giống nhau để kết quả so được, và để các phương pháp tự do ở phần thật sự khác nhau:
+\section{Nguyên tắc thiết kế}
+
+Nguyên tắc thiết kế cốt lõi của drive2sim là chuẩn hóa
+giao diện tích hợp và điều kiện thực nghiệm, đồng thời
+bảo toàn những đặc điểm riêng của từng thuật toán.
 
 \begin{itemize}
-\item \textbf{Cố định:} định dạng dữ liệu chuẩn, hệ toạ độ, thông số camera, cách chia ảnh huấn luyện và đánh giá, vùng che, bộ đo và nhật ký.
-\item \textbf{Thay đổi được:} cách khởi tạo, thuật toán tái dựng, bộ dựng ảnh, cách xuất cảnh và phần nối với trình mô phỏng.
-\item \textbf{Lõi mỏng:} công cụ chỉ giữ phần dùng chung; huấn luyện và dựng ảnh nằm trong mã của từng phương pháp. Thêm phương pháp mới là thêm một bộ nối, không sửa lõi.
-\item \textbf{Chạy theo cấu hình:} cùng cấu hình, cùng dữ liệu cho cùng kết quả; không có bước thủ công.
+
+\item \textbf{Chuẩn hóa điều kiện thực nghiệm:}
+Thống nhất cấu trúc dữ liệu, quy ước hệ tọa độ, thông số
+cảm biến, cách phân chia tập huấn luyện và đánh giá,
+vùng ảnh hợp lệ, các chỉ số đo lường và nhật ký thực thi.
+
+\item \textbf{Linh hoạt trong lựa chọn công nghệ:}
+Cho phép thay đổi phương pháp khởi tạo, thuật toán tái
+tạo, bộ dựng ảnh, kỹ thuật tăng tốc, cơ chế xuất cảnh
+và tích hợp mô phỏng tùy theo khả năng tương thích.
+
+\item \textbf{Kiến trúc mô-đun:}
+Tách biệt lõi điều phối khỏi mã nguồn và môi trường
+thực thi của từng phương pháp. Các phương pháp mới
+được tích hợp thông qua cấu hình, stage và adapter,
+hạn chế việc phải thay đổi lõi hệ thống.
+
+\item \textbf{Khả năng tái lập thực nghiệm:}
+Quản lý quá trình thực thi dựa trên cấu hình, lưu trữ
+tham số, dữ liệu, checkpoint và kết quả đánh giá,
+giúp giảm thao tác thủ công và hỗ trợ tái lập thực nghiệm.
+
 \end{itemize}
+
 
 \section{Kiến trúc}\label{sec:kien-truc}
 
-drive2sim gồm năm thành phần, đi từ dữ liệu gốc tới ảnh cho trình mô phỏng (Hình~\ref{fig:kien-truc-d2s}). Bảng dưới ghi vai trò và trạng thái của từng thành phần tới 05/12.
+Kiến trúc của drive2sim được tổ chức thành năm thành
+phần chức năng chính, bao phủ quy trình từ tiếp nhận
+dữ liệu thực tế đến tái tạo, đánh giá và tích hợp cảnh
+vào môi trường mô phỏng.
 
-\hinh[0.27]{kien-truc-drive2sim-5-thanh-phan.png}{Kiến trúc drive2sim: năm thành phần A--E.}{fig:kien-truc-d2s}[Kiến trúc drive2sim]
+Các thành phần được kết nối thông qua lõi điều phối
+(Orchestration Engine), chịu trách nhiệm kiểm tra tính
+tương thích, xây dựng pipeline, quản lý quá trình thực
+thi và các sản phẩm trung gian.
+
+\hinh[0.40]{kien-truc-drive2sim.pdf}
+{Kiến trúc tổng thể của drive2sim: năm thành phần A--E nối
+qua lõi điều phối; người dùng thao tác qua CLI hoặc Studio.}
+{fig:kien-truc-d2s}
+[Kiến trúc drive2sim]
 
 \begin{table}[H]
 \centering\small
-\caption{Năm thành phần của drive2sim và trạng thái}\label{tab:thanh-phan}
+\caption{Các thành phần chức năng của drive2sim}
+\label{tab:thanh-phan}
 \begin{tabularx}{\linewidth}{@{}P{2.9cm}P{4.6cm}L@{}}
 \toprule
-\textbf{Thành phần} & \textbf{Vai trò} & \textbf{Trạng thái (05/12)} \\
+
+\textbf{Thành phần} &
+\textbf{Vai trò} &
+\textbf{Trạng thái triển khai} \\
+
 \midrule
-A. Lớp dữ liệu & Bộ chuyển đổi mỗi bộ dữ liệu sang cảnh chuẩn: ảnh, camera, vị trí, LiDAR, hộp bao, bản đồ, cách chia & Đã chạy: Waymo, nuScenes, KITTI-360, NCore, PHENIKAA, nuPlan; thêm bộ tự nhận dạng thư mục dữ liệu tự quay \\
-B. Bộ nối phương pháp & Mỗi phương pháp một bộ nối: chuẩn bị, huấn luyện, dựng ảnh, xuất cảnh & OmniRe, Street GS, PVG, DeformableGS, BezierGS, MCGS-SLAM, Instant NuRec; XSIM đã nối nhưng tạm tắt \\
-C. Dựng ảnh độc lập & Dựng ảnh từ tệp xuất ra mà không cần mã của phương pháp & Chấm PLY cho mọi lần chạy benchmark; gói cảnh chung cho CARLA (tuần 05) \\
-D. Đánh giá & 8 yêu cầu R1--R8, xếp hạng trong từng ô, đoạn hỏng, gộp đoạn nhỏ & Chạy được, giao thức đánh giá hiện tại 0.6 \\
-E. Dịch vụ dựng ảnh & Server gRPC dựng ảnh theo vị trí camera, đồng bộ với CARLA & Chạy với Instant NuRec, OmniRe, Street GS, PVG (\chuong{ch:carla}{Tích hợp CARLA}) \\
+
+A. Tầng dữ liệu &
+Tự động nhận diện, tiếp nhận, chuẩn hóa, kiểm tra
+và bổ sung dữ liệu đầu vào &
+Hỗ trợ các bộ dữ liệu tích hợp sẵn, dữ liệu tự thu
+thập, đánh giá mức độ sẵn sàng và các chức năng
+chuẩn bị cảnh (Scene Enrichment). \\
+
+B. Tích hợp phương pháp &
+Tích hợp các phương pháp tái tạo, bộ dựng ảnh
+và kỹ thuật tăng tốc thông qua cấu hình và stage &
+Bảy phương pháp chính, hai pipeline lai,
+ba bộ dựng ảnh. XSIM đã được tích hợp nhưng
+đang tạm thời vô hiệu hóa. \\
+
+C. Xuất cảnh và dựng ảnh độc lập &
+Chuyển đổi kết quả tái tạo sang các định dạng
+phục vụ trực quan hóa, đánh giá và mô phỏng &
+Hỗ trợ xuất PLY và gói cảnh chung
+(Portable Scene Package) đối với các phương
+pháp tương thích. \\
+
+D. Đánh giá &
+Thu thập chỉ số, tổng hợp benchmark và so sánh
+các cấu hình thực nghiệm &
+Triển khai tám yêu cầu đánh giá R1--R8
+(Bảng~\ref{tab:yeu-cau}),
+xếp hạng trong từng nhóm thực nghiệm và
+phân tích chất lượng theo camera, vùng ảnh
+và đoạn đường. \\
+
+E. Tích hợp mô phỏng &
+Cung cấp dịch vụ dựng ảnh và kết nối cảnh
+Gaussian với môi trường vật lý CARLA &
+Neural rendering server tương thích gRPC
+của NuRec, hỗ trợ OpenDRIVE và đồng bộ
+trạng thái phương tiện với CARLA. \\
+
 \bottomrule
 \end{tabularx}
 \end{table}
 
-\section{Luồng một lần chạy}
-
-Một lần chạy là một thực nghiệm với một cảnh, một cách chia ảnh và một cấu hình. Lần chạy đi qua chuỗi bước (stage) khai báo trong tệp cấu hình của phương pháp: chuẩn bị dữ liệu, huấn luyện, đánh giá trên ảnh giữ lại, xuất cảnh, rồi chấm chất lượng tệp xuất ra. Ví dụ với OmniRe, chuỗi bước là: tạo vùng che trời và vật động, ước lượng tư thế người (SMPL), huấn luyện, đánh giá, xuất PLY ở hệ toạ độ chung, xuất gói xem trước, chấm PLY. Kết quả của các bước chuẩn bị được lưu đệm và dùng lại giữa các lần chạy, nên đổi cấu hình huấn luyện không phải chạy lại bước chuẩn bị.
-
-Người dùng điều khiển công cụ qua dòng lệnh \texttt{d2s} hoặc giao diện web Studio. Các tính năng chính được thêm dần theo nhu cầu của từng tuần:
+Tầng tích hợp phương pháp hỗ trợ bốn hướng tiếp cận
+tái tạo chính:
 
 \begin{itemize}
-\item \textbf{Chạy ở nhiều nơi:} trên máy, trên Kaggle hoặc Colab. Một notebook Kaggle chạy hai lần chạy song song trên hai GPU và dùng lại môi trường đã dựng, vì riêng bước dựng môi trường từng mất khoảng nửa giờ mỗi lần (tuần 03).
-\item \textbf{Studio:} bảng so sánh các lần chạy, trình xem 3D, ghép video của hai lần chạy, tạo vùng che thân xe bằng cách chọn điểm, đặt quỹ đạo camera mới và xuất video, trang lái thử nối với CARLA (tuần 03--05).
-\item \textbf{Phát hành:} bộ cài v0.4.0 thử trên Ubuntu và Windows 10 (tuần 04); v0.5.0 thêm dựng ảnh từ camera mới và CARLA cho OmniRe, Street GS; v0.6.0 thêm giao diện workspace và nạp dữ liệu tự quay; v0.6.1 (03/12) cài sẵn Fixer và góc nhìn Reality View.
+
+\item \textbf{Per-scene Optimization:}
+OmniRe, Street GS, PVG, DeformableGS và BezierGS.
+
+\item \textbf{Feed-forward Reconstruction:}
+Instant NuRec.
+
+\item \textbf{Hybrid Reconstruction:}
+Instant NuRec kết hợp tối ưu tiếp bằng gsplat
+hoặc NVIDIA NuRec.
+
+\item \textbf{Online Incremental Reconstruction:}
+MCGS-SLAM.
+
 \end{itemize}
 
-\section{Quy ước đánh giá}\label{sec:quy-uoc-danh-gia}
+XSIM đã được tích hợp theo cùng cơ chế nhưng đang
+tạm tắt vì vượt quá bộ nhớ GPU của môi trường thực
+nghiệm (T4), nên không xuất hiện trong các kết quả.
 
-Ba quy ước dưới đây được chốt dần qua tuần 03 và 04, sau khi các con số đầu tiên cho thấy cách đo ảnh hưởng tới kết quả không kém cách dựng.
+Mỗi phương pháp khai báo trong tệp cấu hình của mình
+những loại camera, bộ dựng ảnh, kỹ thuật tăng tốc và
+bước xuất cảnh mà nó hỗ trợ, cùng các tổ hợp bị cấm
+kèm lý do. Studio và lõi điều phối dựa vào khai báo
+này để khóa trước các cấu hình không chạy được.
+Bảng~\ref{tab:kha-nang} tóm tắt khả năng hiện tại.
+
+\begin{table}[H]
+\centering\footnotesize
+\caption{Khả năng của từng phương pháp trong drive2sim
+(theo tệp khai báo \texttt{drive2sim/approaches/*.yaml})}
+\label{tab:kha-nang}
+\ghichu{Mắt cá: camera fisheye; với năm phương pháp per-scene
+chỉ dựng được bằng 3DGUT hoặc 3DGEER. Gói: gói cảnh chung.
+$^\dagger$PLY của PVG, DeformableGS chưa phải nền tĩnh thuần,
+không dùng để phân xử R3. $^\ddagger$Vật động của BezierGS được
+ghi như vật cứng, mất phần biến dạng.}
+\begin{tabularx}{\linewidth}{@{}P{2.4cm}P{1.6cm}P{1.2cm}P{2.3cm}P{3.0cm}LP{1.9cm}@{}}
+\toprule
+\textbf{Phương pháp} & \textbf{Nhóm} & \textbf{Hộp bao} &
+\textbf{Camera} & \textbf{Bộ dựng ảnh} & \textbf{Tăng tốc} &
+\textbf{Xuất} \\
+\midrule
+OmniRe & Per-scene & Bắt buộc & Pinhole, mắt cá & 3DGS, 3DGUT, 3DGEER & FastGS, Faster-GS & PLY, gói \\
+Street GS & Per-scene & Bắt buộc & Pinhole, mắt cá & 3DGS, 3DGUT, 3DGEER & FastGS, Faster-GS & PLY, gói \\
+PVG & Per-scene & Không & Pinhole, mắt cá & 3DGS, 3DGUT, 3DGEER & Faster-GS & PLY$^\dagger$, gói \\
+DeformableGS & Per-scene & Không & Pinhole, mắt cá & 3DGS, 3DGUT, 3DGEER & FastGS, Faster-GS & PLY$^\dagger$, gói \\
+BezierGS & Per-scene & Bắt buộc & Pinhole, mắt cá & 3DGS, 3DGUT, 3DGEER & FastGS & PLY, gói$^\ddagger$ \\
+Instant NuRec & Feed-forward & Không & Pinhole, mắt cá & Riêng của NuRec & -- & PLY \\
+NuRec + gsplat & Hybrid & Không & Pinhole, mắt cá & Riêng của NuRec & -- & PLY \\
+NuRec + NVIDIA NuRec & Hybrid & Không & Pinhole, mắt cá & Riêng của NuRec & -- & Video \\
+MCGS-SLAM & SLAM & Không & Pinhole & Riêng của MCGS & -- & Không (R3 không áp dụng) \\
+XSIM (tạm tắt) & Per-scene & Tùy chọn & Pinhole, mắt cá & 3DGS, 3DGUT, 3DGEER & -- & -- \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Việc tách biệt quá trình tái tạo khỏi quá trình sử
+dụng cảnh thông qua định dạng gói cảnh chung giúp
+nhiều phương pháp có thể sử dụng chung hệ thống
+trực quan hóa, chỉnh sửa đối tượng và tích hợp CARLA
+mà không cần nạp lại toàn bộ môi trường huấn luyện.
+
+Gói cảnh chung (\texttt{d2s-preview/0.3}) do stage
+\texttt{export.preview} ghi sau khi huấn luyện, gồm:
+Gaussian của nền tĩnh và của từng xe ở dạng nén SPZ;
+vị trí của từng xe theo khung; người SMPL kèm trọng số
+xương; bầu trời; ma trận chỉnh màu theo ảnh; thông số
+và mô hình ống kính của camera; mốc thời gian, hộp bao
+và bản đồ làn quanh quỹ đạo nếu cảnh có. Gói chỉ cần
+PyTorch và gsplat để dựng ảnh, nên Studio xem được trên
+trình duyệt và server mô phỏng dùng được trên máy không
+có môi trường huấn luyện. Nội dung chi tiết và kết quả
+kiểm chứng gói được trình bày ở
+\muc{sec:goi-canh}{Gói cảnh chung}.
+
+
+\section{Quy trình thực nghiệm và các chức năng chính}
+
+Mỗi thực nghiệm trong drive2sim được quản lý dưới dạng
+một lần chạy (run), xác định bởi cảnh dữ liệu, cấu hình
+phân chia dữ liệu, phương pháp tái tạo và các tham số
+thực thi tương ứng.
+
+\hinh[0.33]{luong-stage-drive2sim.pdf}
+{Luồng thực thi một lần chạy: lõi điều phối dựng chuỗi stage
+từ cấu hình; stage huấn luyện gọi DriveStudio hoặc worker
+ngoài; kết quả chuẩn bị dữ liệu được lưu đệm dùng chung.}
+{fig:luong-stage}
+[Luồng stage của drive2sim]
+
+Quy trình xử lý của từng phương pháp được khai báo
+thông qua một chuỗi stage (Hình~\ref{fig:luong-stage}), bao gồm các bước chuẩn bị
+dữ liệu, tái tạo, đánh giá và xuất cảnh. Lõi điều phối
+tự động xác định các stage cần thiết, kiểm tra tính
+tương thích và thực thi theo thứ tự phụ thuộc.
+
+Ví dụ, một pipeline OmniRe có thể bao gồm các bước:
+tạo vùng che bầu trời và đối tượng động, chuẩn bị dữ
+liệu SMPL, huấn luyện mô hình, đánh giá trên ảnh giữ
+lại, xuất PLY, xuất gói cảnh và đánh giá mô hình sau
+khi xuất.
+
+Các sản phẩm trung gian được quản lý dưới dạng
+artifact. Những stage có khả năng tái sử dụng được
+lưu đệm (caching), giúp tránh thực hiện lại các bước
+chuẩn bị dữ liệu khi thay đổi cấu hình thực nghiệm.
+Hệ thống đồng thời hỗ trợ quản lý trạng thái, nhật ký
+và khôi phục những lần chạy bị gián đoạn.
+
+Mỗi lần chạy có một thư mục riêng; mỗi stage chỉ ghi
+vào thư mục con của mình và tạo tệp \texttt{done} khi
+hoàn tất, nên một lần chạy bị dừng có thể tiếp tục từ
+stage chưa xong. Cấu trúc rút gọn của một lần chạy
+OmniRe như sau; \texttt{run.json} lưu cấu hình đã khóa
+và trạng thái từng stage, \texttt{env.json} lưu phiên bản
+mã nguồn, thư viện và GPU, \texttt{log.txt} là nhật ký
+của lõi điều phối:
+
+\begin{verbatim}
+runs/<scene_id>/omnire/<run_id>/d2s/
+|-- run.json
+|-- env.json
+|-- log.txt
+`-- stages/
+    |-- train.drivestudio/  config.yaml, checkpoint_final.pth,
+    |                       train_stats.json, cameras.json
+    |-- eval.standard/      summary.json, frames.jsonl
+    |-- export.ply_world/   scene.ply
+    |-- export.preview/     background.spz, actors/, preview.json
+    `-- eval.ply/           ply_gap.json
+\end{verbatim}
+
+Kết quả của các stage chuẩn bị dữ liệu (vùng che,
+SMPL, khởi tạo độ sâu) nằm ở thư mục lưu đệm dùng
+chung, với khóa gồm cảnh, phiên bản stage và tham số.
+Vùng che thân xe mà lần chạy đã dùng được chụp lại
+trong thư mục của lần chạy
+(\muc{sec:quy-uoc-danh-gia}{Quy ước đánh giá}).
+
+\subsection*{Tích hợp một phương pháp mới}
+
+Một phương pháp mới được đưa vào drive2sim qua bốn bước,
+không cần sửa lõi điều phối:
+
+\begin{enumerate}
+
+\item \textbf{Khai báo phương pháp:} viết tệp
+\texttt{drive2sim/approaches/<tên>.yaml} gồm yêu cầu
+dữ liệu (loại camera, hộp bao, cách phân chia), các
+tùy chọn hiển thị trên Studio, ràng buộc giữa các tùy
+chọn và chuỗi stage.
+
+\item \textbf{Viết stage:} mỗi stage là một lớp khai báo
+đầu vào, đầu ra, phiên bản, tham số và hàm
+\texttt{run}, được đăng ký bằng
+\texttt{@register\_stage}. Lõi điều phối tự lo lưu đệm,
+thư mục tạm và tệp đánh dấu hoàn tất.
+
+\item \textbf{Viết adapter:} chuyển dữ liệu chuẩn sang
+định dạng mà mã nguồn gốc của phương pháp cần (hệ tọa
+độ, thông số camera, danh sách ảnh huấn luyện và đánh
+giá), và chuyển kết quả về định dạng chung của
+drive2sim.
+
+\item \textbf{Chuẩn bị môi trường:} thêm kịch bản cài đặt
+riêng trong \texttt{envs/} khi phương pháp cần phiên bản
+thư viện khác môi trường chính; stage gọi mã nguồn gốc
+qua tiến trình con trong môi trường đó.
+
+\end{enumerate}
+
+Ví dụ, MCGS-SLAM được tích hợp trong một commit
+(\texttt{bc6eda1}, 26/11/2026) gồm tệp khai báo, ba stage
+(\texttt{prep.mcgs}, \texttt{train.mcgs}, \texttt{eval.mcgs}),
+mô-đun chuyển đổi thông số camera và kiểm thử; commit
+này không thay đổi tệp nào của lõi điều phối.
+
+Người dùng có thể sử dụng công cụ thông qua giao diện
+dòng lệnh \texttt{d2s} hoặc giao diện web Studio.
+Các chức năng chính bao gồm:
 
 \begin{itemize}
-\item \textbf{Chỉ chấm pixel hợp lệ.} Giao thức cũ tính SSIM và LPIPS trên hai ảnh đã tô đen vùng không hợp lệ (ngoài ống kính, thân xe). Các vùng đen giống hệt nhau làm điểm tốt hơn thực tế, nhất là với ảnh mắt cá. Từ giao thức 0.3, công cụ chỉ tính trên pixel hợp lệ, báo thêm điểm theo từng camera, và tự đo lại lần chạy cũ từ checkpoint khi giao thức đổi.
-\item \textbf{Giới hạn mắt cá 88° theo từng camera.} Góc dùng được của mỗi ống kính tính từ thông số của chính camera đó, vùng đen ngoài ống kính dò từ ảnh, rồi cắt ở 88° vì bộ dựng ảnh không vẽ được từ 90° (\muc{sec:mat-ca}{Camera mắt cá}).
-\item \textbf{Vùng che theo từng lần chạy.} Mỗi lần chạy lưu riêng vùng che thân xe đã dùng, để việc sửa vùng che về sau không làm đổi điều kiện của kết quả cũ.
+
+\item \textbf{Quản lý dữ liệu:}
+Tự động nhận diện, tiếp nhận, kiểm tra và chuẩn hóa
+dữ liệu; trực quan hóa cấu hình cảm biến và thực hiện
+các bước chuẩn bị cảnh.
+
+\item \textbf{Quản lý thực nghiệm:}
+Cấu hình phương pháp, lựa chọn camera, phân chia dữ
+liệu, theo dõi tiến độ và quản lý kết quả.
+
+\item \textbf{Thực thi linh hoạt:}
+Hỗ trợ thực nghiệm trên máy cục bộ, Kaggle và Colab,
+với môi trường thực thi phù hợp cho từng phương pháp.
+
+\item \textbf{Tái tạo cảnh dài:}
+Hỗ trợ chia cảnh thành các đoạn nhỏ có vùng chồng
+lấn, tổ chức thực nghiệm và trực quan hóa kết quả
+trong cùng hệ tọa độ.
+
+\item \textbf{Đánh giá và trực quan hóa:}
+So sánh các lần chạy, tổng hợp benchmark, xem cảnh
+Gaussian trong không gian 3D, dựng ảnh và video
+từ quỹ đạo camera tùy chỉnh.
+
+\item \textbf{Chỉnh sửa và mô phỏng:}
+Lựa chọn, ẩn, loại bỏ, thay đổi vị trí và quỹ đạo
+đối tượng; quản lý phiên bản chỉnh sửa và kết nối
+với trình mô phỏng CARLA (Chương~\ref{ch:chinh-sua-canh}
+và Chương~\ref{ch:carla}).
+
 \end{itemize}
 
-Với phương pháp dựng tức thì, ảnh đánh giá còn phải được giữ ngoài đầu vào của mạng. Quy tắc này mới được áp dụng cho Instant NuRec từ 30/11, nên các kết quả NuRec trước đó cần đọc kèm điều kiện ở \muc{sec:nurec-bo-do}{NuRec qua bộ đo chung}.
+Mức độ kiểm chứng
+thực nghiệm của từng chức năng được trình bày
+trong các chương kết quả tương ứng.
+
+
+\section{Công nghệ sử dụng}
+
+drive2sim gồm phần lõi và các stage viết bằng Python,
+một giao diện web và các môi trường thực thi riêng cho
+từng nhóm phương pháp. Bảng~\ref{tab:cong-nghe} tóm tắt
+các công nghệ chính.
+
+\begin{table}[H]
+\centering\small
+\caption{Công nghệ chính của drive2sim}
+\label{tab:cong-nghe}
+\begin{tabularx}{\linewidth}{@{}P{3.2cm}L@{}}
+\toprule
+\textbf{Thành phần} & \textbf{Công nghệ} \\
+\midrule
+Lõi và CLI & Python ($\geq$3.9); Pydantic v2 cho lược đồ dữ liệu
+(manifest, cấu hình, \texttt{run.json}); YAML cho khai báo
+phương pháp; lệnh \texttt{d2s} \\
+Tái tạo và dựng ảnh & PyTorch 2.4 (CUDA 12.1), gsplat với các
+bộ dựng ảnh 3DGS, 3DGUT, 3DGEER; mã nguồn DriveStudio;
+NVIDIA NCore cho dữ liệu NuRec \\
+Chuẩn bị dữ liệu & SegFormer (Hugging Face Transformers) cho vùng
+che; Open3D, OpenCV cho hình học và ảnh \\
+Studio: backend & FastAPI; Server-Sent Events để đẩy tiến độ lần chạy \\
+Studio: frontend & React 19, TypeScript, Vite; Three.js và Spark
+để xem cảnh Gaussian trong trình duyệt; kiểu dữ liệu TypeScript
+sinh tự động từ lược đồ Pydantic (JSON Schema) \\
+Mô phỏng & Server dựng ảnh theo giao thức gRPC
+\texttt{SensorsimService} của NuRec; CARLA; OpenDRIVE \\
+Thực thi & Máy cục bộ, Kaggle, Colab; môi trường riêng cho từng
+nhóm phương pháp (\texttt{envs/install\_*.sh}) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+
+\section{Quy ước đánh giá}
+\label{sec:quy-uoc-danh-gia}
+
+Để đảm bảo tính nhất quán khi so sánh các phương pháp,
+drive2sim áp dụng các quy ước đánh giá sau:
+
+\begin{itemize}
+
+\item \textbf{Đánh giá trên vùng ảnh hợp lệ:}
+Các vùng nằm ngoài phạm vi quan sát của ống kính
+hoặc chứa thân xe được loại khỏi phạm vi đánh giá
+hoặc hạn chế ảnh hưởng khi tính toán các chỉ số.
+Quy ước này tránh việc các vùng ảnh không hợp lệ
+làm sai lệch kết quả PSNR, SSIM và LPIPS, đặc biệt
+đối với camera fisheye.
+
+\item \textbf{Giới hạn góc quan sát của camera fisheye:}
+Do giới hạn của các thư viện dựng ảnh đang sử dụng
+khi xử lý các tia quan sát có góc lệch tiến gần 90°
+so với trục quang học, nhóm lựa chọn ngưỡng an toàn
+tối đa 88° để xác định vùng ảnh hợp lệ của từng
+camera trong quá trình huấn luyện và đánh giá
+(\muc{sec:mat-ca}{Camera mắt cá}).
+
+\item \textbf{Bảo toàn điều kiện thực nghiệm:}
+Mỗi lần chạy lưu lại vùng che thân xe đã sử dụng,
+đảm bảo việc chỉnh sửa vùng che của cảnh sau này
+không làm thay đổi điều kiện đánh giá ban đầu.
+
+\item \textbf{Tách biệt dữ liệu đầu vào và dữ liệu đánh giá:}
+Các ảnh được giữ lại để đánh giá không được sử dụng
+trực tiếp trong quá trình tối ưu hoặc làm ảnh ngữ
+cảnh đầu vào cho các mô hình feed-forward.
+
+\end{itemize}
+
+Đối với Instant NuRec, cơ chế loại bỏ ảnh đánh giá
+khỏi tập ảnh ngữ cảnh được áp dụng từ ngày 30/11/2026.
+Các kết quả trước thời điểm này cần được xem xét
+cùng những giới hạn của giao thức đánh giá tương ứng
+(\muc{sec:nurec-bo-do}{NuRec qua bộ đo chung}).
+
+Những trường hợp sử dụng giao thức đánh giá riêng
+hoặc không đáp ứng đầy đủ các yêu cầu benchmark
+được ghi chú trong từng thực nghiệm.

@@ -2,6 +2,12 @@
 
 Mục tiêu cuối của dự án là cảnh Gaussian chạy cùng trình mô phỏng CARLA: CARLA lo vật lý, giao thông và điều khiển xe; cảnh Gaussian lo ảnh camera giống ảnh thật. Phần tích hợp đi qua bốn bước: phân tích kiến trúc (tuần 01), bản thử đầu với NuRec (tuần 03), server dựng ảnh của nhóm thay container NVIDIA (tuần 04) và gói cảnh chung cùng bản đồ nhiều làn (tuần 05). Chương này tóm tắt từng bước, kết quả kiểm chứng và những gì còn thiếu để chạy vòng kín.
 
+Tới cuối kỳ, drive2sim đạt ba trên bốn mức tích hợp (Bảng~\ref{tab:muc-tich-hop}): cảnh Gaussian của các lần chạy đã chạy cùng CARLA, xe trong ảnh theo vị trí vật lý của CARLA và có bản đồ nhiều làn; còn thiếu phần lái tự động để đóng vòng. Hình~\ref{fig:luong-carla} tóm tắt luồng hiện tại.
+
+\hinh[0.34]{luong-carla-drive2sim.pdf}{Luồng đưa cảnh của drive2sim vào CARLA: lần chạy xuất gói cảnh chung; gói cùng lớp đường dựng \texttt{scene.usdz}; mỗi bước mô phỏng CARLA gửi vị trí camera và xe, server gRPC dựng ảnh từ gói và trả về.}{fig:luong-carla}[Luồng tích hợp CARLA của drive2sim]
+
+\textbf{Cách dùng.} Với một lần chạy đã xong, nút ``Chạy trong CARLA'' trên Studio thêm stage \texttt{render.carla}: stage bật CARLA ở chế độ không màn hình và server dựng ảnh, cho xe chạy hết quỹ đạo rồi ghi video \texttt{carla.mp4}. Trang Lái thử của Studio mở một phiên để người dùng lái tay xe trong CARLA và xem song song ảnh Gaussian với ảnh của CARLA. Server đọc gói cảnh khi lần chạy có gói; lần chạy NuRec dùng tệp PLY; lần chạy OmniRe, Street GS chưa có gói thì server nạp trực tiếp lần chạy.
+
 \section{Kiến trúc và vòng lặp (tuần 01)}
 
 Ở tuần 01, nhóm phân tích cách NVIDIA ghép NuRec với CARLA 1.0 để biết một cảnh cần giao những gì. Mỗi cảnh cần ba phần: tệp Gaussian của nền và vật, quỹ đạo của xe thu dữ liệu và các vật khác, và bản đồ đường \texttt{map.xodr} (OpenDRIVE) để CARLA có làn đường cho xe chạy. Ba phần phải cùng một hệ toạ độ, nên các phép đổi trục giữa bộ dữ liệu, mô hình và CARLA là chỗ dễ sai nhất.
@@ -26,7 +32,7 @@ Cảnh NuRec đã tối ưu tiếp của KITTI-360 0006 chạy hết quỹ đạ
 
 \section{Gói cảnh chung (tuần 05)}\label{sec:goi-canh}
 
-\textbf{Vấn đề.} Tới tuần 04, server chỉ có hai nguồn ảnh: một tệp PLY tĩnh (\texttt{--ply}, hợp NuRec và hướng lai nhưng không có vật động, không có trời) hoặc nạp cả lần chạy DriveStudio (\texttt{--run}, chỉ dùng được với OmniRe và Street GS, và cần cả môi trường huấn luyện cạnh CARLA). PVG, DeformableGS, BezierGS, 3DGS và MCGS-SLAM vì vậy chưa vào được CARLA, và mỗi phương pháp mới phải thêm đường riêng vào server. Nhóm cân nhắc bốn cách.
+\textbf{Vấn đề.} Tới tuần 04, server chỉ có hai nguồn ảnh: một tệp PLY tĩnh (\texttt{--ply}, hợp NuRec và hướng lai nhưng không có vật động, không có trời) hoặc nạp cả lần chạy DriveStudio (\texttt{--run}, chỉ dùng được với OmniRe và Street GS, và cần cả môi trường huấn luyện cạnh CARLA). PVG, DeformableGS, BezierGS và MCGS-SLAM vì vậy chưa vào được CARLA, và mỗi phương pháp mới phải thêm đường riêng vào server. Nhóm cân nhắc bốn cách.
 
 \begin{table}[H]
 \centering\small
@@ -102,9 +108,13 @@ Số lần Traffic Manager đổi làn & 0 & 17 & 17 \\
 
 Gộp các làn cùng nhóm thành một đường nhiều làn là điều kiện để xe đổi làn, vì CARLA chỉ đổi làn trong một đường. Đọc bản đồ mất 0,7--1,7 giây, CARLA dựng lưới mặt đường trong 2,1 giây. Khi làm, nhóm tìm ra CARLA 1.0 treo vô hạn nếu làn giữa (làn 0) không có vạch sơn \texttt{roadMark}; công cụ nay luôn ghi trường này. Còn hai việc chưa xong: 12--16 trên 20 xe Traffic Manager bị huỷ trong 20--30 giây (đoán là chạy hết đường ở mép vùng cắt, chưa kiểm), và chưa chạy trên một cảnh nuPlan đã huấn luyện.
 
+\section{Lớp đường từ LiDAR (tuần 05)}
+
+Cảnh không có bản đồ HD (KITTI-360, PHENIKAA, dữ liệu tự thu) trước đây chỉ có đường hai làn bám quỹ đạo. Stage \texttt{prep.road} (lược đồ \texttt{d2s-road/0.1}) dựng lớp đường từ LiDAR và quỹ đạo: đường tham chiếu theo bước 2 m, các làn với độ rộng đo được hoặc mặc định 3,5 m, rồi xuất \texttt{road.json} và \texttt{map.xodr}. Mỗi làn ghi rõ nguồn (đo được, giả định hay chỉ là mặt đường) và lớp đường ghi nguồn hình học (LiDAR, độ sâu hay quỹ đạo), để người dùng biết phần nào là suy đoán. Khi dựng \texttt{scene.usdz}, công cụ lấy đường theo thứ tự: bản đồ HD của bộ dữ liệu, lớp đường của \texttt{prep.road}, cuối cùng là đường bám quỹ đạo. Studio hiển thị lớp đường trên trang cảnh. Chức năng mới có kiểm thử hình học; nhóm chưa đo chất lượng làn trên cảnh thật trong CARLA.
+
 \section{Mức tích hợp hiện tại}
 
-Kết quả trên được xếp theo bốn mức, từ thiết kế tới vòng kín. Nhóm đã xong ba mức đầu; mức vòng kín chưa làm vì còn thiếu phần lái tự động và chưa đạt ngân sách thời gian.
+Kết quả trên được xếp theo bốn mức, từ thiết kế tới vòng kín. Nhóm đã xong ba mức đầu; mức vòng kín chưa làm vì còn thiếu phần lái tự động.
 
 \begin{table}[H]
 \centering\small
@@ -116,17 +126,19 @@ Kết quả trên được xếp theo bốn mức, từ thiết kế tới vòng
 1 & Thiết kế giao diện cảnh & Gói cảnh, USDZ, \texttt{map.xodr}, server giữ giao diện NVIDIA & \xong \\
 2 & Dựng ảnh offline từ gói & Ảnh từ gói khớp ảnh của mô hình 37--50 dB (Street GS, PVG) & \xong \\
 3 & Chạy cùng CARLA & Cảnh 0006 đủ 11.615 khung; xe theo vị trí CARLA (lệch 0,21 m); bản đồ nhiều làn & \xong \\
-4 & Vòng kín với phần lái tự động & Chưa có phần lái; chưa đạt ngân sách thời gian & \kehoach \\
+4 & Vòng kín với phần lái tự động & Chưa có phần lái; ngân sách thời gian mới đạt với đường gói (Street GS) & \kehoach \\
 \bottomrule
 \end{tabularx}
 \end{table}
 
-\textbf{Ngân sách thời gian.} CARLA ở chế độ đồng bộ thường chạy bước 50 ms. OmniRe dựng một camera 960×443 mất khoảng 14,5 ms (gồm cả vật động), nên 5 camera mỗi bước mất khoảng 72 ms, vượt ngân sách. Vòng kín cần dựng theo lô, giảm độ phân giải, chỉ dựng nền tĩnh để CARLA vẽ vật, hoặc chạy chậm hơn thời gian thực. Gói cảnh đã giảm thời gian mỗi ảnh 4--5 lần so với nạp cả lần chạy (Bảng~\ref{tab:kiem-goi}).
+\textbf{Ngân sách thời gian.} CARLA ở chế độ đồng bộ thường chạy bước 50 ms. Khi server nạp cả lần chạy, OmniRe dựng một camera 960×443 mất khoảng 14,5 ms (gồm cả vật động), nên 5 camera mỗi bước mất khoảng 72 ms, vượt ngân sách. Dựng từ gói cảnh, Street GS chỉ mất 3,8 ms mỗi ảnh camera thường và 5,8 ms mỗi ảnh mắt cá (Bảng~\ref{tab:kiem-goi}), nên 4--5 camera mất khoảng 15--30 ms, nằm trong ngân sách. Con số này mới đo với Street GS; OmniRe có người SMPL và PVG có nền thay đổi theo thời gian chưa đo trên đường gói. Cảnh rất lớn như NuRec 153,6 triệu Gaussian vẫn cần giảm số Gaussian hoặc độ phân giải.
 
 \textbf{Còn thiếu để chạy vòng kín:}
 \begin{enumerate}
 \item Chạy \texttt{package\_check} trên các lần chạy benchmark; lệnh mới được kiểm bằng tay trên hai lần chạy ngắn.
-\item Đưa NuRec, MCGS-SLAM, BezierGS, DeformableGS vào gói cảnh; hiện có Street GS, OmniRe và PVG; người SMPL của OmniRe mới kiểm trên CPU.
+\item Kiểm gói cảnh của BezierGS và DeformableGS bằng \texttt{package\_check} (hai phương pháp đã xuất được gói nhưng chưa kiểm ảnh); đưa NuRec và MCGS-SLAM vào gói; người SMPL của OmniRe mới kiểm trên CPU.
+\item Nối phiên bản chỉnh actor (Chương~\ref{ch:chinh-sua-canh}) vào server dựng ảnh: Studio và video đã dùng bản chỉnh, nhưng CARLA vẫn chạy với actor gốc.
+\item Đo thời gian dựng trên đường gói cho OmniRe và PVG, và đo chất lượng lớp đường của \texttt{prep.road} trên cảnh thật.
 \item Dựng LiDAR từ cảnh, vì phần lái tự động thường cần cả LiDAR.
 \item Kiểm độ trễ của các vật khác ngoài xe chính, tính tất định và độ trễ đầu cuối.
 \item Gắn một phần lái tự động (AD stack) để đóng vòng.

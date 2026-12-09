@@ -1,76 +1,685 @@
 \chapter{Dữ liệu}\label{ch:du-lieu}
 
-Dự án cần dữ liệu có đủ ba loại đầu vào đã đặt ra ở tuần 01: camera thường, camera mắt cá và LiDAR, kèm vị trí xe và hộp bao 3D. Không bộ công khai nào có đủ mọi thứ, nên nhóm dùng nhiều bộ, mỗi bộ cho một câu hỏi. Chương này liệt kê các bộ dữ liệu, các cảnh dùng trong benchmark và kết quả chuẩn bị bộ PHENIKAA.
+Để nghiên cứu và đánh giá khả năng tái tạo môi trường
+lái xe thực tế trong các điều kiện cảm biến khác nhau,
+dự án sử dụng dữ liệu từ camera pinhole, camera fisheye
+và LiDAR, kết hợp với các thông tin bổ trợ như thông số
+hiệu chuẩn cảm biến (sensor calibration), quỹ đạo và
+tư thế xe (ego poses), hộp bao 3D (3D bounding boxes)
+và thông tin theo dõi đối tượng (object tracks).
 
-\section{Các bộ dữ liệu đã dùng}
+Bên cạnh các bộ dữ liệu đã được hỗ trợ trong công cụ
+drive2sim, nhóm chủ động khảo sát thêm các nguồn dữ
+liệu khác, đặc biệt là PHENIKAA-X, nhằm đáp ứng những
+yêu cầu đặc thù của dự án như tái tạo môi trường với
+hệ thống camera fisheye bao quanh xe và đánh giá khả
+năng ứng dụng trong điều kiện giao thông tại Việt Nam.
 
-Mọi bộ dữ liệu vào công cụ qua một bộ chuyển đổi riêng, rồi được lưu ở cùng một định dạng chuẩn (\muc{sec:kien-truc}{Kiến trúc}). Bảng dưới ghi vai trò của từng bộ trong dự án.
+Việc lựa chọn nhiều bộ dữ liệu có đặc điểm bổ trợ
+cho nhau cho phép nhóm đánh giá các phương pháp tái
+tạo trong nhiều điều kiện khác nhau về cấu hình cảm
+biến, mức độ đầy đủ của dữ liệu đầu vào, sự hiện diện
+của các đối tượng động và chiều dài quãng đường cần
+tái tạo.
+
+Chương này trình bày quy trình tiếp nhận và chuẩn hóa
+dữ liệu của công cụ, các bộ dữ liệu được sử dụng và
+khảo sát, các cảnh được lựa chọn cho benchmark, cùng
+những vấn đề phát sinh trong quá trình chuẩn bị dữ
+liệu thực nghiệm.
+
+
+\section{Tiếp nhận và chuẩn hóa dữ liệu đầu vào}
+\label{sec:data-ingestion}
+
+Các bộ dữ liệu phục vụ nghiên cứu xe tự hành thường
+có sự khác biệt về cấu trúc thư mục, định dạng lưu trữ,
+mô hình camera, hệ tọa độ, thông số hiệu chuẩn cảm biến,
+thông tin thời gian và cách biểu diễn các đối tượng
+giao thông.
+
+Những khác biệt này khiến việc tích hợp và so sánh
+nhiều phương pháp tái tạo trên nhiều nguồn dữ liệu
+trở nên phức tạp nếu mỗi phương pháp phải trực tiếp
+xử lý định dạng riêng của từng bộ dữ liệu.
+
+Để giải quyết vấn đề này, nhóm đã xây dựng tầng tiếp
+nhận và xử lý dữ liệu thống nhất (Unified Data Layer)
+trong drive2sim, cho phép tự động nhận diện, phân tích,
+kiểm tra và chuyển đổi dữ liệu đầu vào sang định dạng
+chuẩn của công cụ (Canonical Scene Format).
+
+Quy trình tiếp nhận và chuẩn hóa dữ liệu bao gồm
+các bước sau:
+
+\begin{enumerate}
+
+\item \textbf{Nhận diện nguồn dữ liệu (Data Detection):}
+Công cụ tự động phân tích cấu trúc thư mục và nội dung
+các tệp đầu vào để nhận diện bộ dữ liệu, định dạng
+lưu trữ và các thành phần dữ liệu hiện có. Đối với
+những nguồn dữ liệu chưa được tích hợp sẵn, công cụ
+sử dụng cơ chế phân tích cấu trúc và nội dung tệp
+để xác định khả năng tiếp nhận dưới dạng dữ liệu
+tùy chỉnh (custom dataset).
+
+\item \textbf{Phân tích dữ liệu (Data Inspection):}
+Xác định danh sách cảm biến, mô hình camera, thông số
+nội tại và ngoại tại, tư thế cảm biến, dữ liệu LiDAR,
+thông tin thời gian, hộp bao 3D và các thành phần
+bổ trợ khác. Công cụ đồng thời phát hiện những thành
+phần dữ liệu còn thiếu hoặc những thông tin chưa
+thể xác định chính xác và cần người dùng xác nhận.
+
+\item \textbf{Tiếp nhận và chuẩn hóa dữ liệu
+(Data Ingestion and Normalization):}
+Tự động lựa chọn cơ chế chuyển đổi phù hợp với nguồn
+dữ liệu đầu vào, sau đó chuẩn hóa dữ liệu sang cấu
+trúc lưu trữ của drive2sim. Quá trình này bao gồm
+việc thống nhất các quy ước về hệ tọa độ, đơn vị đo
+lường, thông tin thời gian, định danh cảm biến và
+cách biểu diễn dữ liệu hình học.
+
+\item \textbf{Kiểm tra dữ liệu (Data Validation):}
+Kiểm tra tính đầy đủ, tính hợp lệ và tính nhất quán
+của dữ liệu sau khi chuyển đổi, bao gồm số lượng
+khung hình, thông số hiệu chuẩn, tư thế cảm biến
+và sự tương ứng giữa các thành phần dữ liệu. Kết quả
+kiểm tra được lưu thành báo cáo để người dùng có thể
+xác định và xử lý các vấn đề trước khi thực hiện
+quá trình tái tạo.
+
+\item \textbf{Đánh giá mức độ sẵn sàng của dữ liệu
+(Method Readiness Assessment):}
+Đối chiếu các thành phần dữ liệu hiện có với yêu cầu
+đầu vào của từng phương pháp tái tạo. Công cụ xác định
+những phương pháp có thể thực thi trực tiếp, những
+phương pháp cần bổ sung dữ liệu hoặc điều chỉnh cấu
+hình, và những phương pháp chưa tương thích với
+đặc điểm cảm biến của cảnh.
+
+\end{enumerate}
+
+Sau khi hoàn thành quá trình tiếp nhận, dữ liệu được
+quản lý dưới dạng một cảnh (scene) trong drive2sim,
+bao gồm dữ liệu hình ảnh, thông số hiệu chuẩn, tư thế
+cảm biến, LiDAR, nhãn đối tượng và tệp manifest mô tả
+cấu trúc cũng như các thành phần dữ liệu hiện có.
+
+Ngoài các bộ dữ liệu được hỗ trợ sẵn, công cụ còn
+cung cấp cơ chế tiếp nhận dữ liệu tự thu thập
+(Custom Data Ingestion), hỗ trợ các cấu trúc dữ liệu
+phổ biến, kết quả xử lý từ COLMAP, Nerfstudio và
+các nguồn dữ liệu được mô tả thông qua tệp cấu hình
+đầu vào.
+
+Trong những trường hợp không thể tự động xác định
+chính xác mô hình camera, quy ước hệ tọa độ hoặc chiều
+của phép biến đổi ngoại tại, công cụ cho phép người
+dùng xác nhận và bổ sung thông tin cần thiết trước
+khi thực hiện chuyển đổi.
+
+Đối với dữ liệu chưa đáp ứng đầy đủ yêu cầu đầu vào
+của các phương pháp tái tạo, drive2sim còn tích hợp
+các công cụ chuẩn bị và bổ sung dữ liệu
+(Scene Preparation and Enrichment), bao gồm:
+
+\begin{itemize}
+
+\item Ước lượng tư thế camera khi nguồn dữ liệu chưa
+có thông tin quỹ đạo.
+
+\item Ước lượng độ sâu từ ảnh và tạo đám mây điểm
+khởi tạo cho các phương pháp tái tạo khi không có
+dữ liệu LiDAR.
+
+\item Tự động phát hiện, theo dõi đối tượng và tạo
+hộp bao 3D khi dữ liệu chưa có nhãn đối tượng.
+
+\item Tạo vùng che (mask) và chuẩn bị dữ liệu phục vụ
+biểu diễn các đối tượng động.
+
+\item Ước lượng hình học mặt đường, cấu trúc làn đường
+và xuất dữ liệu OpenDRIVE phục vụ tích hợp mô phỏng.
+
+\end{itemize}
+
+Các công cụ bổ sung dữ liệu trên có mức độ kiểm chứng
+thực nghiệm khác nhau. Chất lượng của dữ liệu được
+tạo ra vẫn cần được đánh giá trước khi sử dụng trong
+các bài toán tái tạo và mô phỏng yêu cầu độ chính xác cao.
+
+Kiến trúc này giúp giảm sự phụ thuộc giữa nguồn dữ
+liệu và phương pháp tái tạo, hạn chế việc phải xây
+dựng bộ chuyển đổi hoặc bộ đọc dữ liệu riêng cho mỗi
+nguồn dữ liệu mới, đồng thời tạo cơ sở để mở rộng
+công cụ sang các hệ thống cảm biến và bộ dữ liệu
+khác trong tương lai. Một số phương pháp và định dạng
+dữ liệu đặc thù vẫn cần các bộ chuyển đổi hoặc bộ đọc
+chuyên biệt.
+
+Kiến trúc và cơ chế tổ chức dữ liệu của công cụ
+được trình bày chi tiết tại
+\muc{sec:kien-truc}{Kiến trúc}.
+
+
+\section{Các bộ dữ liệu được sử dụng và khảo sát}
+
+Dự án sử dụng các bộ dữ liệu công khai trong lĩnh vực
+xe tự hành, bao gồm Waymo Open Dataset, nuScenes và
+KITTI-360, làm nguồn dữ liệu chính cho quá trình thực
+nghiệm và đánh giá các phương pháp tái tạo.
+
+Bên cạnh các bộ dữ liệu đã được hỗ trợ trong công cụ,
+nhóm khảo sát thêm các nguồn dữ liệu nhằm mở rộng
+phạm vi nghiên cứu và đáp ứng những yêu cầu mà các
+nguồn dữ liệu hiện có chưa đáp ứng đầy đủ.
+
+Trong đó, PHENIKAA-X được lựa chọn để nghiên cứu cấu
+hình camera fisheye bao quanh xe trong môi trường
+giao thông Việt Nam; KITTI Odometry phục vụ khảo sát
+các phương pháp SLAM trên quãng đường dài; và nuPlan
+cung cấp thông tin bản đồ độ chính xác cao phục vụ
+nghiên cứu tích hợp road logic vào môi trường mô phỏng.
+
+Bảng~\ref{tab:dataset} tổng hợp các nguồn dữ liệu được
+sử dụng và khảo sát, đặc điểm cảm biến và vai trò
+tương ứng trong dự án.
 
 \begin{table}[H]
 \centering\small
-\caption{Bộ dữ liệu và vai trò trong dự án}\label{tab:dataset}
+\caption{Các nguồn dữ liệu và vai trò trong dự án}
+\label{tab:dataset}
 \begin{tabularx}{\linewidth}{@{}P{2.3cm}P{4.2cm}LP{2.3cm}@{}}
 \toprule
-\textbf{Bộ dữ liệu} & \textbf{Cảm biến dùng} & \textbf{Dùng để} & \textbf{Nguồn} \\
+
+\textbf{Nguồn dữ liệu} &
+\textbf{Dữ liệu cảm biến và thông tin bổ trợ} &
+\textbf{Mục đích sử dụng} &
+\textbf{Nguồn} \\
+
 \midrule
-nuScenes & 6 camera thường, LiDAR, hộp bao & Chọn cấu hình trên camera thường (tuần 02--03); kiểm tra dựng ảnh từ camera mới & CVPR 2020~\cite{caesar2020_nuscenes} \\
-KITTI-360 & 2 camera thường + 2 mắt cá 180° gắn hông, LiDAR, hộp bao & Bộ chính cho camera mắt cá, cảnh dài 1,29 km, Instant NuRec và CARLA & TPAMI 2023~\cite{liao2023_kitti360} \\
-Waymo Open & 5 camera thường, LiDAR, hộp bao & Chọn phương pháp theo đầu vào (cao tốc, ngã tư có người); MCGS-SLAM; BezierGS & CVPR 2020~\cite{sun2020_waymo} \\
-KITTI Odometry & Camera thường, quỹ đạo chuẩn & Thử SLAM trên 1,2 km (KITTI 06) & CVPR 2012~\cite{geiger2012_kitti} \\
-NCore (NVIDIA) & Định dạng và clip mẫu của NuRec & Đầu vào của Instant NuRec; thử SimULi & NVIDIA \\
-PHENIKAA-X & 4 mắt cá 180° bao quanh + 6 camera thường, LiDAR 128 tia, hộp bao & Ứng viên cho camera mắt cá bao quanh, giao thông Việt Nam & \href{https://phenikaa-x.com/perception-data/}{Phenikaa-X}~\cite{phenikaa_perception} \\
-nuPlan & Camera, LiDAR và HD map (làn, ngã tư) & Dựng bản đồ nhiều làn cho CARLA (tuần 05) & arXiv 2021~\cite{caesar2021_nuplan} \\
+
+nuScenes &
+6 camera pinhole, LiDAR và hộp bao 3D &
+Đánh giá và lựa chọn cấu hình tái tạo với camera
+pinhole; kiểm tra khả năng dựng ảnh từ góc nhìn mới &
+CVPR 2020~\cite{caesar2020_nuscenes} \\
+
+KITTI-360 &
+2 camera pinhole, 2 camera fisheye 180° gắn hai bên
+hông xe, LiDAR và hộp bao 3D &
+Bộ dữ liệu chính để đánh giá camera fisheye,
+khả năng tái tạo quãng đường dài, Instant NuRec
+và tích hợp CARLA &
+TPAMI 2023~\cite{liao2023_kitti360} \\
+
+Waymo Open &
+5 camera pinhole, LiDAR và hộp bao 3D &
+So sánh các phương pháp theo điều kiện dữ liệu
+đầu vào; đánh giá khả năng tái tạo đối tượng động,
+người đi bộ, MCGS-SLAM và BezierGS &
+CVPR 2020~\cite{sun2020_waymo} \\
+
+KITTI Odometry &
+Camera pinhole và quỹ đạo tham chiếu &
+Khảo sát khả năng tái tạo và ước lượng quỹ đạo
+bằng SLAM trên đoạn đường dài 1,2 km
+(KITTI 06) &
+CVPR 2012~\cite{geiger2012_kitti} \\
+
+NCore (NVIDIA) &
+Định dạng dữ liệu và các clip mẫu của NuRec &
+Nghiên cứu quy trình chuẩn bị dữ liệu đầu vào
+cho Instant NuRec và thử nghiệm SimULi &
+NVIDIA \\
+
+PHENIKAA-X &
+4 camera fisheye 180° bao quanh xe,
+6 camera pinhole, LiDAR 128 tia và hộp bao 3D &
+Khảo sát khả năng tái tạo với hệ thống camera
+fisheye bao quanh xe trong điều kiện giao thông
+thực tế tại Việt Nam &
+\href{https://phenikaa-x.com/perception-data/}
+{Phenikaa-X}~\cite{phenikaa_perception} \\
+
+nuPlan &
+Camera, LiDAR và bản đồ độ chính xác cao
+(HD map) &
+Xây dựng mạng lưới đường nhiều làn và nghiên cứu
+khả năng tích hợp road logic vào CARLA &
+arXiv 2021~\cite{caesar2021_nuplan} \\
+
 \bottomrule
 \end{tabularx}
 \end{table}
 
-Công cụ còn có bộ chuyển đổi cho PandaSet, Argoverse 2 và dữ liệu tự quay (ảnh rời, COLMAP, Nerfstudio) nhưng chưa dùng trong thực nghiệm. Hai bộ đã xét và loại: \textbf{A2D2} không có vị trí xe liên tục (chỉ GPS 6 Hz, cộng dồn lệch 27 m sau 1 km) và không có hộp bao trong chuỗi liên tục; \textbf{WoodScape} chỉ có ảnh rời gắn nhãn, không có chuỗi có vị trí.
+Ngoài các nguồn dữ liệu được sử dụng trong thực nghiệm,
+drive2sim còn hỗ trợ tiếp nhận các bộ dữ liệu khác
+như PandaSet và Argoverse 2, cũng như các nguồn dữ
+liệu tự thu thập thông qua cơ chế Custom Data Ingestion.
 
-\section{Cảnh dùng trong benchmark}\label{sec:canh}
+Các nguồn dữ liệu này mở rộng phạm vi ứng dụng của
+công cụ, nhưng chưa được sử dụng trong các benchmark
+chính của dự án.
 
-Benchmark đặt tên cảnh theo track dùng nó. Cảnh camera thường của track A ban đầu là KITTI-360, nhưng KITTI-360 chỉ có một cặp camera trước, nên ở tuần 04 nhóm chuyển sang cảnh Waymo năm camera (W1). Bảng dưới là các cảnh xuất hiện trong báo cáo.
+
+\subsection{Các bộ dữ liệu được khảo sát nhưng không lựa chọn}
+
+Trong quá trình khảo sát, nhóm cũng xem xét A2D2 và
+WoodScape nhằm tìm kiếm các nguồn dữ liệu phù hợp với
+bài toán tái tạo môi trường lái xe, đặc biệt là các
+cấu hình sử dụng camera có trường nhìn rộng.
+
+Tuy nhiên, hai bộ dữ liệu này chưa đáp ứng đầy đủ
+các yêu cầu thực nghiệm của dự án:
+
+\begin{itemize}
+
+\item \textbf{A2D2:}
+Dữ liệu định vị GPS ở tần số 6 Hz chưa đáp ứng yêu
+cầu về độ chính xác của quỹ đạo liên tục trong
+thiết lập được khảo sát. Quá trình tích lũy quỹ đạo
+ghi nhận sai lệch khoảng 27 m sau 1 km. Ngoài ra,
+chuỗi dữ liệu được khảo sát chưa có đầy đủ nhãn hộp
+bao 3D liên tục phục vụ quá trình tái tạo đối tượng
+động.
+
+\item \textbf{WoodScape:}
+Nguồn dữ liệu được khảo sát chủ yếu cung cấp các ảnh
+đã được gán nhãn, nhưng chưa có đầy đủ chuỗi quan sát
+liên tục kèm thông tin tư thế cảm biến cần thiết cho
+pipeline tái tạo 3D của dự án.
+
+\end{itemize}
+
+Do những hạn chế trên, nhóm không lựa chọn A2D2 và
+WoodScape cho các thực nghiệm chính.
+
+
+\section{Các cảnh sử dụng trong benchmark}
+\label{sec:canh}
+
+Các cảnh thực nghiệm được lựa chọn nhằm đại diện cho
+những điều kiện khác nhau của môi trường lái xe,
+bao gồm đường cao tốc, khu vực đô thị có nhiều đối
+tượng động, cấu hình camera fisheye và các quãng
+đường dài.
+
+Đối với các thực nghiệm sử dụng camera pinhole,
+nhóm lựa chọn Waymo W1 làm cảnh benchmark chính
+để đánh giá các phương pháp tái tạo trên hệ thống
+năm camera. So với cặp camera pinhole phía trước
+của KITTI-360, cấu hình này cung cấp phạm vi quan
+sát rộng hơn, phù hợp với mục tiêu nghiên cứu khả
+năng tái tạo môi trường từ nhiều camera trên xe.
+
+KITTI-360 được sử dụng chủ yếu cho các thực nghiệm
+liên quan đến camera fisheye, khả năng mở rộng trên
+quãng đường dài, Instant NuRec và tích hợp mô phỏng.
+
+Bên cạnh đó, nhóm sử dụng các cảnh đô thị có nhiều
+phương tiện và người đi bộ để đánh giá khả năng tái
+tạo đối tượng động, cũng như các phương pháp sử dụng
+biểu diễn hình thể và chuyển động của con người.
+
+Các cảnh được sử dụng trong báo cáo được tổng hợp
+trong Bảng~\ref{tab:canh}.
 
 \begin{table}[H]
 \centering\small
-\caption{Các cảnh dùng trong benchmark và thực nghiệm}\label{tab:canh}
+\caption{Các cảnh sử dụng trong benchmark và thực nghiệm}
+\label{tab:canh}
 \begin{tabularx}{\linewidth}{@{}P{1.5cm}P{5.0cm}P{1.3cm}P{1.6cm}L@{}}
 \toprule
-\textbf{Cảnh} & \textbf{Nguồn} & \textbf{Khung} & \textbf{Quãng đường} & \textbf{Dùng cho} \\
+
+\textbf{Cảnh} &
+\textbf{Nguồn và cấu hình} &
+\textbf{Số khung} &
+\textbf{Quãng đường} &
+\textbf{Mục đích} \\
+
 \midrule
-W1 & Waymo, đoạn 83, cao tốc 29 m/s, 5 camera & 198 & $\sim$575 m & Ô A-LB, A-L, A-0; MCGS-SLAM \\
-W1 cũ & Waymo, đoạn 23, ngã tư đô thị, $\sim$27 người & 150 & ngắn & Vật động và người \\
-A2 & KITTI-360 0003, khung gốc 1--220, 2 thường + 2 mắt cá & 200 & $\sim$115 m & Bộ dựng ảnh mắt cá \\
-A3 & KITTI-360 0003, khung gốc 560--779, 2 thường & 220 & $\sim$330 m & OmniRe + SMPL \\
-B2 & KITTI-360 0003, khung gốc 167--1030, 2 thường & 864 & $\sim$1,29 km & Quãng đường dài, chia đoạn \\
-nuScenes & scene-0061, 3 camera trước & 191 & ngắn & Chọn cấu hình (tuần 03) \\
-Waymo 017 & 3 camera trước, khung 61--109 & 49 & ngắn & BezierGS \\
-0005/\allowbreak 06/10 & KITTI-360, 2 thường (thêm 2 mắt cá ở 0006, 0010) & 120--782 & -- & Instant NuRec, CARLA \\
+
+W1 &
+Waymo, đoạn 83, đường cao tốc, vận tốc khoảng
+29 m/s, 5 camera pinhole &
+198 &
+$\sim$575 m &
+So sánh các phương pháp theo điều kiện đầu vào
+(A-LB, A-L, A-0); MCGS-SLAM \\
+
+W1 cũ &
+Waymo, đoạn 23, ngã tư đô thị có khoảng
+27 người đi bộ &
+150 &
+Ngắn &
+Đánh giá khả năng tái tạo đối tượng động
+và người đi bộ \\
+
+A2 &
+KITTI-360 0003, khung gốc 1--220,
+2 camera pinhole và 2 camera fisheye &
+200 &
+$\sim$115 m &
+Đánh giá các bộ dựng ảnh hỗ trợ fisheye \\
+
+A3 &
+KITTI-360 0003, khung gốc 560--779,
+2 camera pinhole &
+220 &
+$\sim$330 m &
+Đánh giá OmniRe kết hợp biểu diễn người bằng SMPL \\
+
+B2 &
+KITTI-360 0003, khung gốc 167--1030,
+2 camera pinhole &
+864 &
+$\sim$1,29 km &
+Đánh giá khả năng mở rộng trên quãng đường dài,
+chia đoạn và tái tạo lai \\
+
+nuScenes &
+scene-0061, 3 camera phía trước &
+191 &
+Ngắn &
+Đánh giá và lựa chọn cấu hình tái tạo \\
+
+Waymo 017 &
+3 camera phía trước, khung 61--109 &
+49 &
+Ngắn &
+Đánh giá BezierGS và tính ổn định giữa các
+lần thực nghiệm \\
+
+0005/\allowbreak 06/10 &
+KITTI-360, 2 camera pinhole
+(bổ sung 2 camera fisheye ở 0006 và 0010) &
+120--782 &
+-- &
+Đánh giá Instant NuRec và tích hợp CARLA \\
+
 \bottomrule
 \end{tabularx}
 \end{table}
 
-Mọi cảnh dùng cùng cách chia: cứ 8 khung lấy 1 khung làm ảnh đánh giá (một số thực nghiệm cũ dùng 4 hoặc 10, ghi rõ ở thiết lập). Trên KITTI-360, camera thường thứ hai (\texttt{image\_01}) có thể được giữ hẳn để đánh giá; camera này cách camera huấn luyện khoảng 0,6 m nên kiểm tra được cảnh khi đổi vị trí nhìn.
 
-\section{PHENIKAA: camera mắt cá bao quanh}\label{sec:phenikaa}
+\subsection{Phân chia dữ liệu huấn luyện và đánh giá}
 
-KITTI-360 chỉ có hai camera mắt cá gắn hai bên hông, nên ở tuần 03 nhóm tìm thêm dữ liệu có mắt cá bao quanh xe. PHENIKAA-X là bộ duy nhất tìm được có đủ bốn mắt cá bao quanh, LiDAR, vị trí xe và hộp bao 3D, lại thu trong giao thông đông ở Hà Nội (1.500 chuỗi 20 giây, bản mini 12 chuỗi tải tự do). Điểm yếu là hộp bao chưa có ID theo dõi, chuỗi ngắn (150--300 m) và giấy phép phi thương mại.
+Để đánh giá khả năng tái tạo tại những quan sát không
+được sử dụng trực tiếp trong quá trình tối ưu,
+nhóm áp dụng hai hình thức phân chia dữ liệu:
+giữ lại khung hình (held-out frames) và giữ lại
+camera (held-out cameras).
 
-\hinh[0.24]{tuan-03_phenikaa-sensor-layout.jpg}{Vị trí camera, LiDAR và vùng nhìn trên xe thu dữ liệu PHENIKAA (nguồn: Phenikaa-X Perception Data).}{fig:phenikaa}[Bố trí cảm biến trên xe PHENIKAA]
+\begin{itemize}
 
-Ở tuần 04, nhóm nạp ba chuỗi mini và kiểm tra bằng cách chiếu điểm LiDAR lên ảnh: điểm khớp các cạnh tĩnh như tường và lan can. COMPLEX CITY và COMPLEX URBAN giữ đủ 10 camera; RESIDENTIAL AREA dùng 6 camera có đủ ảnh. Vì hộp bao chưa có ID theo dõi, nhóm nối hộp qua các khung thành quỹ đạo vật để các phương pháp dựng riêng xe và người dùng được:
+\item \textbf{Đánh giá theo khung hình
+(Held-out Frame Evaluation):}
+Một phần các khung hình trong chuỗi dữ liệu được
+giữ lại để đánh giá thay vì sử dụng làm ảnh đầu vào
+cho quá trình huấn luyện hoặc tối ưu mô hình.
+
+Trong giao thức benchmark chính, cứ mỗi 8 khung hình,
+một khung được giữ lại cho tập đánh giá. Một số thực
+nghiệm sử dụng chu kỳ 4 hoặc 10 khung; các trường hợp
+này được ghi rõ trong thiết lập thực nghiệm tương ứng.
+
+Hình thức đánh giá này được sử dụng để kiểm tra khả
+năng tái tạo hình ảnh tại những vị trí và thời điểm
+nằm xen giữa các quan sát đã được sử dụng trong
+quá trình tối ưu.
+
+\item \textbf{Đánh giá theo camera
+(Held-out Camera Evaluation):}
+Toàn bộ ảnh của một camera được giữ lại để đánh giá
+khả năng tái tạo hình ảnh từ một vị trí quan sát
+khác với các camera được sử dụng để huấn luyện
+hoặc tối ưu mô hình.
+
+Cụ thể, trong một số thực nghiệm trên KITTI-360,
+camera pinhole thứ hai (\texttt{image\_01}) được
+sử dụng làm camera đánh giá độc lập. Khoảng cách
+khoảng 0,6 m giữa hai camera cho phép kiểm tra khả
+năng tái tạo ảnh khi thay đổi vị trí quan sát so với
+camera huấn luyện.
+
+\end{itemize}
+
+Hai hình thức đánh giá trên cung cấp cơ sở để phân
+tích khả năng tổng quát hóa của mô hình đối với
+những quan sát chưa được sử dụng trực tiếp trong
+quá trình huấn luyện, thay vì chỉ đánh giá khả năng
+tái hiện các ảnh đầu vào.
+
+Việc phân chia dữ liệu được quản lý thông qua cấu
+hình split của drive2sim nhằm đảm bảo các phương
+pháp trong cùng một nhóm benchmark sử dụng cùng
+phạm vi dữ liệu huấn luyện và đánh giá.
+
+Những trường hợp có sự khác biệt về giao thức đánh
+giá, điều kiện dữ liệu đầu vào hoặc chưa đảm bảo
+việc tách biệt hoàn toàn ảnh đánh giá khỏi đầu vào
+của mô hình được ghi chú riêng trong các chương
+trình bày kết quả thực nghiệm.
+
+
+\section{PHENIKAA-X: dữ liệu camera fisheye bao quanh xe}
+\label{sec:phenikaa}
+
+\subsection{Động cơ lựa chọn và đặc điểm dữ liệu}
+
+Mặc dù KITTI-360 cung cấp dữ liệu camera fisheye,
+hai camera này chỉ được bố trí ở hai bên hông xe.
+Cấu hình đó chưa đại diện đầy đủ cho hệ thống
+camera fisheye bao quanh xe (surround-view camera
+system) mà dự án hướng tới.
+
+Do đó, bên cạnh các bộ dữ liệu đã được hỗ trợ trong
+drive2sim, nhóm chủ động khảo sát thêm các nguồn
+dữ liệu có cấu hình cảm biến phù hợp với mục tiêu
+nghiên cứu, đặc biệt là khả năng tái tạo môi trường
+từ nhiều camera fisheye được bố trí bao quanh xe.
+
+Trong phạm vi các nguồn dữ liệu được khảo sát,
+PHENIKAA-X là bộ đáp ứng đồng thời các yêu cầu về
+hệ thống bốn camera fisheye bao quanh xe, LiDAR,
+tư thế xe và hộp bao 3D.
+
+Đây là bộ dữ liệu được thu thập trong điều kiện giao
+thông thực tế tại Hà Nội, gồm khoảng 1.500 chuỗi,
+mỗi chuỗi có thời lượng 20 giây. Trong đó, phiên bản
+mini cung cấp 12 chuỗi có thể tải xuống để nghiên cứu.
+
+Hệ thống cảm biến của PHENIKAA-X bao gồm 4 camera
+fisheye có trường nhìn 180°, 6 camera pinhole và
+LiDAR 128 tia, cung cấp phạm vi quan sát rộng và
+dữ liệu hình học phục vụ quá trình tái tạo.
+
+PHENIKAA-X có giá trị đối với dự án không chỉ nhờ
+cấu hình cảm biến mà còn bởi đặc điểm của môi trường
+giao thông Việt Nam, với mật độ phương tiện cao,
+nhiều xe máy, người đi bộ và các tình huống tương
+tác phức tạp giữa các đối tượng giao thông.
+
+Tuy nhiên, bộ dữ liệu cũng tồn tại một số hạn chế.
+Các hộp bao 3D chưa có định danh theo dõi xuyên suốt
+chuỗi (tracking ID), quãng đường của mỗi chuỗi
+tương đối ngắn, khoảng 150--300 m, và dữ liệu chịu
+các điều kiện sử dụng phi thương mại.
+
+\hinh[0.24]{tuan-03_phenikaa-sensor-layout.jpg}
+{Vị trí lắp đặt camera, LiDAR và phạm vi quan sát
+của hệ thống cảm biến trên xe thu thập dữ liệu
+PHENIKAA-X (nguồn: Phenikaa-X Perception Data).}
+{fig:phenikaa}
+[Bố trí hệ thống cảm biến trên xe PHENIKAA-X]
+
+
+\subsection{Tích hợp, chuẩn hóa và kiểm tra dữ liệu}
+
+Để sử dụng PHENIKAA-X trong các pipeline tái tạo,
+nhóm đã bổ sung cơ chế nhận diện và chuyển đổi bộ
+dữ liệu này vào tầng xử lý dữ liệu của drive2sim.
+
+Công cụ có khả năng nhận diện cấu trúc dữ liệu
+PHENIKAA-X, đọc thông tin cảm biến, lựa chọn các
+camera có dữ liệu hợp lệ, xử lý thông số hiệu chuẩn,
+tư thế xe, LiDAR và hộp bao 3D, sau đó chuyển đổi
+các thành phần này sang định dạng dữ liệu chuẩn
+của công cụ.
+
+Nhóm đã thực hiện tiếp nhận và chuẩn hóa ba chuỗi
+từ phiên bản mini của PHENIKAA-X, bao gồm COMPLEX
+CITY, COMPLEX URBAN và RESIDENTIAL AREA.
+
+Hai chuỗi COMPLEX CITY và COMPLEX URBAN sử dụng
+đầy đủ 10 camera, trong khi chuỗi RESIDENTIAL AREA
+sử dụng 6 camera có dữ liệu hình ảnh đầy đủ.
+
+Để kiểm tra tính nhất quán hình học giữa các cảm
+biến sau khi chuyển đổi, nhóm sử dụng công cụ chiếu
+điểm LiDAR lên ảnh camera dựa trên thông số hiệu
+chuẩn và các phép biến đổi hệ tọa độ tương ứng.
+
+Kết quả kiểm tra trực quan cho thấy các điểm LiDAR
+sau khi chiếu phù hợp với những cấu trúc tĩnh trong
+ảnh như tường và lan can. Điều này cung cấp bằng
+chứng định tính ban đầu về tính nhất quán của dữ
+liệu hình học sau quá trình chuẩn hóa.
+
+
+\subsection{Liên kết đối tượng và khôi phục quỹ đạo}
+
+Một hạn chế của dữ liệu PHENIKAA-X là các hộp bao
+3D được cung cấp theo từng khung hình nhưng chưa
+có định danh nhất quán cho cùng một đối tượng
+qua các khung liên tiếp.
+
+Trong khi đó, các phương pháp tái tạo sử dụng đồ
+thị cảnh động (dynamic scene graph), chẳng hạn
+như OmniRe và Street GS, cần xác định sự tương ứng
+của các đối tượng theo thời gian để biểu diễn riêng
+từng đối tượng và mô hình hóa chuyển động của chúng.
+
+Để giải quyết vấn đề này, nhóm xây dựng quy trình
+liên kết các hộp bao 3D giữa những khung hình liên
+tiếp (object association), gán định danh theo dõi
+và khôi phục quỹ đạo cho từng đối tượng.
+
+Các hộp bao thuộc cùng một đối tượng được tổ chức
+thành một chuỗi quan sát theo thời gian, cung cấp
+thông tin về vị trí, hướng, kích thước và sự hiện
+diện của đối tượng tại từng khung hình.
+
+Kết quả của quá trình liên kết được chuyển đổi
+sang cấu trúc biểu diễn đối tượng của drive2sim,
+đồng thời được sử dụng để tạo các vùng che đối
+tượng động (dynamic masks) phục vụ quá trình tái
+tạo riêng nền, phương tiện và người đi bộ.
+
+Bảng~\ref{tab:phenikaa} trình bày kết quả liên kết
+hộp bao 3D và khôi phục quỹ đạo đối tượng trên ba
+chuỗi dữ liệu PHENIKAA-X.
 
 \begin{table}[H]
 \centering\small
-\caption{PHENIKAA sau khi nối hộp bao thành quỹ đạo vật}\label{tab:phenikaa}
-\begin{tabularx}{\linewidth}{@{}L>{\centering\arraybackslash}p{2.8cm}>{\centering\arraybackslash}p{3.0cm}>{\centering\arraybackslash}p{3.4cm}@{}}
+\caption{Kết quả liên kết hộp bao 3D và khôi phục
+quỹ đạo đối tượng trên PHENIKAA-X}
+\label{tab:phenikaa}
+\begin{tabularx}{\linewidth}
+{@{}L>{\centering\arraybackslash}p{2.8cm}
+>{\centering\arraybackslash}p{3.0cm}
+>{\centering\arraybackslash}p{3.4cm}@{}}
+
 \toprule
-\textbf{Chuỗi} & \textbf{Hộp bao đầu vào} & \textbf{Vật sau khi nối ID} & \textbf{Quỹ đạo dài trung vị} \\
+
+\textbf{Chuỗi} &
+\textbf{Số hộp bao đầu vào} &
+\textbf{Số quỹ đạo đối tượng được tạo} &
+\textbf{Độ dài quỹ đạo trung vị} \\
+
 \midrule
+
 COMPLEX CITY & 32.818 & 451 & 56 khung \\
 COMPLEX URBAN & 21.951 & 329 & 54 khung \\
 RESIDENTIAL AREA & 19.992 & 203 & 107 khung \\
+
 \bottomrule
 \end{tabularx}
 \end{table}
 
-ID vẫn có thể đổi giữa hai vật sát nhau, vì chưa có nhãn chuẩn để chấm việc nối. Tuần 05, cách nối và tạo vùng che này được tổng quát hoá cho mọi hộp bao do người dùng cung cấp. PHENIKAA chưa có lần tái dựng hoàn chỉnh: phương pháp nhóm định dùng (XSIM) cần GPU từ 24 GB (\muc{sec:loai}{Phương pháp đã loại}).
+Quy trình liên kết hộp bao và tạo vùng che sau đó
+được tổng quát hóa thành một thành phần xử lý dữ
+liệu dùng chung của drive2sim, cho phép áp dụng
+cho các nguồn dữ liệu tự thu thập có cung cấp
+hộp bao 3D, thay vì chỉ giới hạn ở PHENIKAA-X.
+
+Tuy nhiên, do chưa có định danh theo dõi tham chiếu
+(ground-truth tracking IDs), nhóm chưa thể đánh giá
+định lượng độ chính xác của quá trình liên kết.
+
+Hiện tượng thay đổi định danh giữa các đối tượng
+ở gần nhau (ID switch) vẫn có thể xảy ra, đặc biệt
+trong những tình huống giao thông đông đúc hoặc
+có sự che khuất giữa các đối tượng. Những sai lệch
+này có thể ảnh hưởng đến chất lượng tái tạo hình
+học và chuyển động của đối tượng trong các phương
+pháp sử dụng dynamic scene graph.
+
+
+\subsection{Trạng thái thực nghiệm và hạn chế}
+
+Nhóm đã hoàn thành quá trình khảo sát, tích hợp,
+tiếp nhận, chuẩn hóa, kiểm tra tính nhất quán hình
+học và chuẩn bị thông tin đối tượng động cho ba
+chuỗi dữ liệu PHENIKAA-X.
+
+Tuy nhiên, nhóm chưa thu được kết quả tái tạo hoàn
+chỉnh trên bộ dữ liệu này. Các thực nghiệm với
+XSIM, phương pháp được lựa chọn để khảo sát khả
+năng tái tạo với cấu hình camera fisheye bao quanh
+xe, gặp giới hạn bộ nhớ GPU trong quá trình tối ưu.
+
+Theo yêu cầu phần cứng của implementation được sử
+dụng, XSIM cần GPU có dung lượng bộ nhớ từ 24 GB,
+vượt quá dung lượng bộ nhớ của GPU được sử dụng
+trong các thực nghiệm tương ứng
+(\muc{sec:loai}{Phương pháp đã loại}).
+
+Do đó, PHENIKAA-X hiện được xem là một nguồn dữ
+liệu tiềm năng đã được tích hợp và chuẩn bị để
+phục vụ các thực nghiệm tiếp theo, nhưng chưa
+được đưa vào nhóm kết quả benchmark tái tạo hoàn
+chỉnh của dự án.
+
+
+\section{Tổng kết}
+
+Việc khảo sát và lựa chọn nhiều bộ dữ liệu cho phép
+nhóm xây dựng các thực nghiệm đại diện cho những
+điều kiện khác nhau của bài toán tái tạo môi trường
+lái xe, từ cấu hình camera pinhole, camera fisheye
+và LiDAR đến các cảnh có nhiều đối tượng động hoặc
+quãng đường dài.
+
+Bên cạnh việc sử dụng các bộ dữ liệu công khai,
+nhóm đã mở rộng khả năng tiếp nhận dữ liệu của
+drive2sim thông qua việc xây dựng tầng nhận diện,
+chuyển đổi, chuẩn hóa và kiểm tra dữ liệu tự động,
+kết hợp với các công cụ bổ sung những thành phần
+dữ liệu còn thiếu.
+
+Đặc biệt, quá trình khảo sát và tích hợp PHENIKAA-X
+không chỉ mở rộng phạm vi nghiên cứu sang hệ thống
+camera fisheye bao quanh xe trong môi trường giao
+thông Việt Nam, mà còn thúc đẩy việc phát triển
+các thành phần xử lý dữ liệu dùng chung, bao gồm
+liên kết hộp bao 3D, khôi phục quỹ đạo đối tượng
+và tạo vùng che đối tượng động.
+
+Những kết quả này tạo nền tảng cho việc thực hiện
+các benchmark trên nhiều nguồn dữ liệu, giảm công
+sức chuẩn bị dữ liệu khi tích hợp phương pháp tái
+tạo mới và mở rộng khả năng ứng dụng của drive2sim
+đối với các hệ thống cảm biến thực tế.
