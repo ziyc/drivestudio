@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# Large model checkpoints (host via GitHub Releases / Hugging Face Hub; see weights/manifest.json)
+weights/**/*.pt
+weights/**/*.pth
+weights/**/*.ckpt
+weights/**/*.safetensors
+weights/**/*.bin
+
+# Local inference outputs & large videos
+results/infer/
+*.mp4
+*.tmp
+*.log
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+
+# Generated previews and videos (large; regenerate locally)
+results/videos/

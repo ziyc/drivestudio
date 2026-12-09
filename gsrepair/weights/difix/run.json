@@ -1,0 +1,31 @@
+{
+ "args": {
+  "views": 4,
+  "out": "runs/lidar2d_ng_mix",
+  "data": "data/pairs_v2.json",
+  "steps": 3000,
+  "accum": 4,
+  "lr": 5e-06,
+  "warmup": 500,
+  "gram_after": 1000000,
+  "val_every": 500,
+  "n_val": 40,
+  "seed": 0,
+  "front": "data/front_pairs.json",
+  "save_at": 2000
+ },
+ "data": "/home/ai206/ai206group9/aris_experiments/difix_lidar/data/pairs_v2.json",
+ "data_tag": "v2_src0_ds2_f0-100",
+ "started": "2026-11-30 23:23",
+ "final_step": 3000,
+ "done": true,
+ "draws": {
+  "side": 6000,
+  "front": 6000,
+  "unique_side": 6000,
+  "unique_front": 4500,
+  "sha1_side": "175c16925eedcec1104b5dbf2f6a2212190c7725",
+  "sha1_front": "59585bd02499fb640cda55347e0349b93a7980cb",
+  "sha1_side_first_6000": "175c16925eedcec1104b5dbf2f6a2212190c7725"
+ }
+}

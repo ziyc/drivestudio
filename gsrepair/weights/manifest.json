@@ -1,0 +1,185 @@
+{
+  "generated_at": "2026-12-08T20:37:47+0800",
+  "note": "Unpacked single-arm ENet checkpoints from latest saved milestones + symlinked Run-2 DifixFT checkpoint.",
+  "weights": {
+    "difix": {
+      "model.pt": {
+        "views": 4,
+        "step": 3000,
+        "size_mb": 3307.31,
+        "sha256": "94b870675b577fa93254d7620d33a9a1a9d85a45a47490aa1aa94d1235527abb",
+        "source": "/home/ai206/ai206group9/aris_experiments/difix_lidar/runs/lidar2d_ng_mix/model.pt"
+      }
+    },
+    "enet": {
+      "pA_1.pt": {
+        "arm": "pA_1",
+        "step": 1080,
+        "size_mb": 0.49,
+        "sha256": "e34a62b8beab69e01673ed0103b11873626ec9139b4e915dd3eaac9f0872d9e5",
+        "source_shard": "s22_snap_p_AI_step1080.pt"
+      },
+      "pA_12.pt": {
+        "arm": "pA_12",
+        "step": 1080,
+        "size_mb": 0.49,
+        "sha256": "fc32d3828db3ead9bcd351ee4a9ce98bd608ee9cb0ac1eaa062dff7ce3f875ee",
+        "source_shard": "s22_snap_p_AI_step1080.pt"
+      },
+      "pA_3.pt": {
+        "arm": "pA_3",
+        "step": 1080,
+        "size_mb": 0.49,
+        "sha256": "1f499682a6331619572efa965e446b899780a5c426c4d65a1c40438fb1523899",
+        "source_shard": "s22_snap_p_AI_step1080.pt"
+      },
+      "pI_1.pt": {
+        "arm": "pI_1",
+        "step": 1080,
+        "size_mb": 0.49,
+        "sha256": "6616ff075a5c33ba377a308951de3a29a3c2152c404f1157a9bc439aefc58181",
+        "source_shard": "s22_snap_p_AI_step1080.pt"
+      },
+      "pI_12.pt": {
+        "arm": "pI_12",
+        "step": 1080,
+        "size_mb": 0.49,
+        "sha256": "40d1844eb632161326c6107d5cfcf7368eebaa88d02ef6b54dad29f45ca403b4",
+        "source_shard": "s22_snap_p_AI_step1080.pt"
+      },
+      "pI_3.pt": {
+        "arm": "pI_3",
+        "step": 1080,
+        "size_mb": 0.49,
+        "sha256": "ef64be127236acf2b7b7ce778af53513c60fe08f0793a4aa73e5c10ade3cd9ce",
+        "source_shard": "s22_snap_p_AI_step1080.pt"
+      },
+      "pB_1.pt": {
+        "arm": "pB_1",
+        "step": 990,
+        "size_mb": 0.49,
+        "sha256": "1dc2f55129382eddec4b22e98c32fa1ab5bb5aec14fc5df8c7f598dfb3f0e123",
+        "source_shard": "s22_resume_p_CB.pt"
+      },
+      "pB_12.pt": {
+        "arm": "pB_12",
+        "step": 990,
+        "size_mb": 0.49,
+        "sha256": "f51287d89373b9e8fabde8af8eead5bbb4578b65f75fe87555e8e262cec56d2b",
+        "source_shard": "s22_resume_p_CB.pt"
+      },
+      "pB_3.pt": {
+        "arm": "pB_3",
+        "step": 990,
+        "size_mb": 0.49,
+        "sha256": "a3c0baf7493d09ad7b36231e755ab800af32e03abe3f64b8fe15f0480dd9b364",
+        "source_shard": "s22_resume_p_CB.pt"
+      },
+      "pC_1.pt": {
+        "arm": "pC_1",
+        "step": 990,
+        "size_mb": 0.49,
+        "sha256": "f8f2d1fd9af114230a0270ac14e1b6ae8bbf617889c500a21328cccd76e9b46a",
+        "source_shard": "s22_resume_p_CB.pt"
+      },
+      "pC_12.pt": {
+        "arm": "pC_12",
+        "step": 990,
+        "size_mb": 0.49,
+        "sha256": "d68e75572a7f66c0e58eded4736e8bda2e0a44e365277ba9a1b047c8497fd51e",
+        "source_shard": "s22_resume_p_CB.pt"
+      },
+      "pC_3.pt": {
+        "arm": "pC_3",
+        "step": 990,
+        "size_mb": 0.49,
+        "sha256": "031203783a76f22b1be7585d239c2dea109f83b8f6f1ced177e1cd0a95b2b491",
+        "source_shard": "s22_resume_p_CB.pt"
+      },
+      "sA_1.pt": {
+        "arm": "sA_1",
+        "step": 2000,
+        "size_mb": 25.66,
+        "sha256": "477621770158a2375fabeef3ab89914d3e557cb58ae53459ad84c993f5e7d3b6",
+        "source_shard": "s22_snap_s_AI_step2000.pt"
+      },
+      "sA_12.pt": {
+        "arm": "sA_12",
+        "step": 2000,
+        "size_mb": 25.66,
+        "sha256": "dacb7ac002201a7c40947ebe665143560ceaa7be16ffe4c424986be8b9ab8bd4",
+        "source_shard": "s22_snap_s_AI_step2000.pt"
+      },
+      "sA_3.pt": {
+        "arm": "sA_3",
+        "step": 2000,
+        "size_mb": 25.66,
+        "sha256": "1563d9277f37e0f2cb993e4831f1f3aef3c6e746aa3969910f6093d94b87de75",
+        "source_shard": "s22_snap_s_AI_step2000.pt"
+      },
+      "sI_1.pt": {
+        "arm": "sI_1",
+        "step": 2000,
+        "size_mb": 25.66,
+        "sha256": "c6cfb3a393bda608843bfe96581f9f542f285d93f713136d464d648ab911b93b",
+        "source_shard": "s22_snap_s_AI_step2000.pt"
+      },
+      "sI_12.pt": {
+        "arm": "sI_12",
+        "step": 2000,
+        "size_mb": 25.66,
+        "sha256": "c93179be59bf0589d9874c9ddf569990e8b81d6138ae887ec8bb53f6eeed7fbe",
+        "source_shard": "s22_snap_s_AI_step2000.pt"
+      },
+      "sI_3.pt": {
+        "arm": "sI_3",
+        "step": 2000,
+        "size_mb": 25.66,
+        "sha256": "e64a1892dba5a403b6e73dd43b5d19afa69d184acd832d9beadf40a171814c97",
+        "source_shard": "s22_snap_s_AI_step2000.pt"
+      },
+      "sB_1.pt": {
+        "arm": "sB_1",
+        "step": 2000,
+        "size_mb": 25.66,
+        "sha256": "8c1a55afacb94b4df48662703fb7af4fceea4161f65a63ba817c7e3cd5da989c",
+        "source_shard": "s22_snap_s_CB_step2000.pt"
+      },
+      "sB_12.pt": {
+        "arm": "sB_12",
+        "step": 2000,
+        "size_mb": 25.66,
+        "sha256": "f603a65cfdebca8f68de10a2bde6d9f8ef18ff81910a242aecf5ebfa3f89ffb1",
+        "source_shard": "s22_snap_s_CB_step2000.pt"
+      },
+      "sB_3.pt": {
+        "arm": "sB_3",
+        "step": 2000,
+        "size_mb": 25.66,
+        "sha256": "b8970b885c2d58a9352d9e65c19c6b69016f56a166f606259d0c430ecb6d9da4",
+        "source_shard": "s22_snap_s_CB_step2000.pt"
+      },
+      "sC_1.pt": {
+        "arm": "sC_1",
+        "step": 2000,
+        "size_mb": 25.66,
+        "sha256": "a03cb4334e5c26596f58888a4b5054d638b8cf7d7d358f5fc8c9137d85da73a2",
+        "source_shard": "s22_snap_s_CB_step2000.pt"
+      },
+      "sC_12.pt": {
+        "arm": "sC_12",
+        "step": 2000,
+        "size_mb": 25.66,
+        "sha256": "aaf433a55c4f8f1d5d07620d4a0df1ef1ef67d50f9d2b3f4a1bb1c1d91a8ae1b",
+        "source_shard": "s22_snap_s_CB_step2000.pt"
+      },
+      "sC_3.pt": {
+        "arm": "sC_3",
+        "step": 2000,
+        "size_mb": 25.66,
+        "sha256": "b81ef7d3c86dfd3e9243e39c277d303751244106d6c143a9805bc033c9091943",
+        "source_shard": "s22_snap_s_CB_step2000.pt"
+      }
+    }
+  }
+}
