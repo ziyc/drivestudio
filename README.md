@@ -96,6 +96,7 @@ installer inside. No git needed.
 | Linux | [drive2sim-v1.0.1-linux.tar.gz](https://github.com/thaianh20021/drive2sim/releases/download/v1.0.1/drive2sim-v1.0.1-linux.tar.gz) (54 MB, includes submodules) | `tar -xzf drive2sim-v1.0.1-linux.tar.gz && bash drive2sim-v1.0.1/envs/install.sh` |
 | macOS | [drive2sim-v1.0.1-macos.tar.gz](https://github.com/thaianh20021/drive2sim/releases/download/v1.0.1/drive2sim-v1.0.1-macos.tar.gz) (5.4 MB) | `tar -xzf drive2sim-v1.0.1-macos.tar.gz && bash drive2sim-v1.0.1/envs/install.sh` |
 | Windows | [drive2sim-v1.0.1-windows.zip](https://github.com/thaianh20021/drive2sim/releases/download/v1.0.1/drive2sim-v1.0.1-windows.zip) (6.2 MB) | Unzip, then in PowerShell: `powershell -ExecutionPolicy Bypass -File drive2sim-v1.0.1\envs\install.ps1` |
+| Source (any OS) | [drive2sim-v1.0.1-source.tar.gz](https://github.com/thaianh20021/drive2sim/releases/download/v1.0.1/drive2sim-v1.0.1-source.tar.gz) (131 MB, whole repository with submodules, reports and slides) | `tar -xzf drive2sim-v1.0.1-source.tar.gz && bash drive2sim-v1.0.1-source/envs/install.sh` |
 
 Checksums: [SHA256SUMS.txt](https://github.com/thaianh20021/drive2sim/releases/download/v1.0.1/SHA256SUMS.txt). Afterwards start Studio with `drive2sim-studio`
 and open <http://127.0.0.1:8765>.
