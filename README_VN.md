@@ -100,6 +100,7 @@ cài bên trong. Không cần git.
 | Linux | [drive2sim-v1.0.1-linux.tar.gz](https://github.com/thaianh20021/drive2sim/releases/download/v1.0.1/drive2sim-v1.0.1-linux.tar.gz) (54 MB, kèm submodule) | `tar -xzf drive2sim-v1.0.1-linux.tar.gz && bash drive2sim-v1.0.1/envs/install.sh` |
 | macOS | [drive2sim-v1.0.1-macos.tar.gz](https://github.com/thaianh20021/drive2sim/releases/download/v1.0.1/drive2sim-v1.0.1-macos.tar.gz) (5,4 MB) | `tar -xzf drive2sim-v1.0.1-macos.tar.gz && bash drive2sim-v1.0.1/envs/install.sh` |
 | Windows | [drive2sim-v1.0.1-windows.zip](https://github.com/thaianh20021/drive2sim/releases/download/v1.0.1/drive2sim-v1.0.1-windows.zip) (6,2 MB) | Giải nén, rồi trong PowerShell: `powershell -ExecutionPolicy Bypass -File drive2sim-v1.0.1\envs\install.ps1` |
+| Mã nguồn (mọi hệ điều hành) | [drive2sim-v1.0.1-source.tar.gz](https://github.com/thaianh20021/drive2sim/releases/download/v1.0.1/drive2sim-v1.0.1-source.tar.gz) (131 MB, cả repo kèm submodule, báo cáo, slide) | `tar -xzf drive2sim-v1.0.1-source.tar.gz && bash drive2sim-v1.0.1-source/envs/install.sh` |
 
 Mã kiểm tra: [SHA256SUMS.txt](https://github.com/thaianh20021/drive2sim/releases/download/v1.0.1/SHA256SUMS.txt). Cài xong bật Studio bằng `drive2sim-studio`
 rồi mở <http://127.0.0.1:8765>.
