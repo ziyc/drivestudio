@@ -1,0 +1,84 @@
+{
+  "number": "#1 cũ",
+  "cell": "A-LB",
+  "scene": "Waymo W1 cũ (segment 23, khung 0–149, có ~27 người đi bộ)",
+  "method": "OmniRe 3DGS + FastGS + SMPL",
+  "wave": 1,
+  "gpu_note": "vast.ai RTX 4090, đợt 1 (hai run song song, thời gian có thể lẫn thời gian bị dừng)",
+  "run_id": "20261126-153553-omnire-2e85",
+  "scene_id": "waymo_segment-10455472356147194054_1560_000_1580_000_with_camera_labels",
+  "split_id": "every8_5cams",
+  "approach": "omnire",
+  "options": {
+    "renderer": "3dgs",
+    "extended_cam": false,
+    "campose": false,
+    "smpl": "prep.smpl",
+    "fastgs": true,
+    "fastergs": false
+  },
+  "lidar": true,
+  "overall": {
+    "psnr": 33.37032985687256,
+    "ssim": 0.9510984573099348,
+    "lpips": 0.05630702483985159,
+    "human_psnr": 23.593712030455123,
+    "vehicle_psnr": 29.59831938147545,
+    "dynamic_psnr": 24.512946552700466,
+    "occupied_psnr": 33.36433631049262
+  },
+  "per_camera": {
+    "FRONT": {
+      "psnr": 32.98135185241699,
+      "ssim": 0.9537880255116357,
+      "lpips": 0.04942056122753355
+    },
+    "FRONT_LEFT": {
+      "psnr": 32.10372935401069,
+      "ssim": 0.9439293146133423,
+      "lpips": 0.054437254865964256
+    },
+    "FRONT_RIGHT": {
+      "psnr": 34.22678470611572,
+      "ssim": 0.9505049089590708,
+      "lpips": 0.05325576766497559
+    },
+    "SIDE_LEFT": {
+      "psnr": 33.94370566474067,
+      "ssim": 0.9574187364843156,
+      "lpips": 0.05326672684815195
+    },
+    "SIDE_RIGHT": {
+      "psnr": 33.59607770707872,
+      "ssim": 0.9498513009813097,
+      "lpips": 0.07115481359263261
+    }
+  },
+  "shifted_R2": null,
+  "depth_R4": {
+    "abs_rel": 0.014352079685175009,
+    "rmse": 1.093433782321788,
+    "delta_1_25": 0.9868484035118853
+  },
+  "coverage": null,
+  "ply_R3": {
+    "ply_psnr": 32.00987016889784,
+    "native_psnr": 36.903636338975694,
+    "export_gap_db": 4.893766170077853,
+    "ply_gaussians": 427766,
+    "ply_size_mb": 101.17
+  },
+  "ate_rmse_m": null,
+  "num_gaussians": 645741,
+  "train_time_s": 5326.338,
+  "peak_vram_mb": 4353,
+  "render_fps": 27.571725060077817,
+  "render_resolution": "960x443",
+  "gpu": null,
+  "protocol": "0.5",
+  "benchmark": null,
+  "render_files": [
+    "gt_render_error.jpg",
+    "compare_gt_vs_render.mp4"
+  ]
+}

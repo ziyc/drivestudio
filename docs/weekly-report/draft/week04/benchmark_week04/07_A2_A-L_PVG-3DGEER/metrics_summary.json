@@ -1,0 +1,97 @@
+{
+  "number": "#7",
+  "cell": "A-L",
+  "scene": "KITTI-360 0003, 200 khung (A2, pinhole + mắt cá)",
+  "method": "PVG 3DGEER, campose=false",
+  "wave": 2,
+  "gpu_note": "vast.ai RTX 4090, một run mỗi lúc",
+  "run_id": "20261127-033252-pvg-fa62",
+  "scene_id": "kitti360_2013_05_28_drive_0003_sync",
+  "split_id": "every8_stereo_fisheye2",
+  "approach": "pvg",
+  "options": {
+    "renderer": "3dgeer",
+    "campose": false,
+    "fastergs": false
+  },
+  "lidar": true,
+  "overall": {
+    "psnr": 19.235700024498833,
+    "ssim": 0.7027312583393521,
+    "lpips": 0.30306042751504314,
+    "vehicle_psnr": 19.423043654515194,
+    "dynamic_psnr": 19.423043654515194,
+    "occupied_psnr": 21.505201399326324
+  },
+  "per_camera": {
+    "image_00": {
+      "psnr": 20.91899029413859,
+      "ssim": 0.7878475065032641,
+      "lpips": 0.2578518533458312
+    },
+    "image_01": {
+      "psnr": 20.12759304046631,
+      "ssim": 0.765680988629659,
+      "lpips": 0.2726471635202567
+    },
+    "image_02": {
+      "psnr": 19.31844210624695,
+      "ssim": 0.6952258745829264,
+      "lpips": 0.28173212334513664
+    },
+    "image_03": {
+      "psnr": 17.469667673110962,
+      "ssim": 0.6251203939318657,
+      "lpips": 0.36959730585416156
+    }
+  },
+  "shifted_R2": {
+    "cameras": [
+      "image_01"
+    ],
+    "num_images": 24,
+    "psnr": 20.12759304046631,
+    "ssim": 0.765680988629659,
+    "lpips": 0.2726471635202567,
+    "psnr_cc": 22.828318516413372,
+    "lpips_cc": 0.2722217744837205
+  },
+  "depth_R4": {
+    "abs_rel": 0.4974673693488736,
+    "rmse": 10.356586880852921,
+    "delta_1_25": 0.6984519582200569
+  },
+  "coverage": null,
+  "ply_R3": {
+    "ply_psnr": 11.894775417115953,
+    "native_psnr": 21.42873251438141,
+    "export_gap_db": 9.533957097265455,
+    "ply_gaussians": 1371291,
+    "ply_size_mb": 324.33
+  },
+  "ate_rmse_m": null,
+  "num_gaussians": 2727277,
+  "train_time_s": 4249.921,
+  "peak_vram_mb": 6912,
+  "render_fps": 17.66551343527741,
+  "render_resolution": "700x700",
+  "gpu": "NVIDIA GeForce RTX 4090",
+  "protocol": "0.5",
+  "benchmark": {
+    "rank": 1,
+    "tied_with_best": true,
+    "avg_error": 0.12537,
+    "distance_m": 114.80093926242571,
+    "bad_segments": {
+      "pinhole": [],
+      "fisheye": []
+    },
+    "group_winner": true,
+    "decided_by": "avg",
+    "export_static": false
+  },
+  "render_files": [
+    "gt_render_error.jpg",
+    "compare_gt_vs_render.mp4"
+  ]
+}

@@ -1,0 +1,6 @@
+# Biên dịch bằng XeLaTeX (fontspec, tiếng Việt). PDF và file phụ vào build/.
+# Kể cả khi gọi với -pdf (công thức mặc định của LaTeX Workshop trong VS Code),
+# latexmk vẫn chạy xelatex thay cho pdflatex.
+$pdf_mode = 5;
+$pdflatex = 'xelatex %O %S';
+$out_dir = 'build';

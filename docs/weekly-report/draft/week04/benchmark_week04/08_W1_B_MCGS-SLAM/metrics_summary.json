@@ -1,0 +1,77 @@
+{
+  "number": "#8",
+  "cell": "B",
+  "scene": "Waymo W1 (segment 83, 198 khung, ~575 m)",
+  "method": "MCGS-SLAM, 3 camera trước",
+  "wave": 3,
+  "gpu_note": "vast.ai RTX 4090, một run mỗi lúc",
+  "run_id": "20261127-150833-mcgs-9b77",
+  "scene_id": "waymo_segment-11839652018869852123_2565_000_2585_000_with_camera_labels",
+  "split_id": "every8_5cams",
+  "approach": "mcgs",
+  "options": {
+    "mode": "full"
+  },
+  "lidar": null,
+  "overall": {
+    "psnr": 13.226448527888003,
+    "ssim": 0.6484461598098278,
+    "lpips": 0.7706313898166021
+  },
+  "per_camera": {
+    "FRONT": {
+      "psnr": 12.899074538168605,
+      "ssim": 0.7293130680918694,
+      "lpips": 0.7083763654033343
+    },
+    "FRONT_LEFT": {
+      "psnr": 12.342742138949689,
+      "ssim": 0.7116373777389526,
+      "lpips": 0.7299162199099859
+    },
+    "FRONT_RIGHT": {
+      "psnr": 12.793123166622552,
+      "ssim": 0.6094617346922556,
+      "lpips": 0.8342974856495857
+    },
+    "SIDE_LEFT": {
+      "psnr": 14.694028018098402,
+      "ssim": 0.6576693654060364,
+      "lpips": 0.7659009868899981
+    },
+    "SIDE_RIGHT": {
+      "psnr": 13.403274777600766,
+      "ssim": 0.534149253120025,
+      "lpips": 0.8146658912301064
+    }
+  },
+  "shifted_R2": null,
+  "depth_R4": null,
+  "coverage": 0.9965616595527665,
+  "ply_R3": null,
+  "ate_rmse_m": 78.57146139491347,
+  "num_gaussians": 112009,
+  "train_time_s": 405.3,
+  "peak_vram_mb": 402,
+  "render_fps": 8.509364599814637,
+  "render_resolution": "1408x649",
+  "gpu": "NVIDIA GeForce RTX 4090",
+  "protocol": "ncore-0.3",
+  "benchmark": {
+    "rank": 1,
+    "tied_with_best": true,
+    "avg_error": 0.27908,
+    "distance_m": 537.4619936839244,
+    "bad_segments": {
+      "pinhole": []
+    },
+    "group_winner": true,
+    "decided_by": "avg",
+    "export_static": true
+  },
+  "render_files": [
+    "FRONT_1_gt_vs_render.jpg",
+    "SIDE_LEFT_1_gt_vs_render.jpg",
+    "compare_gt_vs_render.mp4"
+  ]
+}

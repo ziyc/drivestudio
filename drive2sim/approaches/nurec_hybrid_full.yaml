@@ -1,0 +1,131 @@
+# Approach Hybrid "Instant NuRec + NuRec": Instant NuRec (feed-forward, train.nurec) dựng PLY gộp,
+# NuRec của NVIDIA (github.com/NVIDIA/NuRec, release/26.10) dùng PLY đó khởi tạo lớp nền rồi train
+# theo cảnh, như luồng chính thức trong docs.nvidia.com/nurec ("Reconstruct an AV Scene with NuRec").
+# NuRec chạy trong Docker, hoặc Apptainer khi không dùng được Docker (envs/install_nurec_full.sh,
+# ARCHITECTURE mục 2.23), cần GPU > 24 GB; chấm bằng mode=val và render bằng lệnh render của NuRec,
+# vì NuRec ra USDZ chứ không ra PLY. Khung test của split không vào train (sampler holdout của
+# NuRec), val chấm đúng các khung đó với PSNR, SSIM, LPIPS.
+# Chạy thật lần đầu 08/12/2026 (Apptainer, KITTI-360 0002): docs/experiments/SUMMARY.md mục 13E.
+# KITTI-360 chỉ có điểm phản hồi: phải đặt export_lidar_firing_patterns=false tường minh, USDZ khi đó
+# không có mẫu tia LiDAR (preset tia đo được vẫn dùng LiDAR để train).
+schema_version: d2s-approach/0.3
+approach_id: nurec_hybrid_full
+name: "Instant NuRec + NuRec"
+version: 0.1.1
+codebase: external:nurec
+level: L1
+dynamics: option
+kind: hybrid
+requires:
+  camera_models: [opencv_pinhole, opencv_fisheye, ftheta]
+  cuboids: none
+  split_strategies: [every_nth_frame]
+
+groups:
+  core:
+    label: "Mô hình"
+    help: "Model Instant NuRec đã phát hành dùng để dựng cảnh, và cách đưa camera mắt cá vào model."
+  detail:
+    label: "Chi tiết"
+    help: "Số Gaussian và có dựng vật chuyển động không."
+
+options:
+  model:
+    # pq-front: NuRec cố định nó vào camera camera_front_wide_120fov, clip KITTI-360 không có
+    choices: [pa-multiview, pa-front]
+    default: pa-multiview
+    group: core
+    label: "Model"
+    help: "Model phát hành của NVIDIA (checkpoint tải ở bước cài)."
+    labels: ["PA multiview", "PA front"]
+    descriptions:
+      - "Ba camera ngữ cảnh: trước (image_00) và hai camera mắt cá (image_02, image_03) đã resample về F-theta 120°."
+      - "Một camera trước (image_00)."
+  fisheye_model:
+    choices: [rectify120, ftheta]
+    default: rectify120
+    group: core
+    label: "Camera mắt cá"
+    help: "Cách đưa camera mắt cá của KITTI-360 vào clip NCore."
+    labels: ["Resample 120°", "F-theta đầy đủ"]
+    descriptions:
+      - "Resample về camera F-theta 120° của NVIDIA, cùng pose: loại camera model multiview đã học."
+      - "Giữ cả vòng mắt cá dưới dạng F-theta (model chưa học loại này)."
+  n_gaussians:
+    choices: [200000, 500000, 1000000, 2000000, 0]
+    default: 500000
+    group: detail
+    label: "Số Gaussian"
+    help: >-
+      Số Gaussian sau khi ghép, cho mỗi lượt 8 đoạn (khoảng 108 giây) của clip; clip dài dựng nhiều
+      lượt nên tổng nhiều hơn. Nhập số khác ở ô Tuỳ chỉnh (100 nghìn tới 8 triệu). Nhiều Gaussian
+      thì PLY lớn và VRAM lúc ghép cao hơn. "Không giới hạn" bỏ bước gộp Gaussian khi ghép, giữ
+      mọi Gaussian model dự đoán: chi tiết nhất nhưng PLY lớn hơn nhiều, render và tối ưu tiếp
+      chậm hơn.
+    labels: ["200 nghìn", "500 nghìn", "1 triệu", "2 triệu", "Không giới hạn"]
+    custom: {min: 100000, max: 8000000, integer: true}
+  nurec_epochs:
+    choices: [1, 2, 4]
+    default: 1
+    group: detail
+    label: "Epoch NuRec"
+    help: >-
+      Số epoch NuRec train sau khi khởi tạo từ Instant NuRec (preset NVIDIA: một epoch là 30
+      nghìn mẫu). Nhiều epoch thì lâu hơn.
+    labels: ["1 epoch", "2 epoch", "4 epoch"]
+  export_lidar_firing_patterns:
+    choices: [true, false]
+    default: true
+    group: detail
+    label: "Xuất mẫu tia LiDAR"
+    help: >-
+      Bật để artifact phục vụ LiDAR không có mô hình cảm biến. KITTI-360 hiện chỉ có các điểm
+      phản hồi nên không đáp ứng; tool báo lỗi trước khi train. Tắt tường minh để thử xuất
+      cảnh camera: vẫn dùng LiDAR để train nhưng artifact không render được LiDAR model-free.
+    labels: ["Có (cần đủ tia phát)", "Không (chỉ xuất camera)"]
+  include_dynamic:
+    choices: [false, true]
+    default: false
+    group: detail
+    label: "Vật chuyển động"
+    help: "Dựng cả xe, người chuyển động."
+    labels: ["Tắt", "Bật"]
+  rectify_front:
+    choices: [false, true]
+    default: true
+    group: detail
+    label: "Rectify camera trước"
+    help: >-
+      Rectify image_00 (pinhole, khoảng 103° ngang) về camera F-theta 120° mà pa-front đã học
+      trước khi NuRec suy luận, như khuyến nghị của NVIDIA (docs/camera_rectification.md). Khoảng
+      55 % ảnh đích nằm ngoài trường nhìn của image_00 nên bị inpaint. Chỉ ảnh context của NuRec
+      đổi; tối ưu tiếp và chấm điểm vẫn dùng ảnh gốc. Bật mặc định: trên KITTI-360 0003 tăng
+      PSNR từ 18,34 lên 21,64 dB.
+    labels: ["Tắt", "Bật"]
+
+presets:
+  front: {model: pa-front}
+  dynamic: {include_dynamic: true}
+  dense: {n_gaussians: 1000000}
+
+preset_help:
+  front: "Model PA front, một camera trước."
+  dynamic: "PA multiview, dựng cả vật chuyển động."
+  dense: "PA multiview, 1 triệu Gaussian mỗi đoạn."
+
+stages:
+  - stage: prep.ncore
+    params:
+      fisheye_model: "${options.fisheye_model}"
+  - stage: train.nurec
+    params:
+      model: "${options.model}"
+      n_gaussians: "${options.n_gaussians}"
+      include_dynamic: "${options.include_dynamic}"
+      rectify_front: "${options.rectify_front}"
+  - stage: train.nurec_full
+    params:
+      max_epochs: "${options.nurec_epochs}"
+      export_lidar_firing_patterns: "${options.export_lidar_firing_patterns}"
+  - {stage: eval.nurec_full}
+  - {stage: render.nurec_full_video}

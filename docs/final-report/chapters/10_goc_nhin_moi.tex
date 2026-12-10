@@ -1,0 +1,120 @@
+\chapter{Góc nhìn mới, Reality View và Fixer}\label{ch:goc-nhin-moi}
+
+Mô phỏng cần dựng ảnh ở những vị trí xe thu dữ liệu chưa từng đứng: xe lệch làn, camera đặt khác chỗ, hay góc nhìn phía sau trên cao như Tesla Reality View. Ở các góc này không có ảnh thật để chấm PSNR, nên nhóm đo gián tiếp bằng độ phủ của Gaussian trên mặt đất và xem ảnh. Chương này trình bày ba bước: dựng ảnh từ camera mới (tuần 04), góc nhìn Reality View (tuần 04--05) và bộ sửa ảnh Fixer (tuần 05).
+
+\section{Dựng ảnh từ camera mới}
+
+Từ tuần 04, OmniRe và Street GS dựng được ảnh khi dịch hoặc xoay camera, dùng mô hình đã lưu mà không huấn luyện lại; người dùng đặt quỹ đạo camera mới trong Studio. Đối chiếu với cách dựng cũ trên ba khung đánh giá, ảnh lệch tối đa một mức màu trên thang 0--255. Video OmniRe dịch camera sang phải 2 m trên nuScenes xuất đủ 191 khung, trung bình 122,8 ms mỗi khung trên Quadro T2000 (800×450), nên chưa phải thời gian thực.
+
+Dời camera ngang 2 m gần như không lộ lỗ trống. Nhóm đo trên hai lần chạy benchmark có sẵn, không huấn luyện lại: W1 (OmniRe + FastGS) và A3 (OmniRe + 3DGEER + SMPL). Mặt đất ``trống'' là pixel mặt đất trong 40 m có độ phủ dưới 0,5; ``mỏng'' là độ phủ dưới 0,9.
+
+\begin{table}[H]
+\centering\small
+\caption{Độ phủ mặt đất theo góc nhìn (bản thử tuần 04)}\label{tab:do-phu}
+\begin{tabularx}{\linewidth}{@{}P{1.2cm}Lccc@{}}
+\toprule
+\textbf{Cảnh} & \textbf{Góc nhìn} & \textbf{Mặt đất trống} & \textbf{Mặt đất mỏng} & \textbf{Trống, bỏ 2 giây đầu} \\
+\midrule
+W1 & Camera gốc & 0,0\% & 0,9\% & 0,0\% \\
+W1 & Dời ngang ±2 m & 0,0--0,1\% & 0,3--2,8\% & 0,0--0,1\% \\
+W1 & Reality View & 3,8\% & 19,3\% & 2,2\% \\
+A3 & Camera gốc & 0,2\% & 1,0\% & 0,2\% \\
+A3 & Dời ngang ±2 m & 0,1--0,7\% & 0,7--3,4\% & 0,1--0,7\% \\
+A3 & Reality View & 7,4\% & 18,9\% & 5,4\% \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Bảng trên cho thấy cảnh OmniRe đủ cho xe lệch làn nhỏ, nhưng góc nhìn Reality View làm khoảng 19\% mặt đất bị mỏng. Hai giây đầu có lỗ lớn vì camera Reality View đứng sau điểm bắt đầu ghi.
+
+\section{Góc nhìn Reality View}\label{sec:reality-view}
+
+Preset Reality View trong công cụ dựng quỹ đạo camera từ quỹ đạo của camera trước, theo công thức đã khớp với ảnh màn hình Tesla: camera lùi 16,2 m sau xe, nâng góc 16,9°, góc nhìn dọc 50°, hướng xe được làm mượt trong 0,25 giây, ảnh 1024×576. Tuần 05, nhóm so các mô hình của cảnh dài KITTI-360 0003 ở góc này (464 khung): mọi mô hình đều nhoè hoặc có vệt; vấn đề chính là vệt nhoè, không phải lỗ trống.
+
+\begin{table}[H]
+\centering\small
+\caption{Các mô hình của cảnh dài KITTI-360 0003 ở góc Reality View (tuần 05)}\label{tab:reality-view}
+\ghichu{NuRec N2 dùng vùng che mặt đất thật; F1 và C3 dùng nửa dưới ảnh, nên hai cột đầu không so thẳng. Độ sắc là trung bình độ lớn Laplace: cao có thể là chi tiết thật hoặc nhiễu.}
+\begin{tabularx}{\linewidth}{@{}P{2.0cm}P{1.4cm}P{1.4cm}P{2.3cm}L@{}}
+\toprule
+\textbf{Mô hình} & \textbf{Mặt đất trống} & \textbf{Mặt đất mỏng} & \textbf{Độ sắc trước → sau Fixer} & \textbf{Nhận xét khi xem ảnh} \\
+\midrule
+C3 (3 đoạn nhỏ) & 10,3\% & 23,9\% & 12,73 → 7,41 & Sắc nhất, hạt nhiễu ở bìa cây và đốm trên mặt đường \\
+F1 (một khối) & 8,4\% & 26,2\% & 6,73 → 5,23 & Mềm, cây bên trái bị kéo vệt \\
+NuRec N2 & 7,1\% & 31,8\% & 1,84 → 2,51 & Rất nhoè, vệt dọc khắp ảnh \\
+NuRec rectify (82db) & -- & -- & -- & Mảng xanh lơ lửng và vùng tối ở trời \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\hinh[0.30]{t5-reality-view-luoi-v2.jpg}{Giây 20 của video Reality View (bản v2, dựng lại 07/12): cột trái F1, giữa C3 gộp, phải NuRec + rectify (lần lặp R0, cf0d, clip đã sửa trục xe); hàng trên là ảnh dựng, hàng dưới là ảnh sau Fixer. Camera của NuRec giờ nằm đúng làn như F1 và C3.}{fig:rv-luoi}[Reality View của F1, C3, NuRec + rectify (v2)]
+
+Hai phát hiện riêng cho NuRec. Thứ nhất, trời của NuRec có mảng xanh lơ lửng và vùng tối. Instant NuRec lưu trời riêng thành cubemap, không nằm trong PLY, và video Reality View dựng không ghép trời, nên chỗ không có Gaussian thành nền tối (khoảng 20\% điểm ảnh có độ phủ dưới 0,9). Bước tối ưu tiếp chỉ ép ảnh khớp ảnh thật ở camera gốc, không có vùng che trời và không thêm hay dời Gaussian; pixel trời không có độ sâu, nên Gaussian gần đó (ngọn cây, vật xa) bị kéo sang màu trời ở độ sâu tuỳ ý. Ở góc gốc chúng trùng với trời nên không lộ; lùi camera ra sau là thành mảng xanh lơ lửng. Bằng chứng: ghép cubemap vào PLY đã tối ưu làm PSNR camera gốc giảm 0,6--1,2 dB vì màu trời bị cộng hai lần. OmniRe (F1, C3) có mô hình trời và vùng che trời riêng nên trời sạch hơn. Fixer chỉ vẽ lại vùng này thành trời có mây. Cách sửa: chiếu vùng che trời để xoá Gaussian trôi rồi ghép cubemap khi dựng (không huấn luyện lại), hoặc tối ưu tiếp có vùng che trời và ghép cubemap ngay trong lúc tối ưu. Thứ hai, camera Reality View của NuRec nghiêng ngang 4--8° và lệch 1,4--2,3 m khỏi đường, do bộ chuyển đổi cũ lấy trục camera trước (chúc xuống khoảng 5°) làm trục xe. Ở góc camera gốc, ảnh NuRec vẫn khớp ảnh thật, nên tệp PLY không sai; chỉ cách đặt camera Reality View cho NuRec sai. Nhóm đã sửa bộ chuyển đổi theo hệ GPS/IMU (\texttt{prep.ncore} 0.3.0) và dựng lại video ngày 07/12; Hình~\ref{fig:rv-luoi} là bản đã sửa.
+
+\section{Bộ sửa ảnh Fixer}\label{sec:fixer}
+
+Fixer (NVIDIA)~\cite{nvidia_fixer} là mô hình khuếch tán một bước dựng trên Cosmos 0,6B, kế thừa Difix3D+ (CVPR 2025)~\cite{wu2025_difix3d}. Nó coi ảnh dựng bị nhoè hoặc thủng như một ảnh đã bị nhiễu ở mức trung bình và khử nhiễu một lần để ra ảnh giống ảnh chụp, không cần ảnh tham chiếu. Trên Kaggle T4, Fixer chạy ở bf16 mất khoảng 3,2 giây mỗi ảnh 1024×576. Công cụ dùng Fixer theo hai cách.
+
+\textbf{Sửa ảnh lúc dựng.} Gọi $I_r$ là ảnh dựng, $I_f$ là ảnh Fixer và $\alpha$ là độ phủ của Gaussian tại mỗi pixel. Chế độ \emph{full} lấy nguyên $I_f$; chế độ \emph{holes} trộn $\alpha I_r + (1-\alpha) I_f$, chỉ thay ở chỗ Gaussian phủ ít. Trên cảnh A2 ở góc Reality View, holes gần như giữ nguyên vùng đã phủ (thay đổi trung bình 0,0025, so với 0,050 của full), nên ảnh vẫn bám mô hình nhưng vệt nhoè còn nguyên. Full dọn vệt nhoè rõ, nhưng vẽ lại cả vùng mô hình đã vẽ: mất một phần vạch đứt và vạch người đi bộ, thêm hoa văn dạng lưới ở cây và cỏ, làm màu ấm hơn.
+
+\hinh[0.24]{a2-kitti-360-0003-omnire-3dgeer.jpg}{Cảnh A2 ở góc Reality View, khung 100. Trái: ảnh dựng; giữa: Fixer holes, gần như không đổi; phải: Fixer full, mặt đường sạch hơn nhưng bóng cây và vạch sơn bị vẽ lại.}{fig:holes-full}[Fixer holes và full trên cảnh A2]
+
+\textbf{Dùng ảnh đã sửa để tối ưu tiếp.} Thay vì sửa từng ảnh lúc dựng, nhóm dựng ảnh ở các góc giả (pseudo view) quanh góc Reality View, cho qua Fixer, rồi tối ưu tiếp mô hình với các ảnh này. Thiết lập: tối ưu tiếp 4.000 bước từ lần chạy A2 (OmniRe + 3DGEER), đo ở một vị trí Reality View không dùng khi tối ưu (lùi 12 m, nâng 24°, dời phải 1,5 m) để kiểm tra mô hình không chỉ ``thuộc'' góc mặc định; Kaggle T4.
+
+\begin{table}[H]
+\centering\small
+\caption{Tối ưu tiếp bằng ảnh góc giả đã qua Fixer (tuần 05)}\label{tab:pseudo-view}
+\begin{tabularx}{\linewidth}{@{}Lccc@{}}
+\toprule
+\textbf{Biến thể} & \textbf{Mặt đất mỏng (góc chưa thấy)} & \textbf{Mặt đất trống} & \textbf{PSNR test} \\
+\midrule
+Fixer & \textbf{4,79\%} & 1,42\% & 23,05 \\
+Làm dẹt mặt đường + Fixer & 4,87\% & \textbf{1,41\%} & 22,90 \\
+Difix & 5,60\% & 1,49\% & 22,98 \\
+Làm dẹt mặt đường & 6,49\% & 1,63\% & 23,07 \\
+Đối chứng (chỉ tối ưu tiếp) & 6,70\% & 1,69\% & 23,00 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Bản dùng Fixer giảm vùng mặt đất mỏng từ 6,70\% xuống 4,79\%, giảm vệt nhoè trên đường rõ khi xem ảnh, giữ vạch sơn như mô hình gốc và không mất PSNR test. Làm dẹt Gaussian mặt đường gần như không đổi ảnh. Vệt tối dưới cột biển báo và đốm màu ở chân trời vẫn chưa xử lý được, vì tối ưu tiếp không densify nên chỗ không có Gaussian không được lấp.
+
+\textbf{Lặp lại trên Waymo (đêm 06/12).} Để biết kết quả không chỉ đúng với KITTI-360, nhóm chạy cùng cách trên W1: tối ưu tiếp 4.000 bước từ lần chạy OmniRe + FastGS seed 1 (07d4), 432 ảnh góc giả, RTX 4090; ba biến thể là gốc (không tối ưu tiếp), đối chứng và Fixer. Đo ở vị trí Reality View không dùng khi tối ưu như trên.
+
+\begin{table}[H]
+\centering\small
+\caption{Tối ưu tiếp bằng ảnh góc giả qua Fixer trên Waymo W1 (06/12)}\label{tab:pseudo-view-waymo}
+\begin{tabularx}{\linewidth}{@{}Lcccc@{}}
+\toprule
+\textbf{Biến thể} & \textbf{Mặt đất mỏng (góc chưa thấy)} & \textbf{Mặt đất trống} & \textbf{PSNR test} & \textbf{Tối ưu tiếp} \\
+\midrule
+Gốc, không tối ưu tiếp & 27,4\% & 3,97\% & 25,87 & -- \\
+Đối chứng (chỉ tối ưu tiếp) & 22,5\% & 3,18\% & \textbf{26,20} & 4,2 phút \\
+Fixer & \textbf{18,1\%} & \textbf{1,80\%} & 26,15 & 3,9 phút \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\hinh[0.24]{t6-waymo-finetune-fixer.jpg}{W1 ở vị trí Reality View chưa thấy, ba vùng phóng to. Trái: gốc; giữa: đối chứng; phải: Fixer. Bản Fixer bớt vệt nhoè trên mặt đường nhưng có hoa văn ô lưới, kế thừa từ ảnh Fixer.}{fig:pseudo-waymo}[Tối ưu tiếp bằng ảnh Fixer trên Waymo W1]
+
+So với chỉ tối ưu tiếp, ảnh Fixer làm nhãn phụ giảm mặt đất trống từ 3,2\% xuống 1,8\% và mỏng từ 22,5\% xuống 18,1\%, PSNR test giữ nguyên (chênh 0,05 dB, dưới ngưỡng hoà). Nhưng ảnh có hoa văn ô lưới trên mặt đường, nên độ sắc tăng (0,0056 → 0,0096) không có nghĩa là ảnh đẹp hơn. Mỗi cảnh mới một seed, và cách này chưa thành một bước trong công cụ (mã ở nhánh \texttt{feat/chase-fixer}), nên nhóm chưa đưa thành hướng chính.
+
+\section{Khi nào dùng Fixer}
+
+Các kết quả trên dẫn tới cách dùng Fixer khác nhau theo mục đích. Fixer chưa chạy thời gian thực và chưa được đo độ nhấp nháy giữa các khung, nên chưa nên đặt trong vòng điều khiển của mô phỏng.
+
+\begin{table}[H]
+\centering\small
+\caption{Cách dùng Fixer theo mục đích}\label{tab:fixer-dung}
+\begin{tabularx}{\linewidth}{@{}P{3.0cm}LL@{}}
+\toprule
+\textbf{Cách dùng} & \textbf{Được} & \textbf{Mất} \\
+\midrule
+Full, lúc dựng ảnh & Ảnh sạch như ảnh chụp, hợp hiển thị kiểu Reality View & Vẽ lại vạch sơn, có thể xoá xe; không còn bám mô hình 3D \\
+Holes, lúc dựng ảnh & Giữ nguyên vùng đã dựng, gần tất định & Không sửa được vệt nhoè ở chỗ độ phủ cao, mà đây là lỗi chính \\
+Ảnh góc giả để tối ưu tiếp & Mô hình tự tốt lên ở góc mới trên cả KITTI-360 và Waymo, không mất PSNR & Thêm thời gian tối ưu; mỗi cảnh một seed; Waymo có hoa văn ô lưới \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Không nên dùng ảnh do Fixer vẽ lại làm dữ liệu cho perception, vì nó có thể xoá hoặc vẽ sai vật. Điểm benchmark luôn dùng bản không Fixer; điểm có Fixer được ghi riêng.

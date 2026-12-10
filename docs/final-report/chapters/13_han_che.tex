@@ -1,0 +1,51 @@
+\chapter{Hạn chế và hướng tiếp theo}\label{ch:han-che}
+
+Các kết quả trong báo cáo đủ để chọn cấu hình và định hướng tiếp, nhưng còn một số giới hạn về độ tin cậy. Chương này nêu các hạn chế đó, các việc tiếp theo theo thứ tự ưu tiên, bài học rút ra và các câu hỏi cần mentor góp ý.
+
+\section{Hạn chế của kết quả}
+
+\begin{enumerate}
+\item \textbf{Phần lớn lần chạy chỉ có một seed.} Mới có lặp cho BezierGS (2 seed, 0,14 dB), OmniRe và PVG trên W1 (2 seed, $\le$ 0,05 dB) và NuRec có rectify (4 lần, $\pm$0,02 dB). Các chênh lệch nhỏ hơn khoảng 0,5 dB ở cấu hình chưa lặp, như 3DGUT so với 3DGEER trên camera thường, chưa đủ chắc.
+\item \textbf{Ít cảnh.} Track A dựa trên hai cảnh Waymo và một cảnh KITTI-360; chia đoạn và rectify NuRec mới có trên một cảnh dài; tối ưu tiếp bằng ảnh Fixer có trên hai cảnh, mỗi cảnh một seed. NuRec và dựng từng cảnh trên cảnh dài được chấm bằng hai công cụ khác nhau. Kết luận về ô A-0 (không LiDAR) đổi chiều giữa hai cảnh.
+\item \textbf{Phép đo lệch quỹ đạo còn hẹp.} R2 chỉ đo camera stereo lệch 0,6 m của KITTI-360; góc nhìn xa hơn chỉ đo gián tiếp bằng độ phủ mặt đất và bằng mắt, chưa có thước đo tham chiếu.
+\item \textbf{Thước đo cho người chưa tin được.} PSNR vùng người xếp ngược thứ tự nhìn thấy, nên chưa chọn được phương pháp riêng cho người đi bộ.
+\item \textbf{Điều kiện chạy chưa đồng nhất.} Một số lần chạy ở Kaggle T4, một số ở RTX 4090 thuê hay máy lab; đợt 1 của benchmark có hai lần chạy song song nên thời gian không so được.
+\item \textbf{Cảnh dài chưa liền mạch.} Các đoạn của C3 chưa được ghép thành một cảnh duy nhất cho mô phỏng, và mới phủ 464 trên 864 khung.
+\item \textbf{NuRec mới dùng lớp tĩnh.} Lớp vật động, trời và ma trận màu của NuRec chưa được ghép khi chấm, nên điểm track C có thể thấp hơn khả năng thật.
+\item \textbf{CARLA chưa chạy vòng kín.} Chưa có phần lái tự động, chưa dựng LiDAR, và dựng 5 camera còn vượt ngân sách 50 ms mỗi bước.
+\item \textbf{PHENIKAA chưa có kết quả dựng cảnh.} Bộ dữ liệu đã nạp và có vùng che, nhưng XSIM hết bộ nhớ trên T4 và chưa có lần chạy hoàn chỉnh.
+\end{enumerate}
+
+\section{Việc tiếp theo}
+
+Các việc dưới đây xếp theo mức ưu tiên cho tuần 06 và sau đó, ưu tiên những việc làm vững các kết luận đã có trước khi mở thêm hướng mới.
+
+\begin{table}[H]
+\centering\small
+\caption{Việc tiếp theo theo thứ tự ưu tiên}\label{tab:viec-tiep}
+\begin{tabularx}{\linewidth}{@{}P{0.5cm}LP{4.5cm}P{1.7cm}@{}}
+\toprule
+& \textbf{Việc} & \textbf{Kết quả mong đợi} & \textbf{Track} \\
+\midrule
+1 & Chạy lặp seed cho các lần chạy thắng ô còn lại (A2, A3, W1 cũ, DeformableGS); đã có W1 OmniRe, PVG & Biết chênh lệch nào thật, ngưỡng hoà có đủ không & A \\
+2 & Ghép các đoạn thành một cảnh liên tục, phủ hết 1,29 km & Cảnh dài dùng được trong CARLA & B \\
+3 & Chạy NuRec + rectify trên các cảnh khác, thêm lớp vật động; chấm chung NuRec với F1, C3 bằng một công cụ & So công bằng track C với track A; củng cố lựa chọn mặc định cho cảnh dài & B, C \\
+4 & Thêm vùng che trời khi tối ưu tiếp NuRec và ghép cubemap; đưa tối ưu tiếp bằng ảnh Fixer thành một bước của công cụ, cho densify & Góc nhìn mới sạch hơn, không mất PSNR & A, C \\
+5 & Chạy \texttt{package\_check} trên mọi lần chạy benchmark; thêm NuRec, MCGS-SLAM, BezierGS vào gói & Mọi phương pháp vào được CARLA qua một đường & CARLA \\
+6 & Gắn một phần lái tự động đơn giản, đo độ trễ đầu cuối & Bản vòng kín đầu tiên & CARLA \\
+7 & Thêm SSIM, LPIPS theo vùng người; đo lệch quỹ đạo xa hơn & Thước đo đáng tin cho người và cho lệch làn & Benchmark \\
+8 & Chạy XSIM trên GPU đủ bộ nhớ với PHENIKAA & Biết PHENIKAA có thay được KITTI-360 không & A \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Bài học}
+
+\begin{itemize}
+\item \textbf{Kiểm pipeline trước khi kết luận phương pháp hỏng.} Ba kết quả xấu nhất ban đầu (MCGS-SLAM, 3DGEER trên camera thường, PVG trong CARLA) đều do lỗi của nhóm. Sửa lỗi MCGS-SLAM nâng PSNR 6,5 dB.
+\item \textbf{Mỗi phép so chỉ đổi một thành phần.} Kết quả tuần 02 không so được với tuần 03 vì đổi nhiều thiết lập cùng lúc; từ tuần 03 mọi phép so đều có lần chạy mốc.
+\item \textbf{Kiểm loại camera mà mạng học sẵn đã thấy.} NuRec kém trên KITTI-360 không phải vì phương pháp yếu mà vì camera khác loại; rectify về camera F-theta 120° tăng 3,2 dB.
+\item \textbf{Cách chấm phải ghi rõ.} Điểm NuRec giảm từ khoảng 16 dB xuống 9--10 dB chỉ vì đổi cách chấm; ảnh đánh giá lọt vào đầu vào cũng làm điểm sai.
+\item \textbf{Xem ảnh cùng con số.} Lỗi mất xe đỗ, Gaussian trời trôi nổi và PSNR vùng người ngược thứ tự đều được phát hiện khi xem ảnh, không phải từ bảng điểm.
+\end{itemize}
+

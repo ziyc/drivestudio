@@ -4,18 +4,31 @@ __pycache__/
 *$py.class
 smpl_models/
 *.zip
-*.html
 
 # self added
+# thư mục làm việc của drive2sim (D2S_WORKDIR mặc định là gốc repo; AGENTS.md mục 6)
+/data/
+/cache/
+/runs/
+/chunk_groups/
+# thư mục tạm của tool khi upload, tải về Kaggle (STAGING_DIR)
+/.kaggle/
+# trạng thái của Studio trên máy (tiến trình GPU của trang Xem 3D, engine/gpu_process.py)
+/.d2s/
+# cổng của lần `make studio`/`make dev` gần nhất
+/.d2s-studio-ports.env
+# dữ liệu mẫu của `make demo`
+/.demo/
+kaggle.json
 data/waymo
 data/pandaset
 data/argoverse
 data/nuscenes
 data/kitti
 data/nuplan
+data/physicalai
 vscode_debugs
 debug/
-.vscode
 log*/
 wandb/
 nr3d_lib/
@@ -27,7 +40,6 @@ method_compare/
 simulated_results/
 sky_masks/
 fine_dynamic_masks_example/
-*.sh
 pandaset-devkit/
 
 # C extensions
@@ -35,13 +47,13 @@ pandaset-devkit/
 
 # Distribution / packaging
 .Python
-build/
+/build/
 develop-eggs/
-dist/
+/dist/
 downloads/
 eggs/
 .eggs/
-lib/
+/lib/
 lib64/
 parts/
 sdist/
@@ -185,4 +197,54 @@ cython_debug/
 #  and can be added to the global gitignore or merged into this file.  For a more nuclear
 #  option (not recommended) you can uncomment the following to ignore the entire idea folder.
 #.idea/
-local_scripts
+local_scripts/
+.ruff_cache/
+
+# Dự đoán trước thực nghiệm, chỉ lưu local theo yêu cầu người dùng
+/docs/experiments/local/kitti360_predictions_20261117.md
+
+# Sổ tay kỹ thuật LaTeX chỉ lưu local theo yêu cầu người dùng
+/docs/sổ tay kỹ thuật/
+
+# Báo cáo kỹ thuật chung (docs/final-report/): đưa nguồn LaTeX và PDF đã biên dịch (build/*.pdf) lên git;
+# file tạm của latexmk thì không
+/docs/final-report/**/*.aux
+/docs/final-report/**/*.bbl
+/docs/final-report/**/*.blg
+/docs/final-report/**/*.fdb_latexmk
+/docs/final-report/**/*.fls
+/docs/final-report/**/*.out
+/docs/final-report/**/*.toc
+/docs/final-report/**/*.synctex.gz
+/docs/final-report/notes.pdf
+/docs/final-report/build/*
+!/docs/final-report/build/*.pdf
+/docs/slides/*/index.bundle.html
+models/
+# máy vast.ai đang thuê (envs/week04_vast.sh rent)
+/.vast.env
+/.venv-waymo/
+.vast_pulled*
+# kế hoạch làm việc nội bộ (XSIM, L2 renderer, ...): chỉ giữ ở máy
+/docs/drive2sim/*_PLAN.md
+
+# Tài nguyên và file làm việc của slide chỉ giữ ở local.
+/docs/slides/**/figures/
+/docs/slides/**/.lock
+/docs/slides/**/*.lock
+/docs/slides/**/.~lock.*#
+/docs/slides/**/build/
+/docs/slides/**/build.*
+
+# Deck riêng giới thiệu tool Drive2Sim; không push
+/docs/slides/final/build-tool.cjs
+/docs/slides/final/drive2sim-tool.pptx
+/docs/slides/final/drive2sim-tool.pdf
+
+# Slide phỏng vấn cá nhân; không commit, không push
+/docs/slides/interview/
+
+# Thư mục tạm của engine (cảnh ảo theo run, log chạy tay)
+/.runtime/
+# Ảnh xem thử do script vẽ sơ đồ báo cáo sinh ra
+/docs/final-report/images/src/*.png

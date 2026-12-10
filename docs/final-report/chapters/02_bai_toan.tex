@@ -1,0 +1,65 @@
+\chapter{Bài toán, mục tiêu và lộ trình}\label{ch:bai-toan}
+
+Chương này nhắc lại bài toán mà nhóm đặt ra ở tuần 01, các yêu cầu và kiến trúc tham chiếu đã chốt, rồi tóm tắt tiến trình của dự án trong năm tuần.
+
+\section{Bối cảnh}
+
+Trình mô phỏng như CARLA dựng thế giới bằng tay, nên hình ảnh và bố cục đường phố khác xa dữ liệu thật. Một hệ thống lái được kiểm thử trong CARLA vì vậy có thể hành xử khác khi gặp đường thật. 3D Gaussian Splatting (3DGS) cho phép dựng lại một đoạn đường thật từ dữ liệu xe đã ghi (ảnh, LiDAR, vị trí xe) rồi dựng ảnh ở góc nhìn mới đủ nhanh cho mô phỏng. NVIDIA đã đi hướng này với NuRec và nối NuRec vào CARLA~\cite{dosovitskiy2017_carla}, nhưng cách làm đó cần GPU lớn và dữ liệu theo định dạng riêng. Dự án tìm một đường đi rẻ hơn, dùng phương pháp và dữ liệu công khai.
+
+Khi xem các hệ thống Real2Sim hiện có, nhóm thấy chúng đi theo cùng một luồng chung nhưng mỗi hệ thống chỉ làm tốt một phần: NuRec mạnh về dựng cảnh nhưng tự nó không chạy mô phỏng; HUGSIM~\cite{zhou2024_hugsim} có trình mô phỏng vòng kín riêng nhưng không chạy trên CARLA; Cam2Sim~\cite{jannussi2026_cam2sim} chạy trên CARLA nhưng mới đặt được xe đỗ.
+
+\hinh[0.22]{tuan-01_fig-2-2-flow.pdf}{Luồng chung của các hệ thống Real2Sim; việc đánh giá diễn ra ở nhiều khâu (tuần 01).}{fig:luong-chung}[Luồng chung của các hệ thống Real2Sim]
+
+\section{Đầu vào, đầu ra và ràng buộc}
+
+Từ mục tiêu trên, nhóm xác định một kết quả tốt không nhất thiết là cảnh đẹp nhất. Điều cần chứng minh là phương pháp nào dựng được dữ liệu camera thường, camera mắt cá và LiDAR, với chất lượng, chi phí và khả năng đưa vào mô phỏng đều đo được.
+
+\begin{itemize}
+\item \textbf{Đầu vào:} chuỗi ảnh camera (thường hoặc mắt cá) có vị trí camera; LiDAR và hộp bao 3D nếu có. Mức tối thiểu là chỉ có ảnh.
+\item \textbf{Đầu ra:} cảnh 3D Gaussian, trong đó nền tĩnh tách khỏi xe và người, dựng được ảnh theo camera bất kỳ và chạy song song với CARLA.
+\item \textbf{Công cụ:} chạy được từ dữ liệu gốc tới cảnh 3D và bảng đánh giá mà không có bước thủ công.
+\item \textbf{Ràng buộc:} GPU phát triển là Kaggle T4 16 GB; benchmark chạy trên RTX 4090 thuê; LiDAR không bắt buộc; chỉ dùng dữ liệu công khai; thời gian sáu tuần.
+\item \textbf{Ngoài phạm vi:} phát triển phương pháp mới, chuyển cảnh sang mesh, mô phỏng vật lý đầy đủ.
+\end{itemize}
+
+\section{Yêu cầu và kiến trúc tham chiếu}
+
+Nhóm đặc tả tám nhóm yêu cầu theo thứ tự công việc: (1) dữ liệu camera thường, mắt cá và LiDAR; (2) khảo sát và đánh giá các phương pháp triển vọng; (3) công cụ thử nghiệm đổi được thuật toán trong từng khâu; (4) pipeline tái dựng và cảnh demo; (5) đưa cảnh vào CARLA với bản đồ đường, giao thông và vòng kín; (6) chi phí thấp, mở rộng được và kết quả lặp lại được; (7) báo cáo đánh giá và báo cáo kỹ thuật; (8) nếu kịp, mô hình cảm biến và mô hình xe. Trong sáu tuần, nhóm cam kết có công cụ chạy từ dữ liệu tới đánh giá và benchmark nhiều phương pháp; mô phỏng vòng kín làm theo mức khả thi.
+
+Để biết một hệ thống Real2Sim cần những khối nào, nhóm đề xuất kiến trúc tham chiếu gồm năm phân hệ: Data, World Construction, Simulation Runtime, AD Stack và Evaluation. Các khối chạy theo hai giai đoạn: giai đoạn offline dựng thế giới một lần, giai đoạn online lặp lại ở mỗi bước mô phỏng (Hình~\ref{fig:kien-truc-tham-chieu}). Công cụ drive2sim ở chương~\ref{ch:drive2sim} hiện thực hoá phần offline; server dựng ảnh ở chương~\ref{ch:carla} là phần online.
+
+\hinh[0.26]{tuan-01_fig-2-3-architecture.pdf}{Kiến trúc tham chiếu: năm phân hệ, hai giai đoạn offline và online (tuần 01).}{fig:kien-truc-tham-chieu}[Kiến trúc tham chiếu: năm phân hệ, hai giai đoạn]
+
+\section{Câu hỏi nghiên cứu}
+
+Các yêu cầu trên được quy về bốn câu hỏi mà cả báo cáo trả lời; chương~\ref{ch:tong-hop} trả lời trực tiếp từng câu.
+
+\begin{enumerate}
+\item Với từng tổ hợp đầu vào (camera thường hay mắt cá, có hay không LiDAR, có hay không hộp bao 3D), phương pháp nào cho chất lượng tốt nhất trên GPU nhóm có?
+\item Có mở rộng được lên quãng đường trên 1 km không, và theo hướng nào?
+\item Cảnh đã dựng có chạy song song với CARLA được không?
+\item Làm sao biết một cảnh ``đủ tốt'', và cảnh hỏng ở đoạn nào?
+\end{enumerate}
+
+\section{Tiến trình năm tuần}\label{sec:lo-trinh}
+
+Mỗi tuần có một trọng tâm, và kết quả của tuần trước quyết định việc tuần sau. Bảng dưới tóm tắt mạch đó.
+
+\begin{table}[H]
+\centering\small
+\caption{Trọng tâm và kết quả chính của từng tuần}\label{tab:tien-trinh}
+\begin{tabularx}{\linewidth}{@{}P{1.9cm}P{3.6cm}L@{}}
+\toprule
+\textbf{Tuần} & \textbf{Trọng tâm} & \textbf{Kết quả chính} \\
+\midrule
+01 (01--07/11) & Xác định bài toán và thiết kế & Đặc tả 8 nhóm yêu cầu, 6 sản phẩm bàn giao; kiến trúc 5 phân hệ; thiết kế công cụ; phân tích những gì CARLA cần ngoài cảnh 3DGS \\
+02 (08--14/11) & Dựng công cụ, chạy thử & drive2sim bản đầu (6 bước, 7 bộ dữ liệu, 10 cấu hình); port drivestudio lên gsplat-geer để chạy cả ba bộ dựng ảnh; chạy thử camera thường, mắt cá và camera + LiDAR; chọn Instant NuRec cho dựng tức thì \\
+03 (15--21/11) & Cùng một cách đo, thiết kế benchmark & 11 cấu hình trên nuScenes; so 3DGUT và 3DGEER trên KITTI-360; giới hạn mắt cá 88°; chọn MCGS-SLAM cho track B; bản thử cảnh NuRec trong CARLA; thiết kế benchmark 8 yêu cầu, 3 track \\
+04 (22--28/11) & Chạy benchmark & Bộ đo hoàn chỉnh; ba đợt chạy trên RTX 4090 (16 bộ kết quả); sửa lỗi mép ảnh 3DGEER; NuRec qua bộ đo chung và tối ưu tiếp; CARLA chạy hết quỹ đạo 11.615 khung; nạp PHENIKAA \\
+05 (29/11--05/12) & Hoàn thiện và tổng hợp & Chia đoạn trên cảnh dài (+2,8 dB); rectify cho NuRec (+3,3 dB); sửa và chạy lại MCGS-SLAM; Reality View và Fixer trong công cụ; gói cảnh chung đưa mọi phương pháp vào CARLA; bản đồ nhiều làn từ HD map \\
+06 (06--08/12) & Làm vững kết luận & Lặp NuRec có/không rectify (4 + 2 lần, +3,2 dB); seed 1 cho OmniRe, PVG trên W1; tối ưu tiếp bằng ảnh Fixer trên Waymo; chấm chung F1 và C3; chọn NuRec + rectify cho cảnh dài \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Lệch chính so với kế hoạch là giai đoạn chạy thử ở tuần 02--03 kéo dài vì phải dựng môi trường chung cho các phương pháp (ba phiên bản gsplat không tương thích nhau). Vì vậy benchmark chung chỉ chạy được ở tuần 04, và tuần 05 dành cho việc hoàn tất các phần còn dở thay vì mở thêm hướng mới.

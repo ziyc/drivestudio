@@ -1,0 +1,128 @@
+# Approach Street Gaussians: dựng cảnh bằng trainer DriveStudio với method Street Gaussians (nền
+# và xe, không có người SMPL). Định dạng file: CONTRACTS mục 4.1.
+#
+# Mỗi tổ hợp mục cấu hình được phép ứng với một file config có sẵn trong drive2sim/configs/methods/
+# (bảng CONFIG_FILES trong drive2sim/stages/train/drivestudio.py); các ràng buộc bên dưới chặn
+# những tổ hợp chưa có file config.
+schema_version: d2s-approach/0.3
+approach_id: streetgs
+name: "Street Gaussians"
+version: 0.1.0
+codebase: drivestudio
+level: L2
+dynamics: boxes
+kind: per_scene
+requires:
+  camera_models: [opencv_pinhole, opencv_fisheye, ftheta]   # với ít nhất một renderer
+  cuboids: required
+  split_strategies: [every_nth_frame]
+
+groups:                           # nhóm mục cấu hình trên Studio, theo thứ tự hiện
+  core:
+    label: "Cách dựng"
+    help: "Các khâu chính của approach: cách vẽ Gaussian thành ảnh, và có tự chỉnh pose camera trong lúc train không."
+  data:
+    label: "Chuẩn bị dữ liệu"
+    help: "Hình học khởi tạo từ camera."
+  speedup:
+    label: "Thuật toán phụ trợ"
+    help: "Thuật toán gắn thêm vào quá trình train, ví dụ để giữ ít Gaussian hơn hay train nhanh hơn. Mỗi thuật toán bật hoặc tắt riêng; tổ hợp nào chưa có file config thì bị khoá."
+
+options:
+  init:
+    choices: [none, init.depth]
+    default: auto
+    group: data
+    label: "Hình học khởi tạo"
+    help: "Dùng LiDAR gốc khi có, hoặc depth metric cho cảnh chỉ camera."
+    labels: ["LiDAR gốc", "Depth metric"]
+  renderer:
+    choices: [3dgs, 3dgut, 3dgeer]
+    default: 3dgs
+    group: core
+    label: "Renderer"
+    help: "Cách vẽ các Gaussian thành ảnh camera."
+    camera_models:                # loại camera từng renderer vẽ được (recon/trainers/base.py)
+      - [opencv_pinhole]
+      - [opencv_pinhole, opencv_fisheye, ftheta]
+      - [opencv_pinhole, opencv_fisheye, ftheta]
+    labels: ["3DGS (gốc)", "3DGUT", "3DGEER"]
+    descriptions:
+      - "Cách vẽ gốc của 3D Gaussian Splatting, cho camera pinhole."
+      - "Renderer của NVIDIA (3D Gaussian Unscented Transform): vẽ được cho camera có độ méo ống kính lớn. Không dùng cùng CamPose."
+      - "Renderer của Bosch Research (docs/methods/3dgeer.md): chiếu chính xác cho camera góc rộng và mắt cá. Không dùng cùng CamPose."
+  campose:
+    choices: [false, true]
+    default: false
+    group: core
+    label: "CamPose"
+    help: "Tự chỉnh pose camera trong lúc train, để bù sai số calib và pose của dataset."
+    labels: ["Tắt", "Bật"]
+    descriptions:
+      - "Dùng nguyên pose camera của dataset."
+      - "Học thêm một độ lệch nhỏ (vị trí và góc xoay) cho pose của từng ảnh, bắt đầu từ 0. Cấu hình gốc trong paper của DriveStudio bật CamPose."
+  fastgs:
+    choices: [false, true]
+    default: false
+    group: speedup
+    label: "FastGS"
+    help: "Quy tắc thêm và bớt Gaussian theo FastGS (docs/methods/fastgs.md). Không đổi cách vẽ ảnh nên dùng được với mọi renderer có config."
+    labels: ["Tắt", "Bật"]
+    descriptions:
+      - "Dùng quy tắc thêm, bớt Gaussian của DriveStudio."
+      - "Render vài view train, tìm vùng ảnh sai nhiều; chỉ tách hoặc nhân Gaussian góp vào vùng sai đó, và bỏ thêm Gaussian mờ hoặc gây sai."
+
+  fastergs:
+    choices: [false, true]
+    default: false
+    group: speedup
+    label: "Faster-GS"
+    help: "Các kỹ thuật tăng tốc của Faster-GS không đổi kết quả train (docs/methods/fastergs.md): Adam fused, SSIM fused, bớt lần chờ GPU. Dùng được với mọi renderer và cùng FastGS."
+    labels: ["Tắt", "Bật"]
+    descriptions:
+      - "Train như DriveStudio gốc."
+      - "Mỗi bước train chạy nhanh hơn; ảnh và gradient chỉ lệch ở mức làm tròn số thực. Kỹ thuật thật sự đã bật được ghi vào summary.json (speedups)."
+
+constraints:
+  - when: {renderer: 3dgut}
+    forbid: {campose: true}
+    reason: "3DGUT không tối ưu được pose camera"
+  - when: {renderer: 3dgeer}
+    forbid: {campose: true}
+    reason: "3DGEER không tối ưu được pose camera"
+  - when: {renderer: 3dgut}
+    forbid: {fastgs: true}
+    reason: "chưa có config Street Gaussians cho 3DGUT kèm FastGS"
+  - when: {fastgs: true}
+    forbid: {campose: true}
+    reason: "config FastGS của Street Gaussians tắt CamPose"
+
+presets:
+  paper: {campose: true}       # streetgs.yaml gốc của DriveStudio
+  ut: {renderer: 3dgut}
+  geer: {renderer: 3dgeer}
+  fastgs: {fastgs: true}
+  fastergs: {fastergs: true}
+  geer_fastgs: {renderer: 3dgeer, fastgs: true}
+
+preset_help:
+  paper: "Cấu hình gốc của DriveStudio (streetgs.yaml): 3DGS, bật CamPose."
+  ut: "Renderer 3DGUT, tắt CamPose."
+  geer: "Renderer 3DGEER, tắt CamPose."
+  fastgs: "Quy tắc FastGS, tắt CamPose."
+  fastergs: "Bật tăng tốc Faster-GS (phần Python) trên cấu hình mặc định: 3DGS, tắt CamPose."
+  geer_fastgs: "Renderer 3DGEER kèm quy tắc FastGS."
+stages:
+  - {stage: "${options.init}"}
+  - {stage: prep.masks_segformer, params: {dynamic: true}}
+  - stage: train.drivestudio
+    params:
+      method: streetgs
+      renderer: "${options.renderer}"
+      campose: "${options.campose}"
+      fastgs: "${options.fastgs}"
+      fastergs: "${options.fastergs}"
+  - {stage: eval.standard}
+  - {stage: export.ply_world}
+  - {stage: export.preview}
+  - {stage: eval.ply}

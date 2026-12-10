@@ -1,0 +1,77 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "drive2sim"
+version = "1.0.1"
+description = "Driving-scene reconstruction for simulation, built on DriveStudio"
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = ["pydantic>=2.5,<3", "pyyaml>=6"]
+
+[project.scripts]
+d2s = "drive2sim.cli.main:main"
+
+[project.optional-dependencies]
+dev = ["pytest>=7", "httpx>=0.24"]
+# Test số học/video trên CPU; không kéo PyTorch hoặc CUDA vào môi trường Studio nhẹ.
+test-numeric = ["numpy", "imageio>=2", "imageio-ffmpeg>=0.4", "opencv-python-headless"]
+# Studio: API (CONTRACTS mục 11) và lệnh d2s studio.
+# websockets: uvicorn cần để nhận websocket; Studio dùng để chuyển viewer GPU (viewer_proxy.py).
+studio = ["fastapi>=0.110", "uvicorn>=0.29", "websockets>=13"]
+# Chạy run trên Kaggle: tool gọi lệnh kaggle (đã kiểm cờ với Kaggle CLI 2.2.5).
+kaggle = ["kaggle>=2.2,<3"]
+# Ingest trên máy không có môi trường GPU (bản cài "chỉ Studio"): converter PHENIKAA cần numpy,
+# OpenCV (khử méo ảnh pinhole), SciPy (nối box qua các khung), laspy (LiDAR .laz). Bản headless
+# vì máy chủ không màn hình thường thiếu libGL. Môi trường chính đã có các gói này
+# (requirements.txt), không cần extra.
+ingest = ["numpy", "opencv-python-headless", "scipy", "laspy[lazrs]>=2.5"]
+phenikaa = ["drive2sim[ingest]"]
+# Heavy dependencies (PyTorch, gsplat-geer, ...) are installed from requirements.txt.
+
+[tool.setuptools.packages.find]
+include = ["drive2sim*"]
+namespaces = true
+
+[tool.setuptools.package-data]
+drive2sim = ["external/xsim/patches/*.patch", "assets/**/*", "configs/**/*", "approaches/*.yaml", "kaggle/templates/*", "colab/templates/*", "sim/server/protos/*", "studio/frontend/dist/**/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+markers = [
+    "server: chạy trên máy GPU thật với dữ liệu và bản cài thật; bỏ qua trừ khi D2S_SERVER_TESTS=1",
+]
+
+[tool.ruff]
+line-length = 99
+target-version = "py39"
+# Mã cũ lấy từ DriveStudio và mã bên thứ ba chưa theo chuẩn này (AGENTS.md mục 4).
+# drive2sim/external/nurec/tools: script chạy bằng Python 3.11 của môi trường Instant NuRec, lấy từ
+# Fisheye Fusion Lab.
+extend-exclude = [
+    "drive2sim/recon", "third_party", "drive2sim/kaggle/templates", "drive2sim/external/nurec/tools",
+    "drive2sim/external/fixer/te_shim",
+]
+
+[tool.ruff.lint]
+# E/W: PEP 8; F: lỗi logic; I: thứ tự import; N: đặt tên PEP 8; ANN: chú thích kiểu;
+# D: docstring (quy ước Google); B: lỗi hay gặp; UP: cú pháp hiện đại hợp với Python 3.9.
+select = ["E", "W", "F", "I", "N", "ANN", "D", "B", "UP"]
+ignore = [
+    "D105",  # phương thức đặc biệt (__repr__, ...) không bắt buộc docstring
+    "D107",  # docstring đặt ở lớp thay vì __init__
+    "N815",  # tên trường T_a_b theo quy ước toạ độ (CONTRACTS mục 10.3)
+    "N802", "N803", "N806",  # như trên, cho hàm, tham số, biến
+]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.per-file-ignores]
+# Hàm test đặt tên mô tả rõ hành vi nên không bắt buộc docstring (AGENTS.md mục 4.3).
+"tests/**" = ["D103"]
+"**/__init__.py" = ["D104"]
+# Dữ liệu mẫu viết thành bảng, mỗi mục một dòng cho dễ đọc và sửa.
+"drive2sim/scripts/make_demo.py" = ["E501"]

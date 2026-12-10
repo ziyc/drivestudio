@@ -1,0 +1,97 @@
+\chapter{Kết quả track C: dựng tức thì và tối ưu tiếp}\label{ch:track-c}
+
+Dựng từng cảnh mất vài chục phút tới vài giờ mỗi cảnh. Track C kiểm tra xem một mạng đã học sẵn có dựng được cảnh của dự án trong vài giây không, và cần thêm gì để đủ chất lượng. Phương pháp được chọn là Instant NuRec của NVIDIA. Kết luận: Instant NuRec dùng một mình chưa đủ chất lượng; tối ưu tiếp là bắt buộc; và đưa ảnh về đúng loại camera mà mạng đã học (rectify) là bước quyết định, nâng NuRec lên ngang mô hình dựng từng cảnh một khối. Từ 08/12, hướng lai này là lựa chọn mặc định của nhóm cho cảnh dài.
+
+\section{Chọn Instant NuRec (tuần 02)}
+
+Để dùng được trong dự án, phương pháp dựng tức thì phải xuất ra một tệp PLY cho cả cảnh, vì server dựng ảnh cạnh CARLA đọc định dạng này. Trong các phương pháp nhóm đã xem, chỉ Instant NuRec có mã nguồn kèm trọng số và gộp được các đoạn thành một PLY tĩnh. DGGT~\cite{chen2026_dggt} chỉ ra PLY riêng cho từng cửa sổ 4 khung với thang đo riêng; STORM~\cite{yang2025_storm} giảm từ 26,38 dB (đoạn 2 giây) xuống 22,02 dB (16 giây); các phương pháp khác không xuất PLY hoặc chỉ theo từng đoạn ngắn. Theo paper Instant NuRec~\cite{nvidia2026_instantnurec}, trên Waymo cùng giao thức, Instant NuRec đạt 28,26 dB, DGGT 26,25 dB và STORM 21,88 dB.
+
+\hinh[0.22]{instant-nurec.jpg}{Kiến trúc Instant NuRec (NVIDIA): ảnh nhiều camera có vị trí đi qua các khối attention, rồi tới các đầu ra Gaussian 3D, chuyển động vật, trời và hình học va chạm.}{fig:instant-nurec}[Kiến trúc Instant NuRec]
+
+Mỗi lượt suy luận, mạng nhận tối đa 5 camera × 18 khung ở 504×280, cùng vị trí và thông số camera, rồi xuất Gaussian tĩnh (mặc định 2 triệu) và trời dạng cubemap riêng; chuỗi dài được chia đoạn 13,5 giây rồi gộp. Mạng chỉ dùng ảnh, không dùng LiDAR, và cần GPU từ thế hệ Ampere nên không chạy trên T4. Công cụ hiện mới dùng lớp tĩnh của NuRec: lớp vật động, trời và ma trận màu theo camera chưa được ghép khi chấm điểm.
+
+\section{Bản thử đầu ngoài công cụ (tuần 03)}
+
+Instant NuRec chạy được trên dữ liệu của dự án nhưng chỉ đạt khoảng 16 dB. Một thành viên chuyển KITTI-360 0003 sang định dạng NCore, kiểm tra bằng cách chiếu điểm LiDAR lên ảnh của cả bốn camera (Hình~\ref{fig:ncore-lidar}), rồi chạy NuRec trên đoạn 40 và 150 khung. PSNR theo camera nằm trong khoảng 13,7--16,2 dB. Ảnh dựng cho thấy ba nguyên nhân: bầu trời đen hoàn toàn vì ảnh chấm không ghép trời, mặt đường nhoè thành vân ô lưới, và xe đang chạy không có vì PLY chỉ chứa cảnh tĩnh.
+
+\hinh[0.22]{tuan-03_ncore-lidar-fisheye.jpg}{Kiểm tra dữ liệu sau khi chuyển sang NCore: điểm LiDAR (đỏ gần, xanh xa) chiếu lên ảnh mắt cá nằm khít mặt đường và tường nhà.}{fig:ncore-lidar}[Kiểm tra dữ liệu NCore bằng điểm LiDAR]
+
+\section{NuRec qua bộ đo chung và tối ưu tiếp (tuần 04)}\label{sec:nurec-bo-do}
+
+Khi chấm cả những vùng mô hình bỏ trống, NuRec chỉ đạt 9,3--10,2 dB; tối ưu tiếp 30.000 bước nâng lên 13,5--16,0 dB chỉ sau 2--7 phút. Thiết lập: ba chuỗi KITTI-360, đánh giá mỗi khung thứ 8; tối ưu tiếp giữ nguyên số Gaussian, dùng 3DGUT cho camera mắt cá; RTX 6000 Ada 48 GB.
+
+\begin{table}[H]
+\centering\small
+\caption{Instant NuRec và sau tối ưu tiếp trên ba chuỗi KITTI-360 (tuần 04)}\label{tab:nurec-t4}
+\begin{tabularx}{\linewidth}{@{}Lcccc@{}}
+\toprule
+\textbf{Cảnh, camera} & \textbf{PSNR NuRec} & \textbf{PSNR sau tối ưu tiếp} & \textbf{SSIM / LPIPS sau tối ưu} & \textbf{Thời gian tối ưu} \\
+\midrule
+0006, 782 khung, 2 thường + 2 mắt cá & 9,27 & 13,46 & 0,502 / 0,694 & 422 s \\
+0010, 170 khung, 2 thường + 2 mắt cá & 9,96 & 15,14 & 0,573 / 0,577 & 161 s \\
+0005, 120 khung, 2 thường & 10,17 & 16,04 & 0,503 / 0,523 & 126 s \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Từ bảng trên, nhóm rút ra các nhận xét sau:
+
+\begin{itemize}
+\item \textbf{Điểm thấp hơn tuần 03 không có nghĩa mô hình kém đi.} Cách chấm cũ chỉ tính vùng mô hình vẽ được; cách chấm chung tính cả vùng trời và vùng xa bị bỏ trống. NuRec chỉ phủ 35--54\% ảnh; tối ưu tiếp nâng độ phủ lên 77--90\%.
+\item \textbf{Thêm Gaussian không giúp:} giữ 153,6 triệu Gaussian rồi tối ưu trên hai GPU, 50.000 bước chỉ đạt 11,74 dB và mất 7.578 s mỗi GPU.
+\item \textbf{Điều kiện đánh giá chưa sạch:} các lần chạy này vẫn đưa ảnh đánh giá vào đầu vào của NuRec. Từ 30/11, công cụ chỉ cho NuRec nhận ảnh huấn luyện; các kết quả tuần 05 dưới đây dùng quy tắc mới.
+\end{itemize}
+
+\section{Rectify camera trước khi dựng tức thì (tuần 05)}\label{sec:rectify}
+
+Đưa ảnh camera trước về đúng loại camera mà NVIDIA dùng khi huấn luyện mạng làm PSNR tăng 3,2 dB, từ 18,39 lên 21,62 dB (trung bình các lần lặp). Đây là lần đầu NuRec ngang mô hình dựng từng cảnh một khối (F1, 21,66 dB), dù vẫn kém ba đoạn nhỏ (C3, 25,16 dB). Instant NuRec được huấn luyện trên camera F-theta góc 120° (ảnh 784×448), trong khi camera trước của KITTI-360 là camera thường 1408×376, góc ngang khoảng 103°. Trước đây ảnh đi thẳng vào mạng với hình học khác hẳn lúc mạng học. Bước rectify chuyển ảnh \texttt{image\_00} về đúng camera của NVIDIA, tô phần nằm ngoài trường nhìn gốc và đánh dấu phần đó trong vùng che. Chỉ bước suy luận dùng ảnh đã rectify; tối ưu tiếp và chấm điểm vẫn dùng ảnh gốc, nên số đo so được với các lần chạy cũ.
+
+Thiết lập: cảnh dài KITTI-360 0003 (864 khung), cùng cách chia với \muc{sec:chunk}{Dựng một khối hay chia đoạn nhỏ}, mô hình \texttt{pa-front} (một camera trước), tối ưu tiếp 30.000 bước, RTX 4090 thuê.
+
+\begin{table}[H]
+\centering\small
+\caption{Instant NuRec có và không rectify trên cảnh dài KITTI-360 0003 (tuần 05)}\label{tab:rectify}
+\begin{tabularx}{\linewidth}{@{}P{0.9cm}LP{1.4cm}P{2.6cm}ccc@{}}
+\toprule
+\textbf{Run} & \textbf{Cấu hình} & \textbf{Gaussian} & \textbf{Thời gian} & \textbf{PSNR} & \textbf{SSIM} & \textbf{LPIPS} \\
+\midrule
+82db & 2 triệu + rectify & 1,81 tr & $\sim$8 phút & \textbf{21,64} & 0,701 & 0,370 \\
+ba5f & 4 triệu + rectify & 3,68 tr & $\sim$12 phút & 21,59 & \textbf{0,705} & \textbf{0,325} \\
+92e8 & 2 triệu, không rectify (mặc định NVIDIA) & 1,84 tr & $\sim$5 phút & 18,34 & 0,612 & 0,463 \\
+43f4 & 4 triệu, không rectify & 3,74 tr & $\sim$8 phút & 17,88 & 0,604 & 0,445 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\hinh[0.30]{t5-nurec-rectify.jpg}{Một khung test: bản không rectify kéo cỏ và lá thành vệt chéo, đường loang và có mảng trống ở cuối; bản rectify giữ hình hàng cây, bóng cây trên mặt đường và mép cỏ gần như ảnh thật.}{fig:rectify}[Instant NuRec có và không rectify]
+
+Từ bảng và hình trên, nhóm rút ra các nhận xét sau:
+
+\begin{itemize}
+\item \textbf{Thêm Gaussian không giúp PSNR:} 4 triệu chỉ tốt hơn 2 triệu ở LPIPS, còn thời gian tối ưu gần gấp đôi. Không giới hạn số Gaussian (29,2 triệu) mất 79 phút, 11 GB VRAM mà chỉ đạt 18,81 dB, kém bản 2 triệu trong cùng đợt so sánh (19,32 dB).
+\item \textbf{Tối ưu tiếp là bắt buộc:} chưa tối ưu chỉ đạt 8--11 dB; 30.000 bước lên khoảng 19 dB; thêm tới 81.000 bước chỉ tăng 0,26 dB.
+\item \textbf{Ghép trời giúp bản chưa tối ưu, hại bản đã tối ưu:} ghép trời từ cubemap tăng 3,6--5,7 dB cho bản chưa tối ưu, nhưng làm bản đã tối ưu giảm 0,6--1,2 dB, vì tối ưu tiếp đã đưa màu trời vào Gaussian.
+\end{itemize}
+
+\textbf{Lặp lại (đêm 06/12).} Để biết mức tăng của cặp run đầu (18,34 → 21,64 dB) có phải do may, nhóm chạy lại cùng cấu hình 2 triệu Gaussian + tối ưu tiếp 30.000 bước: bốn lần có rectify, hai lần không, cùng RTX 4090 thuê.
+
+\begin{table}[H]
+\centering\small
+\caption{Instant NuRec trên cảnh dài: các lần lặp (2 triệu Gaussian, tối ưu tiếp 30.000 bước)}\label{tab:rectify-lap}
+\begin{tabularx}{\linewidth}{@{}LP{3.6cm}P{2.2cm}P{2.0cm}@{}}
+\toprule
+\textbf{Cấu hình} & \textbf{PSNR từng lần} & \textbf{Trung bình} & \textbf{Tối ưu tiếp} \\
+\midrule
+Có rectify (cf0d, 37b3, c738, 05c1) & 21,61 / 21,63 / 21,60 / 21,64 & \textbf{21,62} ($\pm$0,02) & 5,4--6,1 phút \\
+Không rectify (648b, 748a) & 18,33 / 18,44 & 18,39 & 6,1--7,3 phút \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Mức tăng 3,2 dB lớn hơn rất nhiều độ lệch giữa các lần chạy, nên kết luận đứng được trên cảnh này. So với F1 (21,66 dB, 89,8 phút huấn luyện), NuRec có rectify ngang chất lượng mà bước tối ưu tiếp rẻ hơn khoảng 15 lần. Lưu ý NuRec được chấm bằng \texttt{eval.ncore} (vùng hợp lệ, không tính trời), khác công cụ chấm của F1 và C3, nên phép so chỉ gần đúng.
+
+\textbf{Mức tin cậy.} Kết quả rectify mới có trên một cảnh, một cách chia. Phần ngoài trường nhìn gốc chiếm 55\% ảnh đích và phải tô thêm, trông loang. Rectify cũng không giúp góc nhìn xa quỹ đạo: mức tăng PSNR của 82db chỉ nằm ở các khung gần quỹ đạo thật (\muc{sec:reality-view}{Reality View}).
+
+\section{Tóm tắt track C}
+
+Instant NuRec hữu ích để có cảnh nhanh và làm điểm khởi đầu, nhưng chưa đủ dùng một mình. Hướng lai (NuRec, rectify, rồi tối ưu tiếp 5--6 phút) đã đạt mức của dựng từng cảnh một khối trên cảnh dài (21,62 so với 21,66 dB, lặp 4 lần), rẻ hơn khoảng 15 lần, nên nhóm chọn nó làm mặc định cho cảnh dài và giữ chia đoạn cho đoạn cần chất lượng cao nhất. Điểm yếu còn lại: xe đang chạy chưa được dựng vì clip chưa có hộp bao. Để so công bằng với track A còn cần: chạy lại trên các cảnh khác với ảnh đánh giá đã tách khỏi đầu vào, dùng lớp vật động và ma trận màu của NuRec, và xử lý trời khi tối ưu tiếp (mặt nạ trời, ghép cubemap) trước khi dùng cho góc nhìn mới (\muc{sec:reality-view}{Reality View}).

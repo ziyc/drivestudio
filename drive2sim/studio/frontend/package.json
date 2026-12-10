@@ -1,0 +1,31 @@
+{
+  "name": "d2s-studio",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Giao diện Studio của drive2sim (SPEC mục 8). Build ra dist/, FastAPI phục vụ ở /.",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "types": "node scripts/gen-types.mjs",
+    "test": "node --test ../../../tests/drive2sim/studio/test_ui_workspace.mjs ../../../tests/drive2sim/studio/test_rendered_trajectory.mjs ../../../tests/drive2sim/studio/test_actor_edit.mjs"
+  },
+  "dependencies": {
+    "@fontsource/plus-jakarta-sans": "5.3.0",
+    "@fontsource/ibm-plex-mono": "5.3.0",
+    "@sparkjsdev/spark": "2.4.0",
+    "lucide-react": "1.65.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "three": "0.187.0"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "@types/three": "0.187.0",
+    "@vitejs/plugin-react": "6.3.0",
+    "json-schema-to-typescript": "16.0.0",
+    "typescript": "7.0.2",
+    "vite": "8.3.8"
+  }
+}

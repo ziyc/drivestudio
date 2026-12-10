@@ -1,0 +1,111 @@
+\chapter{Kết quả track B: quãng đường dài}\label{ch:track-b}
+
+Mục tiêu cuối của dự án là mô phỏng trên một khu vực thật, trong khi các lần chạy tới tuần 02 mới dựng đoạn 4--30 giây. Track B tìm cách dựng được đoạn đường từ 1 km trở lên. Nhóm thử hai hướng: dựng từng cảnh trên cả đoạn dài, có hoặc không chia thành đoạn nhỏ (chunk), và Gaussian SLAM. Kết luận: chia đoạn nhỏ với OmniRe cho chất lượng tốt nhất nhưng đắt; với cả cảnh dài, nhóm chọn hướng lai Instant NuRec + rectify + tối ưu tiếp (\muc{sec:rectify}{Rectify camera}) làm mặc định vì ngang dựng một khối mà rẻ hơn khoảng 15 lần. SLAM chưa dùng được cho mô phỏng vì sai thang đo.
+
+\section{Chọn hướng cho quãng đường dài (tuần 03)}
+
+Ở tuần 03, nhóm tìm phương pháp có mã nguồn dựng được đoạn cỡ km trên một GPU T4. KiloGS-SLAM~\cite{yu2026_kilogsslam} chạy hết chuỗi KITTI 06 (1.101 khung, khoảng 1,2 km) trong 40 phút với ATE 1,37 m, nhưng PSNR chỉ khoảng 22 dB, dùng một camera và không dựng vật động. MCGS-SLAM~\cite{cao2025_mcgsslam} (nhiều camera) tái hiện khớp paper trên Waymo: 26,81 dB trên ảnh dùng để dựng bản đồ (paper 26,50), ATE 1,19 m (paper 1,30). Nhóm chưa tìm được phương pháp nào có mã nguồn vừa chạy cỡ km vừa dựng được xe động, nên quyết định:
+
+\begin{itemize}
+\item Track B ưu tiên chia đường thành nhiều đoạn nhỏ, dựng mỗi đoạn bằng phương pháp dựng từng cảnh rồi gộp lại.
+\item MCGS-SLAM được giữ làm ứng viên SLAM của track B; KiloGS-SLAM bị loại.
+\end{itemize}
+
+\section{Dựng một khối hay chia đoạn nhỏ}\label{sec:chunk}
+
+Trên cảnh dài 864 khung, chia thành ba đoạn nhỏ đạt 25,16 dB, hơn dựng một khối 81.000 bước khoảng 2,8 dB trên cùng đoạn khung, đổi lại thời gian huấn luyện gấp 1,7 lần. Nhóm đi tới kết luận này qua hai đợt: tuần 04 thử trên 320 khung đầu, tuần 05 so lại với ngân sách huấn luyện lớn hơn cho cách dựng một khối.
+
+\subsection{Đợt thử đầu (tuần 04)}
+
+Thiết lập: cảnh B2 (KITTI-360 0003, 864 khung, 1,29 km), một camera thường huấn luyện và một camera giữ lại; OmniRe + 3DGEER + FastGS, RTX 4090. Để biết chia đoạn có lợi không, nhóm so một khối với hai đoạn nhỏ 176 khung, chồng nhau 32 khung, trên 320 khung đầu (khoảng 432 m).
+
+\begin{table}[H]
+\centering\small
+\caption{Dựng một khối và chia đoạn trên cảnh dài (tuần 04)}\label{tab:chunk-t4}
+\begin{tabularx}{\linewidth}{@{}LP{1.6cm}P{3.0cm}P{1.6cm}P{1.4cm}P{1.7cm}@{}}
+\toprule
+\textbf{Cách dựng} & \textbf{Quãng đường} & \textbf{PSNR / SSIM / LPIPS} & \textbf{Huấn luyện} & \textbf{VRAM} & \textbf{PLY mỗi 100 m} \\
+\midrule
+Một khối, 864 khung & 1.276 m & 20,74 / 0,651 / 0,417 & 24,7 phút & 2,7 GiB & 1,6 MB \\
+Một khối, 320 khung & 432 m & 25,03 / 0,804 / 0,199 & 54,4 phút & 2,5 GiB & 12,6 MB \\
+Hai đoạn nhỏ, 320 khung & 432 m & \textbf{25,74 / 0,829 / 0,127} & 99,5 phút & 2,4 GiB & 34,1 MB \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Từ bảng trên, nhóm rút ra ba nhận xét. Thứ nhất, \textbf{bộ nhớ không phải giới hạn} ở cỡ cảnh này: 1,29 km chỉ cần 2,7 GiB. Lần dựng 864 khung kém vì 30.000 bước chia cho 1.728 ảnh, nên mỗi ảnh được ít bước hơn lần dựng 320 khung khoảng 2,7 lần. Thứ hai, hai đoạn nhỏ tăng 0,71 dB và chỗ nối không làm rơi chất lượng, nhưng mỗi ảnh được nhiều bước hơn khoảng 1,8 lần, nên chưa tách được lợi ích của việc chia với lợi ích của số bước. Thứ ba, lần dựng 864 khung làm \textbf{mất hết Gaussian của lớp xe}: xe đang chạy chỉ còn bóng mờ (Hình~\ref{fig:mat-xe}), xe đỗ cũng biến mất.
+
+\hinh[0.26]{tuan-04_kitti-canh-dai.jpg}{Cảnh dài 1,29 km dựng một khối (tuần 04), hai camera stereo: hàng trên ảnh thật, giữa ảnh dựng, dưới bản đồ lỗi. Xe đang chạy ngược chiều trong ảnh thật chỉ còn một bóng mờ trong ảnh dựng, nên vùng xe sáng rực trên bản đồ lỗi.}{fig:mat-xe}[Cảnh dài dựng một khối (tuần 04)]
+
+\subsection{So lại với ngân sách lớn hơn và sửa lỗi mất xe (tuần 05)}
+
+Để trả lời câu hỏi còn mở của tuần 04, nhóm cho cách dựng một khối nhiều bước hơn hẳn và sửa lỗi mất xe, rồi so với ba đoạn nhỏ. Mọi lần chạy chấm trên cùng cách chia: cứ 8 khung lấy 1 làm test (107 khung × 2 camera stereo), RTX 4090 thuê.
+
+\begin{table}[H]
+\centering\small
+\caption{Ba cách dựng cảnh dài KITTI-360 0003 (tuần 05)}\label{tab:chunk-t5}
+\ghichu{F0 là lần chạy cả cảnh của tuần 04; F1 cùng cấu hình nhưng 81.000 bước và đã sửa lỗi mất xe; C3 là ba đoạn nhỏ 176 khung, chồng nhau 32 khung, mỗi đoạn 30.000 bước. C3 mới phủ khung 0--463.}
+\begin{tabularx}{\linewidth}{@{}P{1.0cm}LP{1.4cm}ccccc@{}}
+\toprule
+\textbf{Run} & \textbf{Cấu hình} & \textbf{Khung} & \textbf{PSNR} & \textbf{SSIM} & \textbf{LPIPS} & \textbf{Huấn luyện} \\
+\midrule
+C3 & 3 đoạn nhỏ × 30.000 bước & 0--463 & \textbf{25,16} & \textbf{0,820} & \textbf{0,141} & 153,2 phút \\
+F1 & Một khối 81.000 bước, sửa mất xe & 0--863 & 21,66 & 0,689 & 0,372 & 89,8 phút \\
+F0 & Một khối 30.000 bước (tuần 04) & 0--863 & 20,74 & 0,651 & 0,417 & 24,7 phút \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Trên cùng đoạn khung 0--463, F1 đạt 22,39 dB, nên C3 hơn F1 khoảng 2,8 dB. Hình~\ref{fig:psnr-khung} cho thấy hai chỗ nối đoạn không làm rơi chất lượng: chỗ nối thứ hai còn cao hơn trung vị 2,96 dB. F1 hơn F0 chủ yếu ở khung 640--860; ở khung 470--560, F0 lại cao hơn khoảng 2 dB.
+
+\hinh[0.24]{t5-psnr-theo-khung.png}{PSNR theo khung test của F0, F1 và các đoạn của C3 trên cảnh dài KITTI-360 0003 (107 khung test, 2 camera).}{fig:psnr-khung}[PSNR theo khung của F0, F1, C3]
+
+\hinh[0.30]{t5-khung160-f0-f1-c3.jpg}{Khung test 160, camera trái: F0 và F1 làm nhoè cỏ hai bên đường, biến cột đèn thành vệt mờ; C3 giữ được cột đèn, mép cỏ và vạch kẻ đường gần như ảnh thật.}{fig:khung160}[Khung test 160: F0, F1, C3]
+
+Từ bảng và các hình trên, nhóm rút ra các nhận xét sau:
+
+\begin{itemize}
+\item \textbf{Chia đoạn thắng vì mật độ Gaussian, không chỉ vì số bước.} Huấn luyện lâu hơn (F0 lên F1) chỉ thêm 0,9 dB, vì một khối khoảng 121 nghìn Gaussian phải trải trên 1,29 km; mỗi đoạn nhỏ dồn 244--325 nghìn Gaussian cho khoảng 230 m đường.
+\item \textbf{Lỗi mất xe đỗ đã có bản sửa.} FastGS từng xoá hết Gaussian của xe đứng yên, vì độ đục khởi tạo của lớp xe (0,1) bằng đúng ngưỡng xoá. Bản sửa kẹp tâm Gaussian vào trong hộp bao và không áp luật xoá theo độ đục cho lớp xe; F1 còn 13.637 Gaussian xe. Số này vẫn giảm từ 38.099 ở bước 25.000 mà chưa rõ lý do, và nhóm chưa xem ảnh để xác nhận xe nằm đúng chỗ.
+\item \textbf{Chấm chung xác nhận khoảng cách} (07/12): cùng 57 ảnh \texttt{image\_00} khung 0--463, nửa độ phân giải, C3 đạt 26,07 dB so với 23,41 dB của F1 trên cả ảnh; 26,70 so với 23,95 khi bỏ trời và thân xe; 22,63 so với 20,49 trong vùng hộp bao; LPIPS 0,068 so với 0,213.
+\item \textbf{Chi phí:} C3 tốn 153 phút và ba tệp PLY riêng cho 464 khung; muốn phủ cả cảnh cần thêm khoảng ba đoạn nữa, ước tính 150 phút. Các đoạn vẫn chưa được ghép thành một cảnh liên tục; điểm hiện được tổng hợp từ từng đoạn, mỗi khung trong vùng chồng tính cho đoạn mà nó xa mép hơn.
+\end{itemize}
+
+\section{Gaussian SLAM: MCGS-SLAM}\label{sec:mcgs}
+
+MCGS-SLAM không cần vị trí camera đầu vào, nên hữu ích cho dữ liệu tự quay. Sau khi sửa hai lỗi của chính pipeline, phương pháp đạt 19,72 dB và ATE 3,59 m trên W1, nhưng thang đo vẫn nhỏ hơn thật 5,4 lần, và kém OmniRe khoảng 6 dB trên cùng cảnh.
+
+Ở tuần 04, MCGS-SLAM qua bộ đo chung cho kết quả rất kém: 13,23 dB với ATE 78,6 m trên W1, và 10,25 dB với ATE 21,1 m trên cảnh dài KITTI-360. Ban đầu nhóm nghĩ nguyên nhân là xe chạy nhanh trên cao tốc. Tuần 05, đọc lại pipeline cho thấy hai lỗi của nhóm:
+
+\begin{enumerate}
+\item Bước chuẩn bị ghi thông số camera theo trục của Waymo (x tới, y trái, z lên), trong khi MCGS-SLAM đọc theo trục OpenCV. Góc lệch 45° giữa camera trước và camera trước-phải vì vậy thành góc lăn quanh trục quang, làm quỹ đạo trôi.
+\item Bước đánh giá căn quỹ đạo SLAM với quỹ đạo thật chỉ bằng vị trí. Trên đường gần thẳng, góc xoay quanh hướng đi không bị ràng buộc nên lệch 40°, và ảnh test bị dựng nghiêng.
+\end{enumerate}
+
+\begin{table}[H]
+\centering\small
+\caption{MCGS-SLAM trước và sau khi sửa pipeline}\label{tab:mcgs}
+\begin{tabularx}{\linewidth}{@{}LP{1.8cm}P{3.0cm}P{1.4cm}P{1.8cm}@{}}
+\toprule
+\textbf{Lần chạy} & \textbf{Quãng đường} & \textbf{PSNR / SSIM / LPIPS} & \textbf{ATE} & \textbf{Thời gian} \\
+\midrule
+W1, 3 camera trước, trước khi sửa (tuần 04, RTX 4090) & 575 m & 13,23 / 0,648 / 0,771 & 78,60 m & 6,8 phút \\
+W1, 3 camera trước, sau khi sửa (tuần 05, Kaggle T4) & 575 m & \textbf{19,72 / 0,711 / 0,550} & \textbf{3,59 m} & 19,4 phút \\
+KITTI-360 dài, 2 camera (tuần 04, chưa chạy lại) & 1.276 m & 10,25 / 0,388 / 0,638 & 21,10 m & 25,7 phút \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\hinh[0.26]{mcgs-slam-tren-w1-sau-khi.jpg}{MCGS-SLAM trên W1 sau khi sửa, camera trước, khung test 104: ảnh thật (trái) và ảnh dựng (phải). Cầu vượt, biển báo đúng chỗ; xe đang chạy không có; cây và tường nhoè dọc hướng đi.}{fig:mcgs}[MCGS-SLAM trên W1 sau khi sửa]
+
+Từ bảng và hình trên, nhóm rút ra các nhận xét sau:
+
+\begin{itemize}
+\item \textbf{Quỹ đạo không còn trôi nhưng thang đo vẫn sai:} quỹ đạo ước lượng dài 107 m so với 575 m thật, và tỉ lệ này ổn định 5,2--5,8 trên từng đoạn. Theo mã nguồn, độ sâu dự đoán được khớp theo thang đo của SLAM chứ không ngược lại, và mốc mét duy nhất là khoảng cách giữa camera trước và trước-phải, chỉ 8,9 cm trên Waymo với vùng chồng ảnh khoảng 5°.
+\item \textbf{Chất lượng ảnh kém OmniRe khoảng 6 dB} (19,72 so với 25,92 dB), không có xe động và chưa nhận camera mắt cá.
+\item Bài học: kiểm phép đổi hệ trục và cách căn quỹ đạo trước khi kết luận một phương pháp hỏng. Sửa hai lỗi này làm PSNR tăng 6,5 dB và ATE giảm từ 78,6 m xuống 3,59 m.
+\end{itemize}
+
+\section{Tóm tắt track B}
+
+Với dữ liệu đã có vị trí xe tốt, nhóm chọn \textbf{Instant NuRec + rectify + tối ưu tiếp} làm mặc định cho quãng đường dài (08/12): 21,62 dB trên cả 1,29 km, ngang OmniRe một khối (21,66 dB), bước tối ưu tiếp chỉ 5--6 phút so với 90 phút (\chuong{ch:track-c}{Kết quả track C}). Chia đoạn nhỏ khoảng 150--230 m có vùng chồng, dựng bằng OmniRe, cho chất lượng cao nhất (chỗ nối không làm rơi chất lượng, chi phí khoảng 23 phút GPU và 34 MB PLY mỗi 100 m trên RTX 4090), nên dành cho đoạn cần chất lượng cao nhất; việc còn thiếu là ghép các đoạn thành một cảnh liên tục cho mô phỏng. MCGS-SLAM chỉ nên dùng khi không có vị trí xe, và phải neo được thang đo bằng nguồn ngoài (khoảng cách camera đủ lớn, GPS hoặc odometry).

@@ -1,0 +1,49 @@
+\chapter{Thiết kế benchmark}\label{ch:benchmark}
+
+Tới tuần 02, các thực nghiệm mới đo PSNR trên ảnh nội suy dọc quỹ đạo đã quay, nên chưa trả lời được phương pháp nào phù hợp để chạy mô phỏng vòng kín. Ở tuần 03, nhóm thiết kế một benchmark so các phương pháp theo mức phù hợp với mô phỏng và theo chi phí; tuần 04 xây bộ đo và chạy theo thiết kế đó. Chương này trình bày tám yêu cầu, ba track, cách chia ô và quy tắc xếp hạng.
+
+\section{Tám yêu cầu và cách đo}
+
+Từ mục tiêu vòng kín, nhóm rút ra tám yêu cầu mà một cảnh phải đạt, mỗi yêu cầu có cách đo riêng. Mọi phương pháp, dù chạy trong drive2sim hay trong notebook riêng, đều giao cùng một bộ tệp và được chấm bởi cùng một bộ đo (Hình~\ref{fig:luong-danh-gia}).
+
+\begin{table}[H]
+\centering\small
+\caption{Tám yêu cầu của benchmark}\label{tab:yeu-cau}
+\ghichu{cột cuối ghi vai trò của yêu cầu trong việc xếp hạng; R5 là điều kiện chạy, không phải phép đo riêng.}
+\begin{tabularx}{\linewidth}{@{}P{0.6cm}P{4.2cm}LP{2.3cm}@{}}
+\toprule
+& \textbf{Yêu cầu} & \textbf{Cách đo} & \textbf{Vai trò} \\
+\midrule
+R1 & Ảnh dựng giống ảnh thật ở khung giữ lại & PSNR, SSIM, LPIPS và chỉ số gộp Avg; theo camera; theo vùng xe, người & Xếp hạng chính \\
+R2 & Vẫn dùng được khi xe lệch quỹ đạo & PSNR trên camera không dùng để huấn luyện (KITTI-360 lệch 0,6 m), sau chỉnh màu & Phân xử hoà 1 \\
+R3 & Tệp xuất ra giữ được chất lượng & PSNR của PLY nền tĩnh dựng bằng bộ dựng ảnh chung; mức giảm so với ảnh của mô hình & Phân xử hoà 2 \\
+R4 & Nền sạch, hình học đúng & Độ sâu so với LiDAR: AbsRel, RMSE & Báo kèm \\
+R5 & Chạy được với camera thường và mắt cá, có hoặc không LiDAR & Mọi phép đo báo riêng theo loại camera & Điều kiện \\
+R6 & Phủ trên 1 km đường & Chi phí mỗi 100 m; PSNR quanh chỗ nối đoạn & Báo kèm \\
+R7 & Biết cảnh hỏng ở đoạn nào & Đoạn hỏng: từ 5 khung test liền nhau kém trung vị quá 2 dB & Chẩn đoán \\
+R8 & Chi phí thấp, kết quả lặp lại được & Thời gian huấn luyện, VRAM đỉnh, FPS, trên cùng GPU & Phân xử hoà 3 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\hinh[0.25]{tuan-03_luong-danh-gia.png}{Luồng đánh giá: mọi phương pháp giao cùng một bộ tệp và được chấm bằng cùng một bộ đo.}{fig:luong-danh-gia}[Luồng đánh giá chung]
+
+Cách đo lệch làn ±3 m ban đầu lấy theo EUVS (ICCV 2025)~\cite{han2025_euvs}, và đo bằng KID như NeuRAD~\cite{tonderski2024_neurad} và SplatAD~\cite{hess2025_splatad}. Khi chạy thật, nhóm chỉ đo được phiên bản đơn giản hơn là camera stereo lệch 0,6 m của KITTI-360, vì không có ảnh thật ở các vị trí lệch xa hơn.
+
+\section{Ba track và các ô của track A}
+
+Các phương pháp có điều kiện chạy quá khác nhau để xếp chung một bảng, nên benchmark chia thành ba track xếp hạng riêng, không so chéo:
+
+\begin{itemize}
+\item \textbf{Track A (dựng từng cảnh):} đoạn khoảng 200 khung. Track A chia tiếp theo đầu vào thành ba ô: A-LB có LiDAR và hộp bao 3D (OmniRe), A-L chỉ có LiDAR (PVG, DeformableGS), A-0 không có cả hai (PVG tắt LiDAR). Ô có hộp bao mà không LiDAR không chạy, vì hộp bao trong các bộ dữ liệu luôn được gán nhãn trên LiDAR.
+\item \textbf{Track B (quãng đường dài):} từ 1 km trở lên; ứng viên là chia đoạn nhỏ với phương pháp dựng từng cảnh và SLAM.
+\item \textbf{Track C (dựng tức thì):} Instant NuRec, có hoặc không tối ưu tiếp.
+\end{itemize}
+
+\hinh[0.22]{tuan-03_track-a.png}{Track A (dựng từng cảnh): ba ô, mỗi cặp so sánh chỉ khác đúng một đầu vào, nên chênh lệch cho biết đầu vào đó đóng góp bao nhiêu.}{fig:track-a}[Ba ô của track A]
+
+\section{Quy tắc xếp hạng}\label{sec:xep-hang}
+
+Trong mỗi ô, các lần chạy được xếp theo chỉ số Avg của R1. Lần chạy kém lần chạy tốt nhất dưới 0,3 dB PSNR được coi là ngang; trong nhóm ngang nhau, nhóm phân xử lần lượt bằng R2, R3 rồi R8. Ngưỡng 0,3 dB được kiểm bằng hai lần chạy BezierGS + FastGS cùng cấu hình, khác seed, trên Waymo 017: 27,12 và 27,26 dB, chênh 0,14 dB, nên ngưỡng giữ ở mức sàn 0,3 dB. Lệnh \texttt{d2s benchmark} tự dựng bảng xếp hạng, đánh dấu lần chạy ngang và ghi lý do phân xử.
+
+Benchmark tuần 04 dự kiến 13 lần chạy, khoảng 23 GPU-giờ trên RTX 4090 thuê. Thực tế nhóm chạy ba đợt, thu được 16 bộ kết quả; hai đợt có ghi chi phí tốn dưới 11 USD nhờ FastGS giảm thời gian và VRAM. Tuần 05 gộp mọi lần chạy hợp lệ tới 03/12 vào một bảng chung, thêm lần chạy lại MCGS-SLAM và hai seed BezierGS. Bảng cuối \texttt{bao\_cao\_0812} thêm các lần chạy đêm 06/12: seed 1 cho OmniRe (25,87 dB) và PVG (23,99 dB) trên W1, lệch seed 0 lần lượt 0,05 và 0,02 dB, đều dưới ngưỡng hoà; và các lần lặp NuRec trên cảnh dài.

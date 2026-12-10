@@ -1,0 +1,99 @@
+% ---------- Tiếng Việt và font (biên dịch bằng LuaLaTeX hoặc XeLaTeX) ----------
+\usepackage{fontspec}
+\usepackage[vietnamese,provide=*]{babel}
+\IfFontExistsTF{Times New Roman}{\setmainfont{Times New Roman}}{%
+  \IfFontExistsTF{TeX Gyre Termes}{\setmainfont{TeX Gyre Termes}}{\setmainfont{DejaVu Serif}}}
+\IfFontExistsTF{Arial}{\setsansfont{Arial}}{%
+  \IfFontExistsTF{TeX Gyre Heros}{\setsansfont{TeX Gyre Heros}}{\setsansfont{DejaVu Sans}}}
+\IfFontExistsTF{Consolas}{\setmonofont{Consolas}[Scale=0.92]}{\setmonofont{DejaVu Sans Mono}[Scale=0.85]}
+
+% ---------- Bố cục trang ----------
+\usepackage[a4paper,margin=2.3cm,headheight=14pt]{geometry}
+\usepackage[parfill]{parskip}
+\usepackage{setspace}
+\setstretch{1.12}
+\setlength{\emergencystretch}{3em}
+
+\usepackage[table]{xcolor}
+\definecolor{accent}{HTML}{1F4E79}
+\definecolor{xanhla}{HTML}{C6EFCE}
+\definecolor{vang}{HTML}{FFEB9C}
+\definecolor{do}{HTML}{FFC7CE}
+\definecolor{xam}{HTML}{E7E6E6}
+
+\usepackage{titlesec}
+\titleformat{\chapter}[hang]{\LARGE\bfseries\sffamily\color{accent}}{\thechapter.}{0.5em}{}
+\titlespacing*{\chapter}{0pt}{0pt}{1em}
+\titleformat{\section}{\large\bfseries\sffamily\color{accent}}{\thesection}{0.6em}{}
+\titleformat{\subsection}{\normalsize\bfseries\sffamily}{\thesubsection}{0.6em}{}
+\titlespacing*{\section}{0pt}{1.0em}{0.4em}
+\titlespacing*{\subsection}{0pt}{0.8em}{0.3em}
+\setcounter{tocdepth}{1}
+\setcounter{secnumdepth}{2}
+
+\usepackage{fancyhdr}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\sffamily\color{black!60}drive2sim · Báo cáo tổng hợp}
+\fancyhead[R]{\small\sffamily\color{black!60}\nouppercase{\leftmark}}
+\fancyfoot[C]{\small\thepage}
+\renewcommand{\headrulewidth}{0.3pt}
+\renewcommand{\chaptermark}[1]{\markboth{\thechapter.\ #1}{}}
+\fancypagestyle{plain}{\fancyhf{}\fancyfoot[C]{\small\thepage}\renewcommand{\headrulewidth}{0pt}}
+
+% ---------- Bảng, hình, danh sách ----------
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\graphicspath{{images/}}
+\usepackage{float}
+\usepackage{booktabs,tabularx,array,multirow}
+\usepackage{xltabular}
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+\newcolumntype{C}{>{\centering\arraybackslash}X}
+\newcolumntype{P}[1]{>{\raggedright\arraybackslash}p{#1}}
+\renewcommand{\arraystretch}{1.25}
+\setlength{\tabcolsep}{4.5pt}
+\usepackage{enumitem}
+\setlist{nosep,leftmargin=*,topsep=2pt}
+\setlist[itemize]{itemsep=2pt}
+\setlist[enumerate]{itemsep=2pt}
+\usepackage{caption}
+\captionsetup{font=small,labelfont=bf,skip=5pt,labelsep=period}
+\captionsetup[table]{position=top}
+\usepackage[section]{placeins}
+\renewcommand{\topfraction}{0.85}
+\renewcommand{\textfraction}{0.1}
+\renewcommand{\floatpagefraction}{0.75}
+\usepackage{needspace}
+\usepackage{etoolbox}
+\pretocmd{\section}{\Needspace{10\baselineskip}}{}{}
+\pretocmd{\subsection}{\Needspace{7\baselineskip}}{}{}
+\usepackage[most]{tcolorbox}
+\usepackage[colorlinks=true,linkcolor=accent,urlcolor=accent,citecolor=accent]{hyperref}
+
+% ---------- Lệnh dùng chung ----------
+% Dòng ghi chú in nghiêng ngay trên bảng chính (giống báo cáo tuần).
+\newcommand{\ghichu}[1]{{\small\itshape Ghi chú: #1\par}\vspace{2pt}}
+% Tham chiếu chéo ghi cả số và tên mục.
+\newcommand{\muc}[2]{mục~\ref{#1} (#2)}
+\newcommand{\chuong}[2]{chương~\ref{#1} (#2)}
+% Hình: \hinh[tỉ lệ chiều cao]{file}{chú thích}{nhãn}[chú thích ngắn cho danh sách hình]
+\NewDocumentCommand{\hinh}{O{0.30} m m m o}{%
+  \begin{figure}[htbp]\centering
+  \includegraphics[width=\linewidth,height=#1\textheight,keepaspectratio]{#2}
+  \IfValueTF{#5}{\caption[#5]{#3}}{\caption{#3}}\label{#4}\end{figure}}
+% Danh sách hình, bảng gọn: cùng cỡ chữ với mục lục, cách dòng đơn, khoảng trống nhỏ giữa các chương (mỗi danh sách vừa một trang).
+\makeatletter
+\patchcmd{\@chapter}{\addtocontents{lof}{\protect\addvspace{10\p@}}}{\addtocontents{lof}{\protect\addvspace{5\p@}}}{}{}
+\patchcmd{\@chapter}{\addtocontents{lot}{\protect\addvspace{10\p@}}}{\addtocontents{lot}{\protect\addvspace{5\p@}}}{}{}
+\makeatother
+\newcommand{\danhsachgon}[1]{\begingroup\setstretch{1.0}\setlength{\parskip}{0pt}#1\endgroup}
+% Ô trạng thái trong bảng công việc.
+\newcommand{\xong}{\cellcolor{xanhla}Xong}
+\newcommand{\danglam}{\cellcolor{vang}Đang làm}
+\newcommand{\dung}{\cellcolor{do}Dừng}
+\newcommand{\kehoach}{\cellcolor{xam}Kế hoạch}
+% Hộp ý chính.
+\newtcolorbox{ychinh}[1][Ý chính]{colback=blue!3,colframe=accent,boxrule=0.6pt,arc=1mm,
+  fonttitle=\bfseries\sffamily\small,title=#1,left=4pt,right=4pt,top=2pt,bottom=2pt}
+\babelhyphenation{Deformable-GS Street-GS Bezier-GS Gaussian}

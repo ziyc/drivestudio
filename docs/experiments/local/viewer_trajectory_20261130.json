@@ -1,0 +1,86 @@
+{
+  "checked_on": "2026-11-30",
+  "run_id": "20261114-123210-omnire-f8a6",
+  "trajectory": "runs/nuscenes_scene-0061/omnire/20261114-123210-omnire-f8a6/d2s/stages/render.novel/20261128-092418-b797/trajectory.json",
+  "browser_mode": "Gói xem trước / Đã render",
+  "label": "dời phải 2m",
+  "pose_count": 191,
+  "fps": 10.0,
+  "observations": "Selected real saved trajectory; playback advanced; Home/End selected first/last frame. Matrices transcribed from pass-through fetch capture of render-frame POST responses.",
+  "requests": [
+    {
+      "scene_frame": 0,
+      "response_status": 200,
+      "c2w": [
+        1,
+        0,
+        0,
+        1.9999999999999987,
+        0,
+        1,
+        0,
+        -6.123233995736766e-16,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1
+      ],
+      "max_abs_error_vs_saved_pose": 1.3322676295501878e-15
+    },
+    {
+      "scene_frame": 152,
+      "response_status": 200,
+      "c2w": [
+        0.08307583469281599,
+        -0.004310594594887349,
+        -0.9965339053260207,
+        -27.17203,
+        -0.06940460576249056,
+        0.9975374548455652,
+        -0.010100835568667012,
+        -1.8684310000000006,
+        0.9941234361934363,
+        0.07000317817406945,
+        0.08257208158018248,
+        68.47564200000001,
+        0,
+        0,
+        0,
+        1
+      ],
+      "max_abs_error_vs_saved_pose": 4.440892098500626e-16
+    },
+    {
+      "scene_frame": 190,
+      "response_status": 200,
+      "c2w": [
+        -0.13810195534977088,
+        -0.016501813557796365,
+        -0.9902805360491916,
+        -36.450742,
+        -0.060044829994860036,
+        0.9981615099644163,
+        -0.008259444076017114,
+        -2.048347000000001,
+        0.9885962109574661,
+        0.058320581057292514,
+        -0.13883890487065043,
+        68.440922,
+        0,
+        0,
+        0,
+        1
+      ],
+      "max_abs_error_vs_saved_pose": 8.881784197001252e-16
+    }
+  ],
+  "limitations": [
+    "No pixel comparison between browser preview and saved video.",
+    "Real trajectory starts at zero and is dense; sparse, reversed and nonzero cases covered by four Node tests only.",
+    "Screenshot capture timed out; no screenshot retained."
+  ]
+}

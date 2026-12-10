@@ -1,0 +1,115 @@
+\chapter{Chỉnh sửa quỹ đạo, render góc nhìn mới và chỉnh sửa actor}\label{ch:chinh-sua-canh}
+
+Chương~\ref{ch:goc-nhin-moi} đã đánh giá chất lượng hình ảnh ở các góc nhìn mới thông qua độ phủ mặt đất và bộ sửa ảnh Fixer. Tuy nhiên, để một cảnh 3D Gaussian thực sự hữu ích cho việc kiểm thử tình huống lái xe trước khi đưa vào CARLA (Chương~\ref{ch:carla}), người dùng cần có khả năng \emph{tự tạo biến thể kịch bản} ngay trên cảnh đã dựng mà không phải huấn luyện lại: dịch chuyển đường đi của camera, dựng lại video theo góc quay mới (mức L2), ẩn hoặc xoá bớt các vật thể động (\emph{actor}, gồm phương tiện và người đi bộ) và điều chỉnh đường đi của chúng (mức L3). Bảng~\ref{tab:chinh-sua-tong-quan} tóm tắt bốn thao tác này trong \texttt{drive2sim}.
+
+\begin{table}[H]
+\centering\small
+\caption{Tổng quan các thao tác chỉnh sửa cảnh trong \texttt{drive2sim}}\label{tab:chinh-sua-tong-quan}
+\begin{tabularx}{\linewidth}{@{}P{2.6cm}LLP{1.4cm}@{}}
+\toprule
+\textbf{Thao tác} & \textbf{Mục đích sử dụng} & \textbf{Cơ chế thực hiện} & \textbf{Mức} \\
+\midrule
+Chỉnh quỹ đạo camera & Giả lập xe lệch làn, đổi vị trí gắn camera, đổi ống kính hoặc góc nhìn trên cao & Áp độ dịch/xoay lên quỹ đạo gốc, chọn preset hoặc chỉnh trực tiếp trong Studio & L2 \\
+Render quỹ đạo mới & Xuất video kiểm tra góc nhìn mới, đo vùng thiếu Gaussian và chuẩn bị ảnh cho Fixer & Chạy bộ dựng ảnh trên quỹ đạo mới ở tiến trình riêng, ghi kèm chỉ số độ phủ & L2 \\
+Ẩn / xoá actor & Dọn bớt xe hoặc người gây cản trở để tạo kịch bản giao thông thưa hơn & Gắn trạng thái \texttt{hidden}/\texttt{deleted} trong tệp phiên bản \texttt{edit.json}, không sửa cảnh gốc & L3 \\
+Sửa quỹ đạo actor & Cho xe đổi làn, chạy sớm/trễ hơn hoặc xoay hướng để tạo tình huống kiểm thử mới & Đặt các điểm mốc thời gian; nội suy độ lệch vị trí và góc quay (SLERP) trên quỹ đạo gốc & L3 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Chỉnh sửa quỹ đạo camera}
+
+Dữ liệu thu ngoài đường thực tế chỉ ghi lại đúng một quỹ đạo chạy xe và một cấu hình gắn cảm biến cố định. Khi kiểm thử hệ thống lái tự động, nhóm nghiên cứu thường cần trả lời các câu hỏi dạng ``nếu xe đi lệch sang phải 2 m'' hoặc ``nếu camera gắn cao hơn và góc rộng hơn thì hình ảnh trông ra sao''. Trong \texttt{drive2sim}, quỹ đạo mới được tách thành tệp chuẩn \texttt{trajectory.json} để dùng chung giữa giao diện Studio, bộ dựng video và khâu đánh giá, tách biệt hoàn toàn khỏi môi trường GPU nặng.
+
+Người dùng có hai cách tạo quỹ đạo camera mới từ chuỗi vị trí gốc của xe:
+\begin{itemize}
+\item \textbf{Dịch và xoay tương đối so với camera gốc:} phù hợp khi muốn kiểm thử nhanh tình huống lệch làn hoặc đổi góc lắp camera. Người dùng chỉ cần nhập độ dịch ngang ($\Delta x$, sang phải), độ dịch cao ($\Delta y$, lên trên), góc quay ngang ($\text{yaw}$, dương là quay trái) và góc ngẩng ($\text{pitch}$, dương là ngẩng lên) theo hệ trục camera OpenCV ($+x$ phải, $+y$ xuống, $+z$ nhìn tới). Với mỗi khung hình, vị trí mới $T'$ được tính từ vị trí gốc $T$ bằng phép nhân ma trận biến đổi cứng:
+\[
+T' = T \cdot
+\begin{bmatrix}
+R_y(-\text{yaw})\,R_x(+\text{pitch}) & t_{\text{local}} \\
+0 & 1
+\end{bmatrix},
+\qquad
+t_{\text{local}} = (\Delta x,\; -\Delta y,\; 0)^{\top}.
+\]
+\item \textbf{Dùng góc nhìn mẫu hoặc chỉnh trực tiếp trong Studio:} chọn góc nhìn theo đuôi xe kiểu Reality View (preset \texttt{chase} ở Mục~\ref{sec:reality-view}, có thể cộng thêm độ dịch tuỳ chọn), hoặc điều chỉnh trực tiếp chuỗi vị trí camera trong giao diện 3D của Studio rồi lưu thành \texttt{trajectory.json}.
+\end{itemize}
+
+Bên cạnh đường đi của camera, công cụ còn cho phép thay đổi thông số ống kính: độ phân giải ảnh, góc nhìn (\texttt{fov\_deg}) hoặc chuyển đổi giữa các mô hình ống kính (\texttt{pinhole}, \texttt{opencv\_fisheye}, \texttt{ftheta}). Khi chỉ đổi kích thước ảnh mà giữ nguyên loại ống kính, tiêu cự và tâm ảnh $(f_x, f_y, c_x, c_y)$ được tự động co giãn theo tỉ lệ; khi đổi loại ống kính hoặc góc nhìn, ma trận nội tại $K$ được tính lại tương ứng để ảnh không bị méo tỉ lệ.
+
+\section{Render video theo quỹ đạo mới}
+
+Sau khi có quỹ đạo, công cụ cung cấp hai đường render video bổ trợ nhau (Bảng~\ref{tab:hai-duong-render}), phục vụ hai nhu cầu khác nhau trong quy trình làm việc:
+
+\begin{itemize}
+\item \textbf{Render theo quỹ đạo camera tự do (\texttt{render.novel}, mức L2):} đọc trực tiếp mô hình đã huấn luyện thông qua giao diện dựng ảnh chung \texttt{Renderer}. Quá trình render được chạy trong một tiến trình tách biệt nhằm giải phóng bộ nhớ GPU ngay sau khi xong, hỗ trợ huỷ giữa chừng và tránh kéo PyTorch vào phần lõi điều phối. Kết quả chỉ được chốt vào thư mục đích khi toàn bộ khung hình đã hoàn tất, gồm video \texttt{novel.mp4}, bản sao \texttt{trajectory.json}, tệp tóm tắt \texttt{novel.json} (kèm chỉ số độ phủ mặt đất để phát hiện vùng thiếu Gaussian) và thư mục ảnh/mặt nạ $\alpha$ (\texttt{fixer\_frames/}) nếu bật hậu xử lý Fixer.
+\item \textbf{Render từ gói cảnh đã chỉnh sửa actor (\texttt{d2s edit render}, mức L3):} đọc từ \emph{gói cảnh xem trước} (\texttt{PackageScene}) thay vì nạp checkpoint huấn luyện. Cách này nhẹ hơn, không cần giữ lại môi trường huấn luyện gốc và áp trực tiếp các thay đổi về actor (ẩn, xoá, đổi đường đi) lên video đầu ra.
+\end{itemize}
+
+\begin{table}[H]
+\centering\small
+\caption{So sánh hai đường render video trong \texttt{drive2sim}}\label{tab:hai-duong-render}
+\begin{tabularx}{\linewidth}{@{}P{2.7cm}P{2.5cm}LL@{}}
+\toprule
+\textbf{Đường render} & \textbf{Nguồn dữ liệu} & \textbf{Mục đích chính} & \textbf{Đầu ra chính} \\
+\midrule
+\texttt{render.novel} (L2) & Checkpoint huấn luyện (\texttt{Renderer}) & Dựng quỹ đạo camera mới, lệch làn, Reality View, đo độ phủ và xuất cho Fixer & \texttt{novel.mp4}, \texttt{trajectory.json}, \texttt{novel.json} \\
+\texttt{d2s edit render} (L3) & Gói cảnh bất biến (\texttt{PackageScene}) & Dựng video đã áp phiên bản chỉnh sửa actor mà không cần môi trường huấn luyện & \texttt{video.mp4}, \texttt{video.json}, bản sao \texttt{edit.json} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Ẩn, xoá actor và chỉnh sửa quỹ đạo actor (mức L3)}
+
+\subsection{Chỉnh sửa không phá huỷ dữ liệu gốc}
+
+Trong thực tế nghiên cứu và kiểm thử, một cảnh lái xe thường được dùng để tạo ra nhiều kịch bản khác nhau (ví dụ: kịch bản đường vắng, kịch bản xe phía trước chuyển làn gấp). Vì vậy, \texttt{drive2sim} không sửa đè lên dữ liệu cảnh gốc mà lưu mỗi phương án chỉnh sửa thành một tệp phiên bản độc lập \texttt{edit.json}. Các vật thể động trong gói được quản lý theo nhóm đối tượng tương ứng với cấu trúc nút của DriveStudio (xe cứng, quỹ đạo cong Bezier, người đi bộ SMPL và vật biến dạng), đi kèm khoảng thời gian xuất hiện và kích thước hộp bao 3D.
+
+Để tránh lỗi áp nhầm bản chỉnh sửa của cảnh này sang cảnh khác, mỗi tệp \texttt{edit.json} được gắn mã kiểm tra toàn vẹn (SHA-256) tính từ các tệp siêu dữ liệu và vị trí gốc của gói. Trước khi hiển thị hoặc render, hệ thống tự động kiểm tra tính hợp lệ: cảnh báo nếu tham chiếu tới vật thể không tồn tại, đặt mốc thời gian tại khung hình vật thể đã ra khỏi cảnh, hoặc chỉnh vị trí cho vật thể chỉ có hộp bao mà chưa có dữ liệu Gaussian.
+
+\subsection{Ẩn và xoá actor}
+
+Mỗi actor trong \texttt{edit.json} có ba trạng thái hiển thị:
+\begin{itemize}
+\item \textbf{Hiển thị (\texttt{visible}):} vẽ bình thường theo quỹ đạo gốc hoặc quỹ đạo đã chỉnh sửa.
+\item \textbf{Tạm ẩn (\texttt{hidden}):} bỏ qua actor khi xem trong Studio và khi render, nhưng vẫn giữ lại thông số chỉnh sửa để bật lại nhanh khi cần so sánh.
+\item \textbf{Xoá (\texttt{deleted}):} loại bỏ hoàn toàn actor khỏi phiên bản kịch bản đó.
+\end{itemize}
+
+Nhờ tách riêng Gaussian của vật thể khỏi nền, việc ẩn hoặc xoá một chiếc xe diễn ra tức thời mà không cần huấn luyện lại toàn bộ cảnh. Hình~\ref{fig:actor-goc} và Hình~\ref{fig:actor-an} minh hoạ thao tác chọn và tạm ẩn chiếc xe van (\texttt{rigid\_0005}) ngay trên giao diện Xem 3D của Studio tại khung 122 của cảnh dài KITTI-360 0003.
+
+\hinh[0.30]{t6-actor-goc.jpg}{Chọn actor \texttt{rigid\_0005} trên cảnh gốc trong Studio (khung 122, lần chạy OmniRe \texttt{3370}): khung hộp bao 3D, gizmo dịch chuyển ba trục, đường quỹ đạo màu trắng và danh sách 11 actor kèm nút ẩn/xoá ở thanh bên trái.}{fig:actor-goc}[Chọn actor và hiển thị gizmo trong Studio]
+
+\hinh[0.30]{t6-actor-an.jpg}{Cùng khung 122 sau khi bấm \emph{Ẩn} đối với \texttt{rigid\_0005}: chiếc xe van biến mất khỏi mặt đường, trạng thái bên trái chuyển sang \emph{đang ẩn}, trong khi nền đường và các phương tiện khác giữ nguyên.}{fig:actor-an}[Tạm ẩn actor trên cảnh 3D Gaussian]
+
+\subsection{Chỉnh sửa quỹ đạo actor theo điểm mốc}
+
+Nếu thay thế toàn bộ quỹ đạo của một chiếc xe bằng cách nối thẳng giữa vài vị trí người dùng kéo thả, chuyển động của xe sẽ trở nên cứng và mất đi nhịp tăng tốc, giảm tốc tự nhiên của dữ liệu thật. Để khắc phục điều này, \texttt{drive2sim} dùng cơ chế \textbf{chỉnh độ lệch theo điểm mốc (keyframe)}: người dùng chỉ cần đặt một hoặc vài mốc thời gian (\texttt{frame}) kèm vị trí mục tiêu $T_k$ mong muốn; hệ thống tự tính độ lệch cần dịch chuyển so với quỹ đạo thật rồi nội suy mượt qua các khung hình còn lại.
+
+Cụ thể, tại mỗi mốc $k$ có vị trí gốc $R_k$ trong gói và vị trí mục tiêu $T_k$, độ lệch trong hệ toạ độ thế giới là:
+\[
+D_k = T_k \cdot R_k^{-1},
+\]
+với $R_k^{-1} = [R^{\top},\; -R^{\top} t]$ là phép nghịch đảo biến đổi cứng. Tại một khung hình $f$ bất kỳ mà actor có mặt trong cảnh gốc, vị trí mới được tính bằng:
+\[
+P_f = D(f) \cdot R_f.
+\]
+Cách xác định độ lệch $D(f)$ bảo đảm quỹ đạo mới luôn mượt và bám sát chuyển động thật:
+\begin{itemize}
+\item \textbf{Ngoài khoảng điểm mốc} (trước mốc đầu hoặc sau mốc cuối): giữ nguyên độ lệch $D_k$ của mốc gần nhất. Do đó, nếu người dùng chỉ đặt đúng một mốc (ví dụ dịch xe sang trái 1,5 m), toàn bộ quỹ đạo của xe sẽ được dịch song song mà vẫn giữ nguyên vận tốc gốc.
+\item \textbf{Giữa hai mốc liền kề:} phần tịnh tiến được nội suy tuyến tính theo thời gian; phần xoay được nội suy cầu trên quaternion (SLERP) để góc quay đổi đều, tự động chuyển sang nội suy tuyến tính chuẩn hoá khi hai hướng gần trùng nhau (tích vô hướng $\ge 0{,}9995$) nhằm tránh sai số số học.
+\item \textbf{Khi actor vắng mặt trong dữ liệu gốc:} hệ thống giữ nguyên trạng thái vắng mặt, không tự ngoại suy sinh thêm vật thể ở các khung ngoài phạm vi ghi hình.
+\end{itemize}
+
+Hình~\ref{fig:actor-doi} minh hoạ thao tác kéo gizmo trực tiếp trong Studio để dịch chuyển chiếc xe van \texttt{rigid\_0005} sang làn đường bên phải; hệ thống tự động ghi nhận điểm mốc tại khung 122 và cho phép lưu thành một phiên bản \texttt{edit.json} mới.
+
+\hinh[0.30]{t6-actor-doi.jpg}{Dịch chuyển \texttt{rigid\_0005} sang làn đường bên phải bằng gizmo 3D ở khung 122: thanh bên trái hiển thị chế độ sửa (\emph{Cả quỹ đạo} / \emph{Điểm mốc}, \emph{Dời} / \emph{Xoay}), toạ độ điểm mốc mới ghi nhận và nút lưu phiên bản chỉnh sửa.}{fig:actor-doi}[Chỉnh sửa quỹ đạo actor bằng gizmo và điểm mốc trong Studio]
+
+\subsection{Đồng bộ giữa giao diện Studio và bộ dựng ảnh}
+
+Một rủi ro thường gặp khi xây dựng công cụ chỉnh sửa 3D là hình ảnh người dùng thấy trên trình duyệt không khớp với video render hoặc cảnh chạy trong CARLA do khác biệt phép toán giữa hai ngôn ngữ lập trình. Để loại bỏ sai lệch này, cùng một thuật toán biến đổi actor được cài đặt song song bằng Python (cho API và bộ dựng ảnh \texttt{PackageScene}) và TypeScript (cho trình xem 3D tương tác trong Studio), đồng thời được kiểm chứng chéo bằng chung một bộ ca kiểm cố định trên cả hai môi trường kiểm thử.
+
+\subsection{Giới hạn hiện tại}
+
+Khả năng ẩn, xoá và sửa quỹ đạo actor phụ thuộc vào việc phương pháp tái dựng có tách riêng từng vật thể động thành nút độc lập hay không. Do đó, tính năng này hoạt động tốt với OmniRe và Street GS (có hộp bao 3D), nhưng chưa áp dụng được cho các cảnh tĩnh thuần tệp PLY như NuRec gốc hay các phương pháp không tách đối tượng. Bên cạnh đó, khi ẩn hoặc dời một chiếc xe vốn đỗ yên (hoặc đi rất chậm) trong toàn bộ đoạn video gốc, phần mặt đường bên dưới vốn chưa từng xuất hiện trong bất kỳ ảnh chụp nào có thể để lộ lỗ trống trên nền Gaussian.

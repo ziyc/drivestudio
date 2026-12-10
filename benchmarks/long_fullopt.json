@@ -1,0 +1,228 @@
+{
+  "schema_version": "d2s-benchresult/0.5",
+  "tie_threshold_db": 0.3,
+  "tie_threshold_source": "default",
+  "warnings": [],
+  "groups": [
+    {
+      "bench_track": "B",
+      "scene_id": "kitti360_0003_long",
+      "split_id": "every8_stereo_long",
+      "winner_run_id": "20261204-110055-omnire-aed6",
+      "decided_by": "avg",
+      "rows": [
+        {
+          "run_id": "20261204-110055-omnire-aed6",
+          "approach_id": "omnire",
+          "rank": 1,
+          "tied_with_best": true,
+          "psnr": 21.662948225146142,
+          "ssim": 0.6887080098424002,
+          "lpips": 0.3722192190378626,
+          "avg_error": 0.1123,
+          "psnr_pinhole": 21.662948225146142,
+          "shift_psnr": 21.10482780955662,
+          "shift_lpips": 0.374042366988191,
+          "shift_psnr_cc": 21.675668199485706,
+          "shift_lpips_cc": 0.3743794994933583,
+          "shift_cameras": [
+            "image_01"
+          ],
+          "depth": {
+            "abs_rel": 0.14246446559532733,
+            "rmse": 3.499085992293992,
+            "delta_1_25": 0.8508970848128907
+          },
+          "export_gap_db": 6.963948851433871,
+          "ply_psnr": 14.899221923863776,
+          "export_static": true,
+          "export_applicable": true,
+          "ply_gaussians": 107460,
+          "ply_size_mb": 25.42,
+          "train_time_s": 5388.482,
+          "recon_time_s": 7478.654,
+          "peak_vram_mb": 2807,
+          "render_fps": 58.32828802663053,
+          "gpu": "NVIDIA GeForce RTX 4090",
+          "distance_m": 1276.2536659695584,
+          "train_s_per_100m": 422.2108929972333,
+          "ply_mb_per_100m": 1.9917670505329093,
+          "bad_segments": {
+            "pinhole": [
+              {
+                "start_m": 1078.85,
+                "end_m": 1276.25,
+                "num_frames": 16,
+                "min_psnr": 14.144
+              }
+            ]
+          },
+          "frames_measured": 107
+        },
+        {
+          "run_id": "20261127-225543-omnire-938c",
+          "approach_id": "omnire",
+          "rank": 2,
+          "tied_with_best": false,
+          "psnr": 20.736667731097924,
+          "ssim": 0.6506364832971697,
+          "lpips": 0.4166809963845761,
+          "avg_error": 0.12762,
+          "psnr_pinhole": 20.736667731097924,
+          "shift_psnr": 20.365303574321427,
+          "shift_lpips": 0.41746120127005,
+          "shift_psnr_cc": 20.810126349190686,
+          "shift_lpips_cc": 0.4190240942429159,
+          "shift_cameras": [
+            "image_01"
+          ],
+          "depth": {
+            "abs_rel": 0.16005314987262714,
+            "rmse": 4.297267699328325,
+            "delta_1_25": 0.8238423799814595
+          },
+          "export_gap_db": 4.859914565754828,
+          "ply_psnr": 16.042758977301766,
+          "export_static": true,
+          "export_applicable": true,
+          "train_time_s": 1484.219,
+          "recon_time_s": 3794.532,
+          "peak_vram_mb": 2714,
+          "render_fps": 62.82667679653561,
+          "gpu": "NVIDIA GeForce RTX 4090",
+          "distance_m": 1276.2536659695584,
+          "train_s_per_100m": 116.29498426337152,
+          "bad_segments": {
+            "pinhole": [
+              {
+                "start_m": 378.39,
+                "end_m": 445.03,
+                "num_frames": 6,
+                "min_psnr": 17.341
+              },
+              {
+                "start_m": 1053.06,
+                "end_m": 1276.25,
+                "num_frames": 18,
+                "min_psnr": 12.691
+              }
+            ]
+          },
+          "frames_measured": 107
+        }
+      ],
+      "warnings": []
+    }
+  ],
+  "studies": [],
+  "chunked": [
+    {
+      "bench_track": "B",
+      "label": "C3: 3 chunk trên 464 khung (c1 + c2 + c3)",
+      "scene_id": "kitti360_0003_long",
+      "approach_ids": [
+        "omnire"
+      ],
+      "chunks": [
+        {
+          "split_id": "every8_stereo_t320_c1",
+          "run_id": "20261204-054607-omnire-3e21",
+          "approach_id": "omnire",
+          "frame_range": [
+            0,
+            175
+          ],
+          "psnr": 28.25873592921666,
+          "ssim": 0.8619342985607329,
+          "lpips": 0.09307445887298811,
+          "train_time_s": 2442.376,
+          "peak_vram_mb": 2462,
+          "ply_size_mb": 70.91,
+          "gpu": "NVIDIA GeForce RTX 4090"
+        },
+        {
+          "split_id": "every8_stereo_t320_c2",
+          "run_id": "20261204-062956-omnire-8229",
+          "approach_id": "omnire",
+          "frame_range": [
+            144,
+            319
+          ],
+          "psnr": 23.64875112261091,
+          "ssim": 0.7974614472616286,
+          "lpips": 0.15857369133404323,
+          "train_time_s": 3724.745,
+          "peak_vram_mb": 2475,
+          "ply_size_mb": 75.67,
+          "gpu": "NVIDIA GeForce RTX 4090"
+        },
+        {
+          "split_id": "every8_stereo_t464_c3",
+          "run_id": "20261204-043430-omnire-038c",
+          "approach_id": "omnire",
+          "frame_range": [
+            288,
+            463
+          ],
+          "psnr": 23.140681221371604,
+          "ssim": 0.7950245340665182,
+          "lpips": 0.17560412699267977,
+          "train_time_s": 3024.151,
+          "peak_vram_mb": 2444,
+          "ply_size_mb": 55.39,
+          "gpu": "NVIDIA GeForce RTX 4090"
+        }
+      ],
+      "psnr": 25.15982048971611,
+      "ssim": 0.8197364535248071,
+      "lpips": 0.14105306023307013,
+      "avg_error": 0.05672634559253325,
+      "shift_psnr": 23.953936158565053,
+      "shift_psnr_cc": 24.36623449492873,
+      "distance_m": 682.3851305029705,
+      "train_time_s": 9191.272,
+      "peak_vram_mb": 2475,
+      "ply_size_mb": 201.97,
+      "gpu": "NVIDIA GeForce RTX 4090",
+      "train_s_per_100m": 1346.933218375571,
+      "ply_mb_per_100m": 29.59765548395413,
+      "frames_measured": 57,
+      "bad_segments": {
+        "pinhole": []
+      },
+      "seams": [
+        {
+          "index": 1,
+          "overlap": [
+            144,
+            175
+          ],
+          "at_m": 179.44,
+          "window_frames": 24,
+          "num_frames": 6,
+          "psnr_near": 26.188425064086914,
+          "drop_db": -1.895650863647461,
+          "overlap_frames": 3,
+          "overlap_psnr_before": 27.414038976033527,
+          "overlap_psnr_after": 28.54937171936035
+        },
+        {
+          "index": 2,
+          "overlap": [
+            288,
+            319
+          ],
+          "at_m": 418.43,
+          "window_frames": 24,
+          "num_frames": 6,
+          "psnr_near": 21.328489303588867,
+          "drop_db": 2.964284896850586,
+          "overlap_frames": 3,
+          "overlap_psnr_before": 19.884837468465168,
+          "overlap_psnr_after": 20.444028854370117
+        }
+      ],
+      "warnings": []
+    }
+  ]
+}

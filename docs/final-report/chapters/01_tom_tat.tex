@@ -1,0 +1,227 @@
+\chapter{Tóm tắt}\label{ch:tom-tat}
+
+Sau sáu tuần thực hiện (01/11–10/12/2026), nhóm đã xây dựng được Drive2Sim – một công cụ tích hợp nhiều phương pháp tái tạo cảnh lái xe thực tế dưới dạng các scene 3D Gaussian Splatting, cho phép thực nghiệm, đánh giá và so sánh các phương pháp trong cùng điều kiện dữ liệu và giao thức đánh giá, đồng thời hỗ trợ tích hợp cảnh tái tạo vào trình mô phỏng CARLA.
+
+Báo cáo tổng hợp toàn bộ quá trình nghiên cứu và phát triển, từ xác định bài toán, khảo sát công nghệ, chuẩn bị dữ liệu, xây dựng công cụ đến thiết kế thực nghiệm, phân tích kết quả theo từng hướng nghiên cứu và đánh giá khả năng tích hợp mô phỏng. Trên cơ sở đó, nhóm đưa ra các nhận định, đề xuất lựa chọn công nghệ và định hướng phát triển tiếp theo.
+
+\section{Kết quả chính}
+
+Các kết quả thực nghiệm được đánh giá bằng hệ thống đo lường
+của drive2sim, với dữ liệu, cách phân chia tập huấn luyện và
+tập kiểm thử, cùng các chỉ số đánh giá được thống nhất trong
+từng nhóm thực nghiệm. Những trường hợp sử dụng giao thức
+đánh giá khác được ghi chú riêng.
+
+Do phần lớn cấu hình mới được thực nghiệm một lần, nhóm sử
+dụng ngưỡng chênh lệch PSNR dưới 0,3 dB để xem các kết quả
+có chất lượng tái tạo tương đương trong quá trình xếp hạng
+(\muc{sec:xep-hang}{Quy tắc xếp hạng}).
+
+Để kiểm tra tính ổn định của những kết quả quan trọng, nhóm
+đã thực hiện các lần chạy lặp: OmniRe và PVG trên cảnh W1
+với hai seed khác nhau (chênh lệch $\leq 0,05$ dB),
+BezierGS với hai seed (chênh lệch 0,14 dB), và Instant
+NuRec kết hợp hiệu chỉnh mô hình camera và tối ưu tiếp
+trên cảnh đường dài với bốn lần chạy
+(dao động $\pm 0,02$ dB).
+
+\begin{itemize}
+
+\item \textbf{Công cụ drive2sim:}
+Nhóm đã xây dựng một nền tảng thực nghiệm tích hợp nhiều
+phương pháp tái tạo cảnh lái xe dưới dạng 3D Gaussian
+Splatting, bao phủ bốn hướng tiếp cận: tối ưu riêng từng
+cảnh (per-scene optimization), suy luận trực tiếp
+(feed-forward), kết hợp suy luận và tối ưu (hybrid),
+và tái tạo tuần tự dựa trên SLAM (online incremental
+reconstruction).
+
+Công cụ tích hợp bảy phương pháp tái tạo chính gồm OmniRe,
+Street GS, PVG, DeformableGS, BezierGS, MCGS-SLAM và
+Instant NuRec, cùng hai pipeline lai dựa trên Instant NuRec.
+Các phương pháp tương thích có thể lựa chọn giữa ba bộ
+dựng ảnh (renderer): 3DGS, 3DGUT và 3DGEER, kết hợp với
+các kỹ thuật tăng tốc quá trình tối ưu (Fast-GS và Faster-GS).
+
+Bên cạnh việc chuẩn hóa quy trình thực nghiệm, công cụ
+cung cấp khả năng tiếp nhận và kiểm tra dữ liệu, chuẩn bị
+các thành phần đầu vào còn thiếu, quản lý quá trình huấn
+luyện, đánh giá kết quả, trực quan hóa cảnh 3D, chỉnh sửa
+đối tượng và tích hợp mô phỏng CARLA thông qua giao diện
+web Studio.
+
+\item \textbf{Tái tạo bằng tối ưu riêng từng cảnh
+(track A):}
+Trong các cấu hình đã thực nghiệm với dữ liệu LiDAR và
+hộp bao 3D (3D bounding box), OmniRe kết hợp FastGS cho
+kết quả tốt nhất trên cảnh cao tốc Waymo W1, đạt PSNR
+25,92 dB, cao hơn PVG khoảng 1,9 dB trên toàn ảnh và
+8,7 dB tại vùng phương tiện giao thông. Thời gian huấn
+luyện là 18,7 phút trên 865 ảnh train độ phân giải 960x443 với renderer 3DGS gốc, với mức sử dụng bộ nhớ GPU 2,8 GiB
+trên RTX 4090.
+
+Trong trường hợp không có hộp bao 3D, PVG là lựa chọn
+phù hợp nhờ chất lượng ảnh tương đương DeformableGS
+nhưng có chi phí tính toán thấp hơn.
+
+Khi loại bỏ cả dữ liệu LiDAR, chất lượng hình ảnh vẫn
+được duy trì ở mức tương đối tốt, nhưng độ chính xác
+hình học suy giảm đáng kể, thể hiện qua sai số độ sâu
+tương đối tuyệt đối (AbsRel) tăng từ 3,05 lên 18,1.
+Kết quả này cho thấy chất lượng ảnh tái tạo không đồng
+nghĩa với độ chính xác hình học của môi trường 3D.
+
+
+\item \textbf{Tái tạo với camera mắt cá (fisheye):}
+Trong các cấu hình camera mắt cá đã được đánh giá,
+3DGUT cho chất lượng tái tạo cao hơn 3DGEER khoảng
+1,0 dB và được lựa chọn làm bộ dựng ảnh mặc định
+cho loại camera này.
+
+Do giới hạn của các thư viện dựng ảnh đang sử dụng trong việc xử lý các tia quan sát có góc lệch từ 90° so với trục quang học, nhóm lựa chọn ngưỡng an toàn 88° để xác định vùng ảnh hợp lệ của từng camera mắt cá. Vùng ảnh nằm ngoài ngưỡng này được loại khỏi quá trình huấn luyện và đánh giá.
+
+\item \textbf{Tái tạo cảnh trên quãng đường dài
+(track B):}
+Kết quả thực nghiệm trên cảnh KITTI-360 có chiều dài
+1,29 km cho thấy bộ nhớ GPU chưa phải là giới hạn chính
+đối với cấu hình khảo sát, khi toàn bộ cảnh có thể được
+huấn luyện với mức sử dụng VRAM 2,7 GiB. Thay vào đó,
+một trong những yếu tố ảnh hưởng đáng kể đến chất lượng
+tái tạo là ngân sách tối ưu dành cho mỗi ảnh khi số lượng
+khung hình tăng lên.
+
+Việc chia cảnh thành ba đoạn nhỏ có vùng chồng lấn
+(chunk-based reconstruction) giúp đạt PSNR 25,16 dB,
+cao hơn khoảng 2,8 dB so với phương án tối ưu toàn bộ
+cảnh trong một mô hình với 81.000 bước, khi xét trên
+cùng phạm vi khung hình. Tuy nhiên, phương án chia đoạn
+cần khoảng 153 phút huấn luyện và mới bao phủ hơn một
+nửa số khung hình của cảnh.
+
+Do đó, nhóm lựa chọn hướng tiếp cận lai Instant NuRec
+kết hợp hiệu chỉnh mô hình camera (rectification) và
+tối ưu tiếp làm cấu hình ưu tiên cho các cảnh đường dài
+khi cần cân bằng giữa chất lượng tái tạo và chi phí
+tính toán. Phương án chia đoạn bằng OmniRe được giữ lại
+cho những khu vực yêu cầu chất lượng tái tạo cao hơn.
+
+Đối với hướng tái tạo tuần tự, MCGS-SLAM đạt PSNR
+19,72 dB và sai số quỹ đạo tuyệt đối (ATE) 3,59 m
+sau khi nhóm khắc phục hai lỗi trong quá trình chuyển
+đổi hệ tọa độ và căn chỉnh quỹ đạo. Tuy nhiên, tỷ lệ
+kích thước của bản đồ tái tạo vẫn nhỏ hơn thực tế
+khoảng 5,4 lần, nên cần được hiệu chỉnh trước khi sử dụng
+trong các ứng dụng mô phỏng yêu cầu độ chính xác metric.
+
+
+\item \textbf{Tái tạo bằng mô hình học trước và hướng
+tiếp cận lai Hybrid (track C):}
+Nhóm đánh giá khả năng sử dụng Instant NuRec, một mô hình
+suy luận trực tiếp đã được huấn luyện trước, nhằm giảm
+thời gian tái tạo so với các phương pháp phải tối ưu
+riêng từng cảnh.
+
+Kết quả ban đầu của Instant NuRec đạt PSNR 9,3--10,2 dB
+khi đánh giá trên cả những vùng ảnh chưa được tái tạo.
+Việc sử dụng các Gaussian đầu ra làm khởi tạo và thực hiện
+thêm 30.000 bước tối ưu giúp nâng PSNR lên 13,5--16,0 dB
+trên ba cảnh KITTI-360 trong tuần 04 và đạt 18,34 dB
+trên cảnh đường dài 0003 trong tuần 05.
+
+Một cải tiến quan trọng là hiệu chỉnh ảnh camera trước
+về mô hình camera f-theta tương ứng với dữ liệu huấn luyện của
+Instant NuRec (rectification), nhằm giảm sự khác biệt
+về hình học chiếu ảnh giữa dữ liệu đầu vào thực tế và
+dữ liệu mà mô hình đã được học.
+
+Trên cảnh dài 1,29 km, bước hiệu chỉnh này giúp PSNR
+trung bình tăng khoảng 3,2 dB, từ 18,39 lên 21,62 dB,
+với mức dao động chỉ $\pm 0,02$ dB qua bốn lần chạy lặp.
+
+Kết quả đạt mức PSNR gần với phương án tối ưu toàn bộ
+cảnh bằng OmniRe (21,66 dB), trong khi thời gian tối ưu
+tiếp chỉ khoảng 5--6 phút, so với gần 90 phút huấn luyện
+OmniRe, tương ứng mức giảm thời gian tối ưu khoảng
+15 lần.
+
+Tuy nhiên, do hai phương pháp vẫn có sự khác biệt về
+giao thức đánh giá và khả năng biểu diễn đối tượng động,
+kết quả này mới cho thấy tiềm năng của hướng tiếp cận
+lai về hiệu quả tính toán, chưa đủ để khẳng định hai
+phương pháp có chất lượng tái tạo hoàn toàn tương đương.
+
+
+\item \textbf{Tái tạo góc nhìn mới
+(novel-view synthesis):}
+Các thực nghiệm cho thấy việc dịch chuyển camera theo
+phương ngang khoảng 2 m so với quỹ đạo ghi nhận ban đầu
+không làm xuất hiện đáng kể các vùng trống trong những
+cảnh đã khảo sát. Tuy nhiên, khi camera được đặt lùi
+và nâng cao phía sau xe để tạo góc nhìn Reality View,
+những vùng chưa được quan sát đầy đủ trong quá trình
+thu thập dữ liệu xuất hiện rõ ràng hơn dưới dạng các
+vệt nhòe và sai lệch hình học.
+
+Nhóm đã thử nghiệm sử dụng Fixer, một mô hình cải thiện
+chất lượng ảnh dựng của NVIDIA, để xử lý các hiện tượng này.
+Mặc dù Fixer có thể giảm các vệt nhòe, mô hình cũng có
+khả năng thay đổi hoặc tự sinh thêm những chi tiết
+không tồn tại trong dữ liệu gốc, chẳng hạn như vạch
+sơn đường và hoa văn bề mặt.
+
+Khi sử dụng ảnh góc nhìn mới đã qua Fixer làm dữ liệu
+giám sát bổ sung cho quá trình tối ưu, tỷ lệ vùng mặt
+đất có độ phủ Gaussian thấp tại góc nhìn chưa sử dụng
+trong huấn luyện giảm từ 6,70\% xuống 4,79\% trên
+KITTI-360 và từ 22,5\% xuống 18,1\% trên Waymo,
+trong khi PSNR trên tập kiểm thử gần như không đổi.
+
+Kết quả bước đầu cho thấy tiềm năng của việc kết hợp
+mô hình sinh ảnh với quá trình tối ưu 3D Gaussian để
+cải thiện khả năng tái tạo tại các góc nhìn ngoài quỹ
+đạo quan sát. Tuy nhiên, những chi tiết được sinh thêm
+và sai lệch hình học vẫn cần được kiểm soát trước khi
+áp dụng vào mô phỏng xe tự hành.
+
+
+\item \textbf{Tích hợp trình mô phỏng CARLA:}
+
+Nhóm đã xây dựng một neural rendering server tương thích với giao diện gRPC SensorsimService của NVIDIA NuRec, cho phép CARLA sử dụng các cảnh tái tạo dưới dạng 3D Gaussian Splatting mà không cần sửa đổi mã nguồn của trình mô phỏng.
+
+Tại thử nghiệm tích hợp ban đầu, hệ thống đã mô phỏng thành công toàn bộ quỹ đạo gồm 11.615 khung hình, đồng thời đưa 348 đối tượng giao thông có khả năng va chạm vào môi trường vật lý của CARLA. Tuy nhiên, các đối tượng này mới được mô phỏng về mặt vật lý và chưa được biểu diễn đầy đủ trong ảnh Gaussian.
+
+Để mở rộng khả năng tích hợp cho nhiều phương pháp tái tạo, nhóm đã xây dựng một định dạng gói cảnh chung (Portable Scene Package), giúp tách biệt quá trình dựng ảnh phục vụ mô phỏng khỏi môi trường huấn luyện và mã nguồn của từng phương pháp. Thông qua cơ chế này, các cảnh được tái tạo bằng OmniRe, Street GS và PVG có thể sử dụng chung một pipeline tích hợp CARLA.
+
+Kết quả đánh giá cho thấy ảnh dựng từ gói cảnh đạt PSNR 42,3–50,0 dB khi so sánh với ảnh dựng trực tiếp từ mô hình gốc, thể hiện khả năng bảo toàn chất lượng hình ảnh sau khi chuyển đổi. Thời gian dựng ảnh đạt 3,8–7,3 ms/ảnh trong các cấu hình thực nghiệm.
+
+Bên cạnh khả năng dựng ảnh, hệ thống còn hỗ trợ đồng bộ vị trí và chuyển động của các phương tiện trong cảnh Gaussian với trạng thái vật lý do CARLA điều khiển, đồng thời tích hợp mạng lưới đường nhiều làn từ bản đồ độ chính xác cao (HD map), tạo điều kiện mô phỏng các hành vi giao thông như chuyển làn.
+
+Những kết quả này chứng minh tính khả thi của việc tích hợp cảnh tái tạo bằng 3D Gaussian Splatting vào môi trường mô phỏng xe tự hành, kết hợp khả năng tái hiện hình ảnh chân thực của Gaussian Splatting với khả năng mô phỏng vật lý và giao thông của CARLA. Tuy nhiên, hệ thống hiện mới được kiểm chứng ở mức tích hợp mô phỏng, chưa thực hiện đánh giá vòng kín (closed-loop simulation) với hệ thống điều khiển xe tự hành.
+
+\end{itemize}
+
+\section{Trạng thái sản phẩm bàn giao}
+
+Ở tuần 01 nhóm đề xuất sáu sản phẩm bàn giao kèm điều kiện nghiệm thu. Bảng dưới đối chiếu từng sản phẩm với trạng thái hiện tại.
+
+\begin{table}[H]
+\centering\small
+\caption{Sản phẩm bàn giao và trạng thái đến 08/12/2026}\label{tab:san-pham}
+\ghichu{điều kiện nghiệm thu lấy từ báo cáo tuần 01; cột cuối ghi bằng chứng và phần còn thiếu.}
+\begin{tabularx}{\linewidth}{@{}P{3.2cm}P{4.0cm}P{1.6cm}L@{}}
+\toprule
+\textbf{Sản phẩm} & \textbf{Điều kiện nghiệm thu} & \textbf{Trạng thái} & \textbf{Bằng chứng, phần còn thiếu} \\
+\midrule
+Công cụ thử nghiệm pipeline & Đổi được phương pháp, chạy lại được & Xong & drive2sim v0.6.1: 7 phương pháp, 3 bộ dựng ảnh, chạy trên máy, Kaggle, Colab (\chuong{ch:drive2sim}{Công cụ drive2sim}) \\
+Pipeline tái dựng & Chạy được từ dữ liệu tới ảnh dựng & Xong & Mỗi phương pháp là một chuỗi bước khai báo sẵn, từ chuẩn bị dữ liệu tới xuất PLY và chấm điểm \\
+Cảnh demo & Dựng được đoạn đường đã chọn & Xong & Các lần chạy benchmark trên Waymo, KITTI-360, nuScenes; cảnh dài 1,29 km; video đặt ảnh dựng cạnh ảnh thật \\
+Bảng benchmark & Cùng dữ liệu, cùng cách đo & Một phần & Có bảng cho track A, B, C (\chuong{ch:track-a}{Track A}–\ref{ch:track-c}); kết quả then chốt đã chạy lặp 2--4 lần, các cấu hình khác một lần; thiếu phép thử lệch làn đầy đủ \\
+Nghiên cứu khả thi CARLA & Có bảng khả thi, nêu hạn chế & Xong (mức 3/4) & Server dựng ảnh, gói cảnh chung, bản đồ làn; chưa chạy vòng kín với bộ điều khiển thật (\chuong{ch:carla}{Tích hợp CARLA}) \\
+Báo cáo kỹ thuật & Đủ chương, mentor đánh giá & Đang làm & Báo cáo này và năm báo cáo tuần \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Cách đọc báo cáo}
+
+Chương~\ref{ch:bai-toan} đến \ref{ch:benchmark} trình bày nền tảng: bài toán, phương pháp và bộ dựng ảnh, dữ liệu, công cụ và thiết kế benchmark. Chương~\ref{ch:track-a} đến \ref{ch:goc-nhin-moi} là kết quả thực nghiệm, mỗi chương ứng với một track hoặc một loại góc nhìn; mỗi mục kết quả mở đầu bằng kết luận kèm con số, rồi tới thiết lập, bảng và nhận xét. Chương~\ref{ch:carla} trình bày tích hợp CARLA từ tuần 01 tới tuần 05. Chương~\ref{ch:tong-hop} gom các kết luận thành cấu hình khuyến nghị và quyết định; chương~\ref{ch:han-che} nêu hạn chế và hướng tiếp theo.
