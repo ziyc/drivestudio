@@ -10,6 +10,8 @@ smpl_models/
 data/waymo
 data/pandaset
 data/argoverse
+data/euvs
+work_dirs
 data/nuscenes
 data/kitti
 data/nuplan
