@@ -2,10 +2,10 @@
 
 Before downloading or using the Pandaset dataset, carefully read and agree to [Pandaset's terms of use and licensing requirements](https://scale.com/legal/pandaset-terms-of-use).
 
-For more information, visit the [PandaSet website](https://pandaset.org/)
+For more information, visit the [PandaSet website](https://pandaset.scale.com/)
 
 ## 1. Download and Organize Dataset
-Due to reported [issues](https://github.com/scaleapi/pandaset-devkit/issues/151) with the [official PandaSet download link](https://pandaset.org/), we recommend an alternative download method via Kaggle. However, please note that the original data and all usage rights are provided by [PandaSet](https://pandaset.org/).
+Due to reported [issues](https://github.com/scaleapi/pandaset-devkit/issues/151) with the [official PandaSet download link](https://pandaset.scale.com/), we recommend an alternative download method via Kaggle. However, please note that the original data and all usage rights are provided by [PandaSet](https://pandaset.scale.com/).
 
 1. Install the Kaggle API:
 
